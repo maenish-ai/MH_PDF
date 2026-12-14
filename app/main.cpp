@@ -8,6 +8,8 @@
 #endif
 #include <QIcon>
 #include <QImageReader>
+#include <QImage>
+#include <QTemporaryDir>
 #include <QPdfDocument>
 #include <QPdfSelection>
 #include <QRegularExpression>
@@ -78,6 +80,43 @@ bool runOcrSmoke(PdfToolsService &tools, const QString &input, const QString &ou
     return true;
 }
 
+bool runBatchImagesSmoke(PdfToolsService &tools)
+{
+    QTemporaryDir dir;
+    if (!dir.isValid()) return false;
+    QStringList images;
+    // Reverse input order intentionally; numeric sorting must restore page 1..200.
+    for (int i = 200; i >= 1; --i) {
+        const QString path = dir.filePath(QStringLiteral("page-%1.png").arg(i));
+        QImage image(100 + i * 2, 200, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        if (!image.save(path, "PNG")) return false;
+        images << path;
+    }
+    const QString output = dir.filePath(QStringLiteral("book.pdf"));
+    if (!tools.imagesToPdf(images, output)) return false;
+    QPdfDocument pdf;
+    if (pdf.load(output) != QPdfDocument::Error::None || pdf.pageCount() != 200)
+        return false;
+    for (int i = 0; i < 200; ++i) {
+        if (qAbs(pdf.pagePointSize(i).width() - (51 + i)) > 1.0)
+            return false;
+    }
+    pdf.close();
+    QFile original(output);
+    if (!original.open(QIODevice::ReadOnly)) return false;
+    const QByteArray bytes = original.readAll();
+    original.close();
+    QFile corrupt(dir.filePath(QStringLiteral("page-201.png")));
+    if (!corrupt.open(QIODevice::WriteOnly) || corrupt.write("not an image") != 12)
+        return false;
+    corrupt.close();
+    const QStringList badInputs{images.last(), corrupt.fileName()};
+    if (tools.imagesToPdf(badInputs, output)) return false;
+    if (!original.open(QIODevice::ReadOnly) || original.readAll() != bytes) return false;
+    return true;
+}
+
 void showStartupFailure(const QString &details)
 {
     AppLogger::write(QStringLiteral("FATAL"), details);
@@ -125,6 +164,13 @@ int main(int argc, char *argv[])
                          .arg(imageAllocationLimitMB));
 
     const QStringList launchArguments = QCoreApplication::arguments();
+    if (launchArguments.value(1) == QStringLiteral("--batch-images-smoke")) {
+        PdfToolsService tools;
+        const bool passed = runBatchImagesSmoke(tools);
+        AppLogger::write(passed ? QStringLiteral("INFO") : QStringLiteral("ERROR"),
+                         passed ? QStringLiteral("BATCH_IMAGES_SMOKE_PASS") : QStringLiteral("BATCH_IMAGES_SMOKE_FAILED"));
+        return passed ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
     if (launchArguments.value(1) == QStringLiteral("--ocr-smoke")) {
         PdfToolsService tools;
         QObject::connect(&tools, &PdfToolsService::operationFailed, &app,

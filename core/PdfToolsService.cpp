@@ -9,6 +9,11 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
+#include <QCollator>
+#include <QLocale>
+#include <QSaveFile>
+#include <QPageLayout>
+#include <algorithm>
 #include <QPainter>
 #include <QPageSize>
 #include <QPdfDocument>
@@ -311,22 +316,85 @@ bool PdfToolsService::exportImages(const QString &inputPath, const QString &outp
 }
 
 bool PdfToolsService::imageToPdf(const QString &imagePath, const QString &outputPath) {
-    const QString imageLocal = normalizePath(imagePath);
-    const QString output = ensurePdfSuffix(normalizePath(outputPath));
-    QImageReader reader(imageLocal);
-    reader.setAutoTransform(true);
-    const QImage image = reader.read();
-    if (image.isNull() || output.isEmpty() || !ensureParent(output)) { fail(QStringLiteral("tools.error.image_read")); return false; }
-    QPdfWriter writer(output);
-    writer.setResolution(144);
-    const QSizeF points(image.width() * 72.0 / 144.0, image.height() * 72.0 / 144.0);
-    writer.setPageSize(QPageSize(points, QPageSize::Point));
-    writer.setCreator(QStringLiteral("MaenPDF 7"));
-    QPainter painter(&writer);
-    if (!painter.isActive()) { fail(QStringLiteral("tools.error.image_write")); return false; }
-    painter.drawImage(QRect(0, 0, writer.width(), writer.height()), image);
-    painter.end();
-    done(QStringLiteral("tools.done.image_pdf"));
+    return imagesToPdf(QStringList{imagePath}, outputPath);
+}
+
+bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &outputPath) {
+    const QString normalizedOutput = outputPath.trimmed().isEmpty() ? QString() : normalizePath(outputPath);
+    if (imagePaths.isEmpty() || normalizedOutput.isEmpty()) {
+        fail(QStringLiteral("tools.error.path"));
+        return false;
+    }
+    const QString output = ensurePdfSuffix(normalizedOutput);
+    QStringList inputs;
+    const QString outputCanonical = QFileInfo(output).canonicalFilePath();
+    for (const QString &entry : imagePaths) {
+        const QString input = entry.trimmed().isEmpty() ? QString() : normalizePath(entry);
+        const QFileInfo info(input);
+        if (input.isEmpty() || !info.isFile() || !info.isReadable() ||
+            (!outputCanonical.isEmpty() && info.canonicalFilePath() == outputCanonical)) {
+            fail(QStringLiteral("tools.error.image_read"));
+            return false;
+        }
+        inputs << input;
+    }
+    QCollator collator(QLocale(QLocale::English));
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::stable_sort(inputs.begin(), inputs.end(), [&collator](const QString &a, const QString &b) {
+        const int order = collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName());
+        return order == 0 ? a < b : order < 0;
+    });
+    if (!ensureParent(output)) {
+        fail(QStringLiteral("tools.error.path"));
+        return false;
+    }
+    QSaveFile destination(output);
+    destination.setDirectWriteFallback(false);
+    if (!destination.open(QIODevice::WriteOnly)) {
+        fail(QStringLiteral("tools.error.write_pdf"));
+        return false;
+    }
+    {
+        QPdfWriter writer(&destination);
+        writer.setResolution(144);
+        writer.setCreator(QStringLiteral("MaenPDF"));
+        QPainter painter;
+        for (qsizetype page = 0; page < inputs.size(); ++page) {
+            // Decode only one input image at a time; the global decoder allocation cap still applies.
+            QImageReader reader(inputs.at(page));
+            reader.setAutoTransform(true);
+            const QImage image = reader.read();
+            if (image.isNull()) {
+                fail(QStringLiteral("tools.error.book_image_page"), {page + 1});
+                return false;
+            }
+            const QSizeF points(image.width() * 72.0 / 144.0, image.height() * 72.0 / 144.0);
+            if (!writer.setPageSize(QPageSize(points, QPageSize::Point, QString(), QPageSize::ExactMatch)) ||
+                !writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point)) {
+                fail(QStringLiteral("tools.error.write_pdf"));
+                return false;
+            }
+            if (page == 0 ? !painter.begin(&writer) : !writer.newPage()) {
+                fail(QStringLiteral("tools.error.write_pdf"));
+                return false;
+            }
+            painter.drawImage(QRect(0, 0, writer.width(), writer.height()), image);
+        }
+        if (!painter.end()) {
+            fail(QStringLiteral("tools.error.write_pdf"));
+            return false;
+        }
+    }
+    // Commit only after the writer is destroyed and the full PDF has been written.
+    if (!destination.commit()) {
+        fail(QStringLiteral("tools.error.write_pdf"));
+        return false;
+    }
+    if (inputs.size() == 1)
+        done(QStringLiteral("tools.done.image_pdf"));
+    else
+        done(QStringLiteral("tools.done.book_images_pdf"), {inputs.size()});
     return true;
 }
 
@@ -549,6 +617,9 @@ bool PdfToolsService::startExportImages(const QString &input, const QString &out
 }
 bool PdfToolsService::startImageToPdf(const QString &image, const QString &output) {
     return beginAsync(QStringLiteral("imageToPdf"), [this, image, output] { imageToPdf(image, output); });
+}
+bool PdfToolsService::startImagesToPdf(const QStringList &images, const QString &output) {
+    return beginAsync(QStringLiteral("imageToPdf"), [this, images, output] { imagesToPdf(images, output); });
 }
 bool PdfToolsService::startSafeFlattenPdf(const QString &input, const QString &output, int dpi, const QString &password) {
     return beginAsync(QStringLiteral("safeFlatten"), [this, input, output, dpi, password] { safeFlattenPdf(input, output, dpi, password); });

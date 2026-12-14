@@ -81,7 +81,7 @@ ApplicationWindow {
     property string passwordPath: ""
     property var compareResults: []
     property string toolReport: ""
-    property string pendingImagePath: ""
+    property var pendingImagePaths: []
     property var providersState: pdfTools.providers
     property bool showSidebar: true
     property var documentProperties: ({})
@@ -593,9 +593,13 @@ ApplicationWindow {
     FileDialog {
         id: imageToPdfInputDlg
         title: tx("file.image_to_pdf")
+        fileMode: FileDialog.OpenFiles
         nameFilters: [tx("file.image_filter")]
         onAccepted: {
-            pendingImagePath = selectedFile
+            var paths = []
+            for (var i = 0; i < selectedFiles.length; ++i)
+                paths.push(selectedFiles[i].toString())
+            pendingImagePaths = paths
             imageToPdfOutputDlg.open()
         }
     }
@@ -606,7 +610,11 @@ ApplicationWindow {
         fileMode: FileDialog.SaveFile
         nameFilters: [tx("file.pdf_filter")]
         defaultSuffix: "pdf"
-        onAccepted: pdfTools.startImageToPdf(pendingImagePath, selectedFile)
+        onAccepted: {
+            pdfTools.startImagesToPdf(pendingImagePaths, selectedFile)
+            pendingImagePaths = []
+        }
+        onRejected: pendingImagePaths = []
     }
 
     FileDialog {

@@ -36,6 +36,15 @@ try {
     if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $outputPdf)) {
         throw "Bundled bilingual OCR failed with exit code $($process.ExitCode)"
     }
+    $batch = Start-Process -FilePath $InstalledExe -ArgumentList @('--batch-images-smoke') -PassThru `
+        -WorkingDirectory $appDir
+    if (!$batch.WaitForExit(120000)) {
+        Stop-Process -Id $batch.Id -Force
+        throw '200-image import smoke test timed out'
+    }
+    if ($batch.ExitCode -ne 0) {
+        throw "200-image import/atomic failure smoke test failed with exit code $($batch.ExitCode)"
+    }
 } catch {
     Write-Host "::error::$($_.Exception.Message)"
     if (Test-Path -LiteralPath $log) {

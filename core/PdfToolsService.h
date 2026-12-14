@@ -35,6 +35,7 @@ public:
     Q_INVOKABLE bool exportImages(const QString &input, const QString &outputDirectory, int dpi = 144,
                                   const QString &password = QString());
     Q_INVOKABLE bool imageToPdf(const QString &image, const QString &output);
+    Q_INVOKABLE bool imagesToPdf(const QStringList &images, const QString &output);
     Q_INVOKABLE bool safeFlattenPdf(const QString &input, const QString &output, int dpi = 150,
                                     const QString &password = QString());
     Q_INVOKABLE QVariantList comparePdf(const QString &first, const QString &second, int maxPages = 0,
@@ -53,6 +54,7 @@ public:
     Q_INVOKABLE bool startSplitPdf(const QString &input, const QString &outputDirectory, int pagesPerFile = 1);
     Q_INVOKABLE bool startExportImages(const QString &input, const QString &outputDirectory, int dpi = 144, const QString &password = QString());
     Q_INVOKABLE bool startImageToPdf(const QString &image, const QString &output);
+    Q_INVOKABLE bool startImagesToPdf(const QStringList &images, const QString &output);
     Q_INVOKABLE bool startSafeFlattenPdf(const QString &input, const QString &output, int dpi = 150, const QString &password = QString());
     Q_INVOKABLE bool startComparePdf(const QString &first, const QString &second, int maxPages = 0);
     Q_INVOKABLE bool startOcrToSearchablePdf(const QString &input, const QString &output, const QString &languages = QStringLiteral("eng+ara"), int dpi = 150, const QString &password = QString());
