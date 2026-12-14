@@ -53,7 +53,7 @@ try {
         throw 'Book recognition/edit/export smoke timed out'
     }
     if ($book.ExitCode -ne 0) { throw "Book smoke failed with exit code $($book.ExitCode)" }
-    python -c "import zipfile,sys,xml.etree.ElementTree as E; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; d=E.fromstring(z.read('word/document.xml')); assert any(t.text=='MaenPDF edited text' for t in d.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))" (Join-Path $bookFolder 'editable.docx')
+    python -c "import zipfile,sys,xml.etree.ElementTree as E; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; d=E.fromstring(z.read('word/document.xml')); assert any(t.text=='MaenPDF edited text' for t in d.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t')); assert len(list(d.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tc')))==4" (Join-Path $bookFolder 'editable.docx')
     if ($LASTEXITCODE -ne 0) { throw 'Editable Word package verification failed' }
 } catch {
     Write-Host "::error::$($_.Exception.Message)"

@@ -1,4 +1,5 @@
 #include "BookProject.h"
+#include "BookLayout.h"
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QDir>
@@ -13,6 +14,10 @@
 #include <QTextDocument>
 #include <QTextCursor>
 #include <QTextBlockFormat>
+#include <QTextTable>
+#include <QTextTableFormat>
+#include <QTextCharFormat>
+#include <QTransform>
 #include <QUrl>
 #include <QXmlStreamWriter>
 #include <QVector>
@@ -42,7 +47,63 @@ quint32 crc32(const QByteArray &bytes) {
 struct ZipEntry { QByteArray name, data; quint32 crc = 0, offset = 0; };
 // Small, uncompressed ZIP32 writer for the three standard OOXML parts.
 // All entry names are constants; no archive extraction or user-controlled paths.
-bool writeDocx(const QString &output, const QStringList &pages) {
+void writeParagraph(QXmlStreamWriter &xml, const QString &text, bool heading = false) {
+    xml.writeStartElement(QStringLiteral("w:p"));
+    if (text.isRightToLeft()) {
+        xml.writeStartElement(QStringLiteral("w:pPr"));
+        xml.writeEmptyElement(QStringLiteral("w:bidi"));
+        xml.writeEndElement();
+    }
+    xml.writeStartElement(QStringLiteral("w:r"));
+    if (heading) {
+        xml.writeStartElement(QStringLiteral("w:rPr"));
+        xml.writeEmptyElement(QStringLiteral("w:b"));
+        xml.writeEmptyElement(QStringLiteral("w:sz"));
+        xml.writeAttribute(QStringLiteral("w:val"), QStringLiteral("30"));
+        xml.writeEndElement();
+    }
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        if (i) xml.writeEmptyElement(QStringLiteral("w:br"));
+        xml.writeStartElement(QStringLiteral("w:t"));
+        xml.writeAttribute(QStringLiteral("xml:space"), QStringLiteral("preserve"));
+        xml.writeCharacters(lines.at(i));
+        xml.writeEndElement();
+    }
+    xml.writeEndElement();
+    xml.writeEndElement();
+}
+void writeTable(QXmlStreamWriter &xml, const QJsonArray &rows) {
+    xml.writeStartElement(QStringLiteral("w:tbl"));
+    xml.writeStartElement(QStringLiteral("w:tblPr"));
+    xml.writeStartElement(QStringLiteral("w:tblBorders"));
+    for (const QString &edge : {QStringLiteral("top"), QStringLiteral("left"), QStringLiteral("bottom"),
+         QStringLiteral("right"), QStringLiteral("insideH"), QStringLiteral("insideV")}) {
+        xml.writeEmptyElement(QStringLiteral("w:") + edge);
+        xml.writeAttribute(QStringLiteral("w:val"), QStringLiteral("single"));
+        xml.writeAttribute(QStringLiteral("w:sz"), QStringLiteral("4"));
+    }
+    xml.writeEndElement();
+    xml.writeEndElement();
+    xml.writeStartElement(QStringLiteral("w:tblGrid"));
+    const int columns = int(rows.first().toArray().size());
+    for (int i = 0; i < columns; ++i) {
+        xml.writeEmptyElement(QStringLiteral("w:gridCol"));
+        xml.writeAttribute(QStringLiteral("w:w"), QString::number(9000 / columns));
+    }
+    xml.writeEndElement();
+    for (const QJsonValue &row : rows) {
+        xml.writeStartElement(QStringLiteral("w:tr"));
+        for (const QJsonValue &cell : row.toArray()) {
+            xml.writeStartElement(QStringLiteral("w:tc"));
+            writeParagraph(xml, cell.toString());
+            xml.writeEndElement();
+        }
+        xml.writeEndElement();
+    }
+    xml.writeEndElement();
+}
+bool writeDocx(const QString &output, const QList<QJsonArray> &pages) {
     QByteArray document;
     QXmlStreamWriter xml(&document);
     xml.writeStartDocument();
@@ -58,20 +119,13 @@ bool writeDocx(const QString &output, const QStringList &pages) {
             xml.writeEndElement();
             xml.writeEndElement();
         }
-        for (const QString &line : pages.at(index).split(QLatin1Char('\n'))) {
-            xml.writeStartElement(QStringLiteral("w:p"));
-            if (line.isRightToLeft()) {
-                xml.writeStartElement(QStringLiteral("w:pPr"));
-                xml.writeEmptyElement(QStringLiteral("w:bidi"));
-                xml.writeEndElement();
-            }
-            xml.writeStartElement(QStringLiteral("w:r"));
-            xml.writeStartElement(QStringLiteral("w:t"));
-            xml.writeAttribute(QStringLiteral("xml:space"), QStringLiteral("preserve"));
-            xml.writeCharacters(line);
-            xml.writeEndElement();
-            xml.writeEndElement();
-            xml.writeEndElement();
+        for (const QJsonValue &value : pages.at(index)) {
+            const QJsonObject item = value.toObject();
+            const QString type = item.value(QStringLiteral("type")).toString();
+            if (type == QStringLiteral("table"))
+                writeTable(xml, item.value(QStringLiteral("rows")).toArray());
+            else
+                writeParagraph(xml, item.value(QStringLiteral("text")).toString(), type == QStringLiteral("heading"));
         }
     }
     xml.writeStartElement(QStringLiteral("w:sectPr"));
@@ -198,7 +252,7 @@ QImage cleanScan(const QImage &source) {
     }
     // Conservative small-angle deskew using horizontal projections of dark
     // pixels. Do not rotate ambiguous pages (photographs, sparse text).
-    const QImage sample = normalized.scaled(640, 640, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const QImage sample = normalized.scaled(640, 640, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_Grayscale8);
     const int offset = sample.width() / 5 + 4;
     const int bins = sample.height() + offset * 2;
     if (sample.width() < 40 || sample.height() < 40) return normalized;
@@ -269,6 +323,8 @@ QVariantMap page(const QString &folder, int index) {
             uncertain.append(word.toVariantMap());
     }
     result.insert(QStringLiteral("uncertain"), uncertain);
+    if (!record.contains(QStringLiteral("layout")))
+        result.insert(QStringLiteral("layout"), BookLayout::analyze(words, QImage()).toVariantList());
     return result;
 }
 bool edit(const QString &folder, int index, const QString &text) {
@@ -276,6 +332,18 @@ bool edit(const QString &folder, int index, const QString &text) {
     const QString path = pagePath(folder, index, QStringLiteral("json"));
     QJsonObject record = readObject(path);
     record.insert(QStringLiteral("text"), text);
+    record.insert(QStringLiteral("layoutEdited"), false);
+    return writeObject(path, record);
+}
+bool editLayout(const QString &folder, int index, const QVariantList &regions) {
+    if (page(folder, index).isEmpty()) return false;
+    const QJsonArray layout = QJsonArray::fromVariantList(regions);
+    if (!BookLayout::valid(layout)) return false;
+    const QString path = pagePath(folder, index, QStringLiteral("json"));
+    QJsonObject record = readObject(path);
+    record.insert(QStringLiteral("layout"), layout);
+    record.insert(QStringLiteral("layoutEdited"), true);
+    record.insert(QStringLiteral("text"), BookLayout::toText(layout));
     return writeObject(path, record);
 }
 bool exportDocument(const QString &folder, const QString &output, const QString &format) {
@@ -288,6 +356,8 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         return false;
     const int count = project.value(QStringLiteral("pageCount")).toInt();
     QStringList texts;
+    QList<QJsonArray> structuredPages;
+    const bool structured = format.startsWith(QStringLiteral("structured-"));
     qint64 total = 0;
     for (int i = 0; i < count; ++i) {
         const QVariantMap record = page(folder, i);
@@ -296,11 +366,16 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         total += text.size() * 2;
         if (total > maxBookText) return false;
         texts << text;
+        const QJsonArray layout = QJsonArray::fromVariantList(record.value(QStringLiteral("layout")).toList());
+        const bool useLayout = record.value(QStringLiteral("layoutEdited")).toBool() ||
+            (structured && text == record.value(QStringLiteral("originalText")).toString());
+        structuredPages << (useLayout && !layout.isEmpty() && BookLayout::valid(layout)
+                            ? layout : BookLayout::plain(text));
     }
-    if (format == QStringLiteral("docx")) return writeDocx(output, texts);
+    if (format.endsWith(QStringLiteral("docx"))) return writeDocx(output, structuredPages);
     if (format == QStringLiteral("txt"))
         return writeBytes(output, texts.join(QStringLiteral("\n\f\n")).toUtf8());
-    if (format != QStringLiteral("pdf")) return false;
+    if (!format.endsWith(QStringLiteral("pdf"))) return false;
     QSaveFile file(output);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly)) return false;
@@ -311,13 +386,41 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         writer.setPageMargins(QMarginsF(18, 18, 18, 18), QPageLayout::Millimeter);
         QTextDocument doc;
         QTextCursor cursor(&doc);
-        for (qsizetype i = 0; i < texts.size(); ++i) {
+        for (qsizetype i = 0; i < structuredPages.size(); ++i) {
             if (i) {
                 QTextBlockFormat block;
                 block.setPageBreakPolicy(QTextFormat::PageBreak_AlwaysBefore);
                 cursor.insertBlock(block);
             }
-            cursor.insertText(texts.at(i));
+            bool first = true;
+            for (const QJsonValue &value : structuredPages.at(i)) {
+                const QJsonObject item = value.toObject();
+                const QString kind = item.value(QStringLiteral("type")).toString();
+                if (!first) cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
+                first = false;
+                if (kind == QStringLiteral("table")) {
+                    const QJsonArray rows = item.value(QStringLiteral("rows")).toArray();
+                    QTextTableFormat tableFormat;
+                    tableFormat.setBorder(0.7);
+                    tableFormat.setCellPadding(4);
+                    QTextTable *table = cursor.insertTable(int(rows.size()), int(rows.first().toArray().size()), tableFormat);
+                    for (int r = 0; r < rows.size(); ++r) {
+                        const QJsonArray cells = rows.at(r).toArray();
+                        for (int c = 0; c < cells.size(); ++c) {
+                            QTextCursor cellCursor = table->cellAt(r, c).firstCursorPosition();
+                            cellCursor.insertText(cells.at(c).toString());
+                        }
+                    }
+                    cursor.movePosition(QTextCursor::End);
+                } else {
+                    QTextCharFormat style;
+                    if (kind == QStringLiteral("heading")) {
+                        style.setFontWeight(QFont::Bold);
+                        style.setFontPointSize(15);
+                    }
+                    cursor.insertText(item.value(QStringLiteral("text")).toString(), style);
+                }
+            }
         }
         doc.print(&writer);
     }

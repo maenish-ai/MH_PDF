@@ -1,6 +1,7 @@
 #include "PdfToolsService.h"
 #include "MemoryPolicy.h"
 #include "BookProject.h"
+#include "BookLayout.h"
 #include <QJsonArray>
 
 #include <QCoreApplication>
@@ -603,8 +604,10 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 fail(QStringLiteral("book.error.save")); return false;
             }
             QString recognitionImage = preview;
+            QImage layoutImage = image;
             if (clean) {
                 const QImage processed = BookProject::cleanScan(image);
+                layoutImage = processed;
                 recognitionImage = BookProject::pagePath(folder, page, QStringLiteral("clean.png"));
                 if (processed.isNull() || !BookProject::writePreview(recognitionImage, processed)) {
                     fail(QStringLiteral("book.error.save")); return false;
@@ -638,12 +641,14 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                     {QStringLiteral("word"), word}, {QStringLiteral("confidence"), confidence},
                     {QStringLiteral("x"), fields.at(6).toInt()}, {QStringLiteral("y"), fields.at(7).toInt()},
                     {QStringLiteral("width"), fields.at(8).toInt()}, {QStringLiteral("height"), fields.at(9).toInt()},
-                    {QStringLiteral("block"), fields.at(2).toInt()}, {QStringLiteral("line"), fields.at(4).toInt()}
+                    {QStringLiteral("block"), fields.at(2).toInt()}, {QStringLiteral("paragraph"), fields.at(3).toInt()},
+                    {QStringLiteral("line"), fields.at(4).toInt()}
                 });
             }
             const QJsonObject record{{QStringLiteral("index"), page},
                 {QStringLiteral("originalText"), recognized}, {QStringLiteral("text"), recognized},
-                {QStringLiteral("lowConfidence"), low}, {QStringLiteral("words"), words}};
+                {QStringLiteral("lowConfidence"), low}, {QStringLiteral("words"), words},
+                {QStringLiteral("layout"), BookLayout::analyze(words, layoutImage)}};
             if (!BookProject::writeObject(BookProject::pagePath(folder, page, QStringLiteral("json")), record)) {
                 fail(QStringLiteral("book.error.save")); return false;
             }
@@ -728,14 +733,21 @@ bool PdfToolsService::saveBookPage(const QString &folder, int page, const QStrin
     }
     return true;
 }
+bool PdfToolsService::saveBookLayout(const QString &folder, int page, const QVariantList &regions) {
+    if (busy() || !BookProject::editLayout(normalizePath(folder), page, regions)) {
+        fail(QStringLiteral("book.error.save")); return false;
+    }
+    return true;
+}
 bool PdfToolsService::exportBook(const QString &folder, const QString &outputPath, const QString &format) {
     if (outputPath.trimmed().isEmpty() || (format != QStringLiteral("pdf") &&
-        format != QStringLiteral("docx") && format != QStringLiteral("txt"))) {
+        format != QStringLiteral("docx") && format != QStringLiteral("txt") &&
+        format != QStringLiteral("structured-docx") && format != QStringLiteral("structured-pdf"))) {
         fail(QStringLiteral("tools.error.path")); return false;
     }
     QString output = normalizePath(outputPath);
     if (output.isEmpty()) { fail(QStringLiteral("tools.error.path")); return false; }
-    const QString suffix = QStringLiteral(".") + format;
+    const QString suffix = QStringLiteral(".") + (format.startsWith(QStringLiteral("structured-")) ? format.mid(11) : format);
     if (!output.endsWith(suffix, Qt::CaseInsensitive)) output += suffix;
     if (!ensureParent(output) || !BookProject::exportDocument(normalizePath(folder), output, format)) {
         fail(QStringLiteral("book.error.export")); return false;

@@ -1192,9 +1192,115 @@ ApplicationWindow {
         property string format: "docx"
         title: tx("book.export")
         fileMode: FileDialog.SaveFile
-        defaultSuffix: format
-        nameFilters: format === "docx" ? [tx("book.docx_filter")] : format === "pdf" ? [tx("file.pdf_filter")] : [tx("book.txt_filter")]
+        defaultSuffix: format.indexOf("structured-") === 0 ? format.substring(11) : format
+        nameFilters: format.endsWith("docx") ? [tx("book.docx_filter")] : format.endsWith("pdf") ? [tx("file.pdf_filter")] : [tx("book.txt_filter")]
         onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format)
+    }
+    Dialog {
+        id: bookLayoutDlg
+        property var regions: []
+        property int selectedRegion: -1
+        property bool changing: false
+        title: tx("book.layout_review")
+        anchors.centerIn: parent
+        width: Math.min(win.width - 60, 750)
+        height: Math.min(win.height - 60, 590)
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        standardButtons: Dialog.NoButton
+        function saveRegion() {
+            if (selectedRegion < 0 || selectedRegion >= regions.length) return
+            var region = regions[selectedRegion]
+            if (region.type !== "table") {
+                region.type = kindBox.currentValue
+                region.text = regionText.text
+            } else {
+                var rows = regionText.text.split("\n")
+                var cells = []
+                for (var r = 0; r < rows.length; ++r) cells.push(rows[r].split("\t"))
+                region.rows = cells
+            }
+            regions[selectedRegion] = region
+        }
+        function loadRegion(index) {
+            saveRegion()
+            selectedRegion = index
+            if (index < 0 || index >= regions.length) return
+            changing = true
+            var region = regions[index]
+            if (region.type === "table") {
+                var lines = []
+                for (var r = 0; r < region.rows.length; ++r) lines.push(region.rows[r].join("\t"))
+                regionText.text = lines.join("\n")
+                kindBox.currentIndex = 3
+            } else {
+                kindBox.currentIndex = region.type === "heading" ? 1 : region.type === "list" ? 2 : 0
+                regionText.text = region.text
+            }
+            changing = false
+        }
+        function begin(data) {
+            selectedRegion = -1
+            regions = JSON.parse(JSON.stringify(data))
+            regionPicker.currentIndex = regions.length ? 0 : -1
+            loadRegion(regionPicker.currentIndex)
+            open()
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.layout_warning"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ComboBox {
+                id: regionPicker
+                Layout.fillWidth: true
+                model: bookLayoutDlg.regions.length
+                delegate: ItemDelegate {
+                    required property int index
+                    width: regionPicker.width
+                    text: tx("book.region", [index + 1])
+                }
+                displayText: currentIndex >= 0 ? tx("book.region", [currentIndex + 1]) : ""
+                onActivated: function(index) { bookLayoutDlg.loadRegion(index) }
+            }
+            ComboBox {
+                id: kindBox
+                Layout.fillWidth: true
+                textRole: "label"
+                valueRole: "code"
+                model: [
+                    {label: tx("book.paragraph"), code: "paragraph"},
+                    {label: tx("book.heading"), code: "heading"},
+                    {label: tx("book.list"), code: "list"},
+                    {label: tx("book.table"), code: "table"}
+                ]
+                enabled: currentIndex !== 3 && bookLayoutDlg.selectedRegion >= 0
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: kindBox.width
+                    text: modelData.label
+                    enabled: modelData.code !== "table"
+                }
+            }
+            Label { text: tx("book.table_hint"); visible: kindBox.currentIndex === 3; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                TextArea { id: regionText; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.apply_layout")
+                enabled: bookLayoutDlg.regions.length > 0
+                onClicked: {
+                    bookLayoutDlg.saveRegion()
+                    if (pdfTools.saveBookLayout(bookEditorDlg.folder, bookEditorDlg.index, bookLayoutDlg.regions)) {
+                        bookEditorDlg.loadPage(bookEditorDlg.index)
+                        bookLayoutDlg.close()
+                    }
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookLayoutDlg.close() }
+        }
     }
     Dialog {
         id: bookEditorDlg
@@ -1242,6 +1348,7 @@ ApplicationWindow {
                 CheckBox { id: showCleanBook; text: tx("book.cleaned_preview"); visible: !!bookEditorDlg.pageData.cleanPreview; checked: false }
                 Item { Layout.fillWidth: true }
                 Button { text: tx("book.save"); enabled: bookEditorDlg.dirty; onClicked: bookEditorDlg.savePage() }
+                Button { text: tx("book.layout_review"); enabled: !bookEditorDlg.dirty && !!bookEditorDlg.pageData.layout && bookEditorDlg.pageData.layout.length > 0; onClicked: bookLayoutDlg.begin(bookEditorDlg.pageData.layout) }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -1302,6 +1409,8 @@ ApplicationWindow {
             Button { text: tx("book.export_docx"); onClicked: bookEditorDlg.exportAs("docx") }
             Button { text: tx("book.export_pdf"); onClicked: bookEditorDlg.exportAs("pdf") }
             Button { text: tx("book.export_txt"); onClicked: bookEditorDlg.exportAs("txt") }
+            Button { text: tx("book.structured_docx"); onClicked: bookEditorDlg.exportAs("structured-docx") }
+            Button { text: tx("book.structured_pdf"); onClicked: bookEditorDlg.exportAs("structured-pdf") }
             Button { text: tx("dialog.close"); onClicked: { if (bookEditorDlg.savePage()) bookEditorDlg.close() } }
         }
     }

@@ -1,0 +1,254 @@
+#include "BookLayout.h"
+#include <QJsonObject>
+#include <QRect>
+#include <QVector>
+#include <QStringList>
+#include <QRegularExpression>
+#include <QtMath>
+#include <algorithm>
+
+namespace {
+struct Word {
+    QString text;
+    QRect bounds;
+    int block = 0, paragraph = 0, line = 0, order = 0;
+};
+QRect boundsOf(const QList<Word> &words) {
+    QRect result;
+    for (const Word &word : words) result = result.united(word.bounds);
+    return result;
+}
+QString wordText(const QList<Word> &words, bool wrapLines = true) {
+    QString text;
+    int previousLine = -1, previousBlock = -1, previousParagraph = -1;
+    for (const Word &word : words) {
+        if (!text.isEmpty()) {
+            const bool newLine = previousLine != word.line || previousBlock != word.block ||
+                                 previousParagraph != word.paragraph;
+            text += newLine && wrapLines ? QLatin1Char('\n') : QLatin1Char(' ');
+        }
+        text += word.text;
+        previousLine = word.line;
+        previousBlock = word.block;
+        previousParagraph = word.paragraph;
+    }
+    return text;
+}
+QJsonObject region(const QString &kind, const QString &text, const QRect &box) {
+    return {{QStringLiteral("type"), kind}, {QStringLiteral("text"), text},
+            {QStringLiteral("x"), box.x()}, {QStringLiteral("y"), box.y()},
+            {QStringLiteral("width"), box.width()}, {QStringLiteral("height"), box.height()}};
+}
+struct Line { int axis = 0, start = 0, end = 0; };
+QList<Line> horizontalLines(const QImage &gray) {
+    QList<Line> lines;
+    const int minimum = qMax(50, gray.width() / 4);
+    for (int y = 0; y < gray.height(); ++y) {
+        const uchar *row = gray.constScanLine(y);
+        int start = -1, last = -1, bestStart = -1, bestEnd = -1;
+        for (int x = 0; x < gray.width(); ++x) {
+            if (row[x] < 100) {
+                if (start < 0 || x - last > 3) start = x;
+                last = x;
+                if (last - start > bestEnd - bestStart) {
+                    bestStart = start; bestEnd = last;
+                }
+            }
+        }
+        if (bestStart < 0 || bestEnd - bestStart < minimum) continue;
+        if (!lines.isEmpty() && y - lines.last().axis <= 3 &&
+            qAbs(lines.last().start - bestStart) <= 6 && qAbs(lines.last().end - bestEnd) <= 6) {
+            lines.last().axis = y;
+        } else {
+            lines.append({y, bestStart, bestEnd});
+        }
+    }
+    return lines;
+}
+struct Table {
+    QRect bounds;
+    QJsonArray rows;
+    QList<int> wordOrders;
+    int firstOrder = -1;
+};
+Table findTable(const QImage &image, const QList<Word> &words) {
+    if (image.isNull() || words.size() < 4) return {};
+    const QImage gray = image.scaled(1200, 1200, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                            .convertToFormat(QImage::Format_Grayscale8);
+    if (gray.width() < 100 || gray.height() < 100) return {};
+    const QList<Line> all = horizontalLines(gray);
+    if (all.size() > 180) return {};
+    QList<Line> best;
+    for (const Line &seed : all) {
+        QList<Line> candidate;
+        for (const Line &line : all)
+            if (qAbs(line.start - seed.start) <= 8 && qAbs(line.end - seed.end) <= 8)
+                candidate.append(line);
+        if (candidate.size() > best.size()) best = candidate;
+    }
+    if (best.size() < 3 || best.size() > 40 || best.last().axis - best.first().axis < 30) return {};
+    for (qsizetype i = 1; i < best.size(); ++i)
+        if (best.at(i).axis - best.at(i - 1).axis < 8) return {};
+    const int top = best.first().axis, bottom = best.last().axis;
+    const int left = qMax(0, best.first().start - 6);
+    const int right = qMin(gray.width() - 1, best.first().end + 6);
+    QList<int> columns;
+    for (int x = left; x <= right; ++x) {
+        int dark = 0;
+        for (int y = top; y <= bottom; ++y)
+            if (gray.constScanLine(y)[x] < 100) ++dark;
+        if (dark * 100 < (bottom - top + 1) * 87) continue;
+        if (!columns.isEmpty() && x - columns.last() <= 3) columns.last() = x;
+        else columns.append(x);
+    }
+    if (columns.size() < 3 || columns.size() > 24) return {};
+    if (qAbs(columns.first() - best.first().start) > 12 ||
+        qAbs(columns.last() - best.first().end) > 12) return {};
+    for (qsizetype i = 1; i < columns.size(); ++i)
+        if (columns.at(i) - columns.at(i - 1) < 8) return {};
+    // Reject partial or irregular grids rather than invent merged cells.
+    for (const Line &line : best) {
+        for (int column : columns) {
+            bool intersection = false;
+            for (int yy = qMax(0, line.axis - 2); yy <= qMin(gray.height() - 1, line.axis + 2); ++yy)
+                if (gray.constScanLine(yy)[column] < 100) intersection = true;
+            if (!intersection) return {};
+        }
+    }
+    const double sx = double(image.width()) / gray.width();
+    const double sy = double(image.height()) / gray.height();
+    const int rowCount = int(best.size()) - 1, colCount = int(columns.size()) - 1;
+    QList<QList<Word>> cells(rowCount * colCount);
+    Table table;
+    table.bounds = QRect(QPoint(qRound(columns.first() * sx), qRound(top * sy)),
+                         QPoint(qRound(columns.last() * sx), qRound(bottom * sy)));
+    for (const Word &word : words) {
+        const QPoint center = word.bounds.center();
+        if (!table.bounds.contains(center)) {
+            if (table.bounds.intersects(word.bounds)) return {};
+            continue;
+        }
+        const double x = center.x() / sx, y = center.y() / sy;
+        int row = -1, col = -1;
+        for (int r = 0; r < rowCount; ++r)
+            if (y > best.at(r).axis && y < best.at(r + 1).axis) row = r;
+        for (int c = 0; c < colCount; ++c)
+            if (x > columns.at(c) && x < columns.at(c + 1)) col = c;
+        if (row < 0 || col < 0) return {};
+        const QRect cell(QPoint(qRound(columns.at(col) * sx), qRound(best.at(row).axis * sy)),
+                         QPoint(qRound(columns.at(col + 1) * sx), qRound(best.at(row + 1).axis * sy)));
+        if (!cell.adjusted(-3, -3, 3, 3).contains(word.bounds)) return {};
+        cells[row * colCount + col].append(word);
+        table.wordOrders.append(word.order);
+        if (table.firstOrder < 0) table.firstOrder = word.order;
+    }
+    if (table.wordOrders.size() < 4) return {};
+    int populated = 0;
+    for (int r = 0; r < rowCount; ++r) {
+        QJsonArray row;
+        for (int c = 0; c < colCount; ++c) {
+            const QString text = wordText(cells.at(r * colCount + c));
+            if (!text.isEmpty()) ++populated;
+            row.append(text);
+        }
+        table.rows.append(row);
+    }
+    if (populated < 3) return {};
+    return table;
+}
+}
+
+namespace BookLayout {
+QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
+    QList<Word> words;
+    QList<int> heights;
+    for (const QJsonValue &value : raw) {
+        const QJsonObject object = value.toObject();
+        const QString text = object.value(QStringLiteral("word")).toString();
+        const QRect rect(object.value(QStringLiteral("x")).toInt(), object.value(QStringLiteral("y")).toInt(),
+                         object.value(QStringLiteral("width")).toInt(), object.value(QStringLiteral("height")).toInt());
+        if (text.isEmpty() || !rect.isValid()) continue;
+        words.append({text, rect, object.value(QStringLiteral("block")).toInt(),
+                      object.value(QStringLiteral("paragraph")).toInt(),
+                      object.value(QStringLiteral("line")).toInt(), int(words.size())});
+        heights.append(rect.height());
+    }
+    if (words.isEmpty()) return {};
+    std::sort(heights.begin(), heights.end());
+    const double median = heights.at(heights.size() / 2);
+    const Table table = findTable(image, words);
+    QJsonArray result;
+    QList<Word> group;
+    auto flush = [&] {
+        if (group.isEmpty()) return;
+        const QString text = wordText(group);
+        double average = 0;
+        for (const Word &word : group) average += word.bounds.height();
+        average /= group.size();
+        QString type = QStringLiteral("paragraph");
+        if (!text.contains(QLatin1Char('\n')) && text.size() <= 120 && average > median * 1.32)
+            type = QStringLiteral("heading");
+        else if (QRegularExpression(QStringLiteral("^\\s*(?:[-•]|\\d+[.])\\s+")).match(text).hasMatch())
+            type = QStringLiteral("list");
+        result.append(region(type, text, boundsOf(group)));
+        group.clear();
+    };
+    for (const Word &word : words) {
+        if (table.wordOrders.contains(word.order)) {
+            flush();
+            if (word.order == table.firstOrder) {
+                QJsonObject item = region(QStringLiteral("table"), QString(), table.bounds);
+                item.insert(QStringLiteral("rows"), table.rows);
+                result.append(item);
+            }
+            continue;
+        }
+        if (!group.isEmpty() && (group.last().block != word.block || group.last().paragraph != word.paragraph))
+            flush();
+        group.append(word);
+    }
+    flush();
+    return result;
+}
+QJsonArray plain(const QString &text) {
+    QJsonArray regions;
+    for (const QString &line : text.split(QLatin1Char('\n')))
+        regions.append(region(QStringLiteral("paragraph"), line, QRect()));
+    return regions;
+}
+QString toText(const QJsonArray &regions) {
+    QStringList parts;
+    for (const QJsonValue &value : regions) {
+        const QJsonObject object = value.toObject();
+        if (object.value(QStringLiteral("type")).toString() == QStringLiteral("table")) {
+            for (const QJsonValue &row : object.value(QStringLiteral("rows")).toArray()) {
+                QStringList cells;
+                for (const QJsonValue &cell : row.toArray()) cells.append(cell.toString());
+                parts.append(cells.join(QLatin1Char('\t')));
+            }
+        } else parts.append(object.value(QStringLiteral("text")).toString());
+    }
+    return parts.join(QLatin1Char('\n'));
+}
+bool valid(const QJsonArray &regions) {
+    if (regions.size() > 20000) return false;
+    for (const QJsonValue &value : regions) {
+        if (!value.isObject()) return false;
+        const QJsonObject item = value.toObject();
+        const QString kind = item.value(QStringLiteral("type")).toString();
+        if (kind == QStringLiteral("table")) {
+            const QJsonArray rows = item.value(QStringLiteral("rows")).toArray();
+            if (rows.isEmpty() || rows.size() > 40) return false;
+            const qsizetype columns = rows.first().toArray().size();
+            if (columns < 1 || columns > 24) return false;
+            for (const QJsonValue &row : rows) {
+                if (!row.isArray() || row.toArray().size() != columns) return false;
+                for (const QJsonValue &cell : row.toArray()) if (!cell.isString()) return false;
+            }
+        } else if ((kind != QStringLiteral("paragraph") && kind != QStringLiteral("heading") &&
+                    kind != QStringLiteral("list")) || !item.value(QStringLiteral("text")).isString())
+            return false;
+    }
+    return true;
+}
+}

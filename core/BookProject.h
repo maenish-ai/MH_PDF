@@ -14,5 +14,6 @@ QImage cleanScan(const QImage &source);
 bool writePreview(const QString &path, const QImage &image);
 QVariantMap page(const QString &folder, int index);
 bool edit(const QString &folder, int index, const QString &text);
+bool editLayout(const QString &folder, int index, const QVariantList &regions);
 bool exportDocument(const QString &folder, const QString &output, const QString &format);
 }

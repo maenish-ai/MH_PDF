@@ -453,5 +453,16 @@
   "book.from_folder": "Create book from image folder",
   "book.cleaned_preview": "Cleaned scan",
   "book.resume": "Resume recognition",
-  "book.review_word": "Review uncertain word"
+  "book.review_word": "Review uncertain word",
+  "book.layout_review": "Review detected structure",
+  "book.layout_warning": "The proposed structure may contain reading-order mistakes. Applying it replaces this page's editable text with the reviewed regions. Cancel keeps the current text.",
+  "book.region": "Region %1",
+  "book.paragraph": "Paragraph",
+  "book.heading": "Heading",
+  "book.list": "List",
+  "book.table": "Table",
+  "book.table_hint": "Edit table cells separated by tabs and rows separated by line breaks. The row and column counts must be consistent.",
+  "book.apply_layout": "Apply reviewed structure",
+  "book.structured_docx": "Structured Word",
+  "book.structured_pdf": "Structured print file"
 }

@@ -25,6 +25,7 @@ qt_add_executable(MaenPDF
     core/SessionImageProvider.cpp core/SessionImageProvider.h
     core/PdfToolsService.cpp core/PdfToolsService.h
     core/BookProject.cpp core/BookProject.h
+    core/BookLayout.cpp core/BookLayout.h
     core/PrintService.cpp core/PrintService.h
     core/WebPdfImporter.cpp core/WebPdfImporter.h
     core/UpdateManager.cpp core/UpdateManager.h

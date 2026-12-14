@@ -23,6 +23,14 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Synthetic illumination/ink preservation check is part of the native book smoke.
 - Native build and smoke remain required.
 
+## Batch 4: initial layout reconstruction
+
+- OCR paragraph/block/line metadata and bounds are retained. Heuristics identify candidate headings and lists.
+- A conservative detector identifies a clear, complete ruled table grid and assigns recognized words to cells; ambiguous grids are not reconstructed.
+- Per-region review and editing, with explicit application; unreviewed original OCR text is not silently replaced.
+- Editable Word tables and text-based PDF tables, with an opt-in structured export that preserves manually edited plain-text pages.
+- Native synthetic table and Word XML cell tests added; not yet verified on real scanned tables or multilingual layouts.
+
 ## Not implemented yet
 
-Perspective/dewarping and page splitting, ZIP/camera image imports, automatic layout reconstruction, table and illustration export, advanced proofreading, rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
+Perspective/dewarping and page splitting, ZIP/camera image imports, advanced layout/illustration preservation, complex and borderless tables, advanced proofreading, rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

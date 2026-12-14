@@ -45,6 +45,9 @@
 #include "../core/MemoryPolicy.h"
 #include "../core/PdfToolsService.h"
 #include "../core/BookProject.h"
+#include "../core/BookLayout.h"
+#include <QJsonArray>
+#include <QPainter>
 #include "../core/PdfDocument.h"
 #include "../core/PrintService.h"
 #include "../core/SessionImageProvider.h"
@@ -178,6 +181,25 @@ int main(int argc, char *argv[])
         const QImage cleaned = BookProject::cleanScan(gradient);
         if (cleaned.isNull() || qGray(cleaned.pixel(30, 30)) < 220 ||
             qGray(cleaned.pixel(30, 112)) > 100 || qGray(gradient.pixel(30, 30)) != 150) return EXIT_FAILURE;
+        QImage grid(400, 400, QImage::Format_RGB32);
+        grid.fill(Qt::white);
+        {
+            QPainter painter(&grid);
+            painter.setPen(QPen(Qt::black, 2));
+            for (int k = 0; k <= 2; ++k) {
+                painter.drawLine(50, 80 + k * 80, 350, 80 + k * 80);
+                painter.drawLine(50 + k * 150, 80, 50 + k * 150, 240);
+            }
+        }
+        QJsonArray words;
+        for (int r = 0; r < 2; ++r) for (int c = 0; c < 2; ++c)
+            words.append(QJsonObject{{QStringLiteral("word"), QStringLiteral("Cell %1").arg(r * 2 + c)},
+                {QStringLiteral("x"), 70 + c * 150}, {QStringLiteral("y"), 100 + r * 80},
+                {QStringLiteral("width"), 50}, {QStringLiteral("height"), 16},
+                {QStringLiteral("block"), 1}, {QStringLiteral("paragraph"), 1}, {QStringLiteral("line"), r + 1}});
+        const QJsonArray detected = BookLayout::analyze(words, grid);
+        if (!BookLayout::valid(detected) || detected.size() != 1 ||
+            detected.first().toObject().value(QStringLiteral("type")).toString() != QStringLiteral("table")) return EXIT_FAILURE;
         const QString folder = launchArguments.at(3);
         if (!tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150)) return EXIT_FAILURE;
         const QVariantMap first = tools.bookPage(folder, 0);
@@ -187,6 +209,7 @@ int main(int argc, char *argv[])
         if (!tools.saveBookPage(folder, 0, edited) ||
             !tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150) ||
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
+        if (!tools.saveBookLayout(folder, 1, detected.toVariantList())) return EXIT_FAILURE;
         if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.docx")), QStringLiteral("docx")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("digital.pdf")), QStringLiteral("pdf")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.txt")), QStringLiteral("txt"))) return EXIT_FAILURE;
