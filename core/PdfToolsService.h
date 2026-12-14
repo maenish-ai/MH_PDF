@@ -77,6 +77,7 @@ public:
     Q_INVOKABLE void cancelBookOcr();
     Q_INVOKABLE QVariantMap bookInfo(const QString &folder) const;
     Q_INVOKABLE QVariantMap bookPage(const QString &folder, int page) const;
+    Q_INVOKABLE bool startBookSearch(const QString &folder, const QString &needle, bool caseSensitive);
     Q_INVOKABLE bool startBookReviewQueue(const QString &folder);
     Q_INVOKABLE bool addBookFigure(const QString &folder, int page, const QVariantList &rect);
     Q_INVOKABLE bool removeLastBookFigure(const QString &folder, int page);
@@ -93,6 +94,7 @@ signals:
     void bookTiming(int completed, int total, qint64 elapsedMs, qint64 remainingMs);
     void bookImagesReady(QVariantList images);
     void bookReviewReady(QVariantList pages);
+    void bookSearchReady(QVariantMap results);
     void bookReady(QString folder, int total);
     void compareReady(QVariantList results);
     void reportReady(QString report);

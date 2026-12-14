@@ -564,5 +564,10 @@
   "book.figure_remove": "Remove last region",
   "book.error.figure": "Could not save the image region. Check the selection and project limits.",
   "book.elapsed_only": "Elapsed: %1 s · estimating remaining time",
-  "book.elapsed_remaining": "Elapsed: %1 s · estimated remaining: %2 s"
+  "book.elapsed_remaining": "Elapsed: %1 s · estimated remaining: %2 s",
+  "book.search_all": "Search book",
+  "book.search_case": "Match case",
+  "book.search_coverage": "Searched recognized pages: %1 of %2",
+  "book.search_limit": "First 500 matches shown. Narrow the query for more specific results.",
+  "book.error.search": "Could not search this book. Enter a nonempty query."
 }

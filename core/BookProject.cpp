@@ -926,6 +926,39 @@ QVariantMap page(const QString &folder, int index) {
         result.insert(QStringLiteral("layout"), BookLayout::analyze(words, QImage()).toVariantList());
     return result;
 }
+QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSensitive) {
+    const QJsonObject project = manifest(folder);
+    if (project.isEmpty() || needle.trimmed().isEmpty() || needle.size() > 256) return {};
+    const int count = project.value(QStringLiteral("pageCount")).toInt();
+    const auto sensitivity = caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    QVariantList hits;
+    bool truncated = false;
+    int recognized = 0;
+    constexpr qsizetype maxHits = 500;
+    for (int i = 0; i < count; ++i) {
+        const QJsonObject record = readObject(pagePath(folder, i, QStringLiteral("json")));
+        if (!record.value(QStringLiteral("index")).isDouble() ||
+            record.value(QStringLiteral("index")).toInt() != i || !record.value(QStringLiteral("text")).isString())
+            continue;
+        ++recognized;
+        if (truncated) continue;
+        const QString text = record.value(QStringLiteral("text")).toString();
+        qsizetype start = 0;
+        while (start < text.size()) {
+            const qsizetype position = text.indexOf(needle, start, sensitivity);
+            if (position < 0) break;
+            if (hits.size() >= maxHits) { truncated = true; break; }
+            const qsizetype excerptStart = qMax(qsizetype(0), position - 40);
+            const qsizetype excerptEnd = qMin(text.size(), position + needle.size() + 60);
+            hits.append(QVariantMap{{QStringLiteral("index"), i},
+                {QStringLiteral("offset"), int(position)}, {QStringLiteral("length"), int(needle.size())},
+                {QStringLiteral("excerpt"), text.mid(excerptStart, excerptEnd - excerptStart).simplified()}});
+            start = position + needle.size();
+        }
+    }
+    return {{QStringLiteral("hits"), hits}, {QStringLiteral("truncated"), truncated},
+            {QStringLiteral("recognized"), recognized}, {QStringLiteral("total"), count}};
+}
 QVariantList reviewQueue(const QString &folder) {
     QVariantList result;
     const QJsonObject project = manifest(folder);

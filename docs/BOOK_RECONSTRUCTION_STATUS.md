@@ -150,6 +150,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Display progress bar and ETA; until the first new page finishes, report that the estimate is not yet available. Single-page re-recognition reports one-page work.
 - Extend the 200-page benchmark to verify pause progress and completion ETA. Performance estimate is not a deadline guarantee and native verification remains pending.
 
+## Batch 21: whole-book text search
+
+- Asynchronous local search across saved editable page text, case matching option, bounded first 500 hits, excerpts, recognized-page coverage, jump to page and select the matching text.
+- Unrecognized pages are excluded and reported through coverage. Search makes no changes to text and is separate from global replacement.
+- Native assertions verify case-insensitive retrieval, case-sensitive distinction and rejection of blank queries. UI interaction and native CI verification remain pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

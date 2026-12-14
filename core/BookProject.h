@@ -21,6 +21,7 @@ QImage enhanceScan(const QImage &source, int mode);
 bool writePreview(const QString &path, const QImage &image);
 QVariantMap page(const QString &folder, int index);
 QVariantList reviewQueue(const QString &folder);
+QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSensitive);
 bool markReviewed(const QString &folder, int index, bool reviewed);
 bool addFigure(const QString &folder, int index, const QVariantList &rect);
 bool removeLastFigure(const QString &folder, int index);

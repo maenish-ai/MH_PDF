@@ -420,6 +420,10 @@ ApplicationWindow {
                 bookTimingText = ""
             }
         }
+        function onBookSearchReady(results) {
+            bookSearchDlg.searchResults = results
+            bookSearchDlg.open()
+        }
         function onBookReviewReady(pages) {
             bookReviewDlg.pages = pages
             bookReviewDlg.open()
@@ -1626,6 +1630,72 @@ ApplicationWindow {
         }
     }
     Dialog {
+        id: bookSearchDlg
+        property var searchResults: ({})
+        title: tx("book.search_all")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 720)
+        height: Math.min(win.height - 50, 580)
+        standardButtons: Dialog.NoButton
+        function search() {
+            if (pdfTools.busy || bookSearchNeedle.text.trim().length === 0) return
+            searchResults = ({})
+            pdfTools.startBookSearch(bookEditorDlg.folder, bookSearchNeedle.text, bookSearchCase.checked)
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            RowLayout {
+                Layout.fillWidth: true
+                TextField {
+                    id: bookSearchNeedle
+                    Layout.fillWidth: true
+                    maximumLength: 256
+                    placeholderText: tx("book.find")
+                    onAccepted: bookSearchDlg.search()
+                }
+                CheckBox { id: bookSearchCase; text: tx("book.search_case") }
+                Button {
+                    text: tx("book.search_all")
+                    enabled: bookSearchNeedle.text.trim().length > 0 && !pdfTools.busy
+                    onClicked: bookSearchDlg.search()
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: bookSearchDlg.searchResults.total !== undefined
+                text: tx("book.search_coverage", [bookSearchDlg.searchResults.recognized || 0, bookSearchDlg.searchResults.total || 0])
+            }
+            Label { text: tx("book.search_limit"); visible: !!bookSearchDlg.searchResults.truncated; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ListView {
+                id: bookSearchList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookSearchDlg.searchResults.hits || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: bookSearchList.width
+                    contentItem: Label {
+                        text: (modelData.index + 1) + " — " + modelData.excerpt
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+                    onClicked: {
+                        bookEditorDlg.loadPage(modelData.index)
+                        if (bookEditorDlg.index === modelData.index) {
+                            bookSearchDlg.close()
+                            bookText.forceActiveFocus()
+                            bookText.select(modelData.offset, modelData.offset + modelData.length)
+                        }
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookSearchDlg.close() } }
+    }
+    Dialog {
         id: bookReviewDlg
         property var pages: []
         title: tx("book.review_queue")
@@ -2014,6 +2084,16 @@ ApplicationWindow {
                     text: tx("book.dictionary_add")
                     enabled: bookText.selectedText.length > 0 && bookText.selectedText.length <= 64
                     onClicked: pdfTools.addBookDictionaryWord(bookEditorDlg.folder, bookText.selectedText)
+                }
+                Button {
+                    text: tx("book.search_all")
+                    enabled: !pdfTools.busy
+                    onClicked: {
+                        if (bookEditorDlg.savePage()) {
+                            bookSearchDlg.searchResults = ({})
+                            bookSearchDlg.open()
+                        }
+                    }
                 }
                 Button { text: tx("book.replace_all"); enabled: !pdfTools.busy; onClicked: bookReplaceDlg.open() }
                 Button { text: tx("book.rerun"); enabled: !pdfTools.busy; onClicked: bookRerunDlg.open() }

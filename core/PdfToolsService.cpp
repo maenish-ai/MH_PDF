@@ -1015,6 +1015,13 @@ QVariantMap PdfToolsService::bookInfo(const QString &folder) const {
 QVariantMap PdfToolsService::bookPage(const QString &folder, int page) const {
     return BookProject::page(normalizePath(folder), page);
 }
+bool PdfToolsService::startBookSearch(const QString &folder, const QString &needle, bool caseSensitive) {
+    return beginAsync(QStringLiteral("bookSearch"), [this, folder, needle, caseSensitive] {
+        const QVariantMap result = BookProject::searchBook(normalizePath(folder), needle, caseSensitive);
+        if (result.isEmpty()) { fail(QStringLiteral("book.error.search")); return; }
+        emit bookSearchReady(result);
+    });
+}
 bool PdfToolsService::startBookReviewQueue(const QString &folder) {
     return beginAsync(QStringLiteral("bookReview"), [this, folder] {
         const QString path = normalizePath(folder);
