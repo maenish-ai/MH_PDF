@@ -509,5 +509,19 @@
   "book.geometry_count": "Corners selected: %1 of 4",
   "book.geometry_reset": "Clear points",
   "book.geometry_apply": "Correct and recognize",
-  "book.error.geometry": "Invalid page corners. Select four ordered corners surrounding a sufficiently large page."
+  "book.error.geometry": "Invalid page corners. Select four ordered corners surrounding a sufficiently large page.",
+  "book.style_font": "Font family (optional)",
+  "book.style_bold": "Bold",
+  "book.style_italic": "Italic",
+  "book.style_underline": "Underline",
+  "book.style_black": "Black",
+  "book.style_blue": "Blue",
+  "book.style_red": "Red",
+  "book.style_green": "Green",
+  "book.style_auto": "Automatic alignment",
+  "book.style_left": "Left",
+  "book.style_center": "Center",
+  "book.style_right": "Right",
+  "book.style_justify": "Justify",
+  "book.style_note": "Formatting applies to the entire region. Export requires the chosen font on the device."
 }

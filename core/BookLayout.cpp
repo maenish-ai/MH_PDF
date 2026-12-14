@@ -236,6 +236,27 @@ bool valid(const QJsonArray &regions) {
         if (!value.isObject()) return false;
         const QJsonObject item = value.toObject();
         const QString kind = item.value(QStringLiteral("type")).toString();
+        if (item.contains(QStringLiteral("style"))) {
+            const QJsonValue value = item.value(QStringLiteral("style"));
+            if (!value.isObject() || kind == QStringLiteral("table")) return false;
+            const QJsonObject style = value.toObject();
+            const QString family = style.value(QStringLiteral("family")).toString();
+            const QString color = style.value(QStringLiteral("color")).toString();
+            const QString alignment = style.value(QStringLiteral("alignment")).toString();
+            static const QRegularExpression familyPattern(QStringLiteral("^[\\p{L}\\p{N} _-]{1,80}$"));
+            static const QRegularExpression colorPattern(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+            if (style.contains(QStringLiteral("family")) && !family.isEmpty() && !familyPattern.match(family).hasMatch()) return false;
+            if (style.contains(QStringLiteral("color")) && !colorPattern.match(color).hasMatch()) return false;
+            if (style.contains(QStringLiteral("alignment")) && alignment != QStringLiteral("auto") &&
+                alignment != QStringLiteral("left") && alignment != QStringLiteral("center") &&
+                alignment != QStringLiteral("right") && alignment != QStringLiteral("justify")) return false;
+            if (style.contains(QStringLiteral("size"))) {
+                const QJsonValue size = style.value(QStringLiteral("size"));
+                if (!size.isDouble() || size.toDouble() < 8 || size.toDouble() > 48) return false;
+            }
+            for (const QString &key : {QStringLiteral("bold"), QStringLiteral("italic"), QStringLiteral("underline")})
+                if (style.contains(key) && !style.value(key).isBool()) return false;
+        }
         if (kind == QStringLiteral("table")) {
             const QJsonArray rows = item.value(QStringLiteral("rows")).toArray();
             if (rows.isEmpty() || rows.size() > 40) return false;

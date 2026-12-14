@@ -80,6 +80,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Report measured normalized CER/WER, import/OCR/export durations and sampled application peak working set (excludes OCR child processes). Synthetic acceptance thresholds: CER <= 30%, WER <= 50%; not a claim of real-book accuracy.
 - The 200-page OCR benchmark is a CI gate; the command supports up to 1000 pages for explicit larger runs. Native results, 500/1000-page OCR, real photographed books and low-RAM hardware validation remain pending.
 
+## Batch 11: paragraph-level formatting
+
+- Persist validated style properties on reviewed paragraph/heading/list regions: font family and point size, bold/italic/underline, preset color and alignment.
+- Emit OOXML run/paragraph formatting (including complex-script font sizes), XHTML/EPUB CSS, and Qt text formats for PDF/ODT. No arbitrary markup or CSS from project input.
+- Extend native export tests to inspect actual DOCX formatting and XHTML CSS. Font substitution and appearance in external applications remain unverified.
+- Formatting is region-wide, not inline rich-text spans; plain-text edits may invalidate reconstructed structure, as previously documented.
+
 ## Not implemented yet
 
 Automatic perspective/border detection, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

@@ -1494,6 +1494,15 @@ ApplicationWindow {
             if (region.type !== "table") {
                 region.type = kindBox.currentValue
                 region.text = regionText.text
+                region.style = {
+                    family: regionFont.text.trim(),
+                    size: regionSize.value,
+                    color: regionColor.currentValue,
+                    alignment: regionAlign.currentValue,
+                    bold: regionBold.checked,
+                    italic: regionItalic.checked,
+                    underline: regionUnderline.checked
+                }
             } else {
                 var rows = regionText.text.split("\n")
                 var cells = []
@@ -1516,6 +1525,14 @@ ApplicationWindow {
             } else {
                 kindBox.currentIndex = region.type === "heading" ? 1 : region.type === "list" ? 2 : 0
                 regionText.text = region.text
+                var style = region.style || {}
+                regionFont.text = style.family || ""
+                regionSize.value = style.size || (region.type === "heading" ? 15 : 11)
+                regionBold.checked = style.bold === undefined ? region.type === "heading" : style.bold
+                regionItalic.checked = !!style.italic
+                regionUnderline.checked = !!style.underline
+                regionColor.currentIndex = Math.max(0, regionColor.indexOfValue(style.color || "#000000"))
+                regionAlign.currentIndex = Math.max(0, regionAlign.indexOfValue(style.alignment || "auto"))
             }
             changing = false
         }
@@ -1559,6 +1576,48 @@ ApplicationWindow {
                     text: modelData.label
                     enabled: modelData.code !== "table"
                 }
+            }
+            RowLayout {
+                visible: kindBox.currentIndex !== 3
+                Layout.fillWidth: true
+                TextField {
+                    id: regionFont
+                    placeholderText: tx("book.style_font")
+                    maximumLength: 80
+                    Layout.fillWidth: true
+                }
+                SpinBox { id: regionSize; from: 8; to: 48; value: 11; editable: true }
+                CheckBox { id: regionBold; text: tx("book.style_bold") }
+                CheckBox { id: regionItalic; text: tx("book.style_italic") }
+                CheckBox { id: regionUnderline; text: tx("book.style_underline") }
+            }
+            RowLayout {
+                visible: kindBox.currentIndex !== 3
+                Layout.fillWidth: true
+                ComboBox {
+                    id: regionColor
+                    textRole: "label"
+                    valueRole: "code"
+                    model: [
+                        {label: tx("book.style_black"), code: "#000000"},
+                        {label: tx("book.style_blue"), code: "#174EA6"},
+                        {label: tx("book.style_red"), code: "#9C2626"},
+                        {label: tx("book.style_green"), code: "#176B3A"}
+                    ]
+                }
+                ComboBox {
+                    id: regionAlign
+                    textRole: "label"
+                    valueRole: "code"
+                    model: [
+                        {label: tx("book.style_auto"), code: "auto"},
+                        {label: tx("book.style_left"), code: "left"},
+                        {label: tx("book.style_center"), code: "center"},
+                        {label: tx("book.style_right"), code: "right"},
+                        {label: tx("book.style_justify"), code: "justify"}
+                    ]
+                }
+                Label { text: tx("book.style_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             }
             Label { text: tx("book.table_hint"); visible: kindBox.currentIndex === 3; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             ScrollView {

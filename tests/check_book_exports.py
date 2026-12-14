@@ -7,9 +7,22 @@ import zipfile
 root = pathlib.Path(sys.argv[1])
 edited = "MaenPDF edited text"
 xhtml = "{http://www.w3.org/1999/xhtml}"
+w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+with zipfile.ZipFile(root / "editable.docx") as docx:
+    document = ET.fromstring(docx.read("word/document.xml"))
+    paragraph = next(p for p in document.iter(w + "p") if edited in "".join(p.itertext()))
+    assert paragraph.find(".//" + w + "b") is not None
+    assert paragraph.find(".//" + w + "i") is not None
+    assert paragraph.find(".//" + w + "u") is not None
+    assert paragraph.find(".//" + w + "sz").attrib[w + "val"] == "36"
+    assert paragraph.find(".//" + w + "jc").attrib[w + "val"] == "center"
+    assert paragraph.find(".//" + w + "color").attrib[w + "val"] == "174EA6"
 html = ET.parse(root / "editable.html").getroot()
 assert edited in "".join(html.itertext())
 assert len(list(html.iter(xhtml + "td"))) == 4
+styled = next(p for p in html.iter(xhtml + "p") if edited in "".join(p.itertext()))
+assert "font-size:18pt" in styled.attrib["style"]
+assert "text-align:center" in styled.attrib["style"]
 with zipfile.ZipFile(root / "editable.epub") as epub:
     assert epub.testzip() is None
     assert epub.infolist()[0].filename == "mimetype"

@@ -20,6 +20,7 @@
 #include <QTextTable>
 #include <QTextTableFormat>
 #include <QTextCharFormat>
+#include <QColor>
 #include <QTransform>
 #include <QPolygonF>
 #include <QLineF>
@@ -91,19 +92,58 @@ bool writeStoredZip(const QString &output, QVector<ZipEntry> entries) {
     return stream.status() == QDataStream::Ok && file.commit();
 }
 // All entry names are constants; no archive extraction or user-controlled paths.
-void writeParagraph(QXmlStreamWriter &xml, const QString &text, bool heading = false) {
+QJsonObject effectiveStyle(const QJsonObject &item) {
+    QJsonObject style = item.value(QStringLiteral("style")).toObject();
+    const bool heading = item.value(QStringLiteral("type")).toString() == QStringLiteral("heading");
+    if (!style.contains(QStringLiteral("size"))) style.insert(QStringLiteral("size"), heading ? 15 : 11);
+    if (!style.contains(QStringLiteral("bold"))) style.insert(QStringLiteral("bold"), heading);
+    return style;
+}
+QString styleAlignment(const QJsonObject &style, const QString &text) {
+    const QString alignment = style.value(QStringLiteral("alignment")).toString();
+    return alignment.isEmpty() || alignment == QStringLiteral("auto")
+        ? (text.isRightToLeft() ? QStringLiteral("right") : QStringLiteral("left")) : alignment;
+}
+void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObject &style = QJsonObject()) {
     xml.writeStartElement(QStringLiteral("w:p"));
-    if (text.isRightToLeft()) {
-        xml.writeStartElement(QStringLiteral("w:pPr"));
-        xml.writeEmptyElement(QStringLiteral("w:bidi"));
-        xml.writeEndElement();
-    }
+    xml.writeStartElement(QStringLiteral("w:pPr"));
+    if (text.isRightToLeft()) xml.writeEmptyElement(QStringLiteral("w:bidi"));
+    xml.writeEmptyElement(QStringLiteral("w:jc"));
+    const QString alignment = styleAlignment(style, text);
+    xml.writeAttribute(QStringLiteral("w:val"), alignment == QStringLiteral("justify") ? QStringLiteral("both") : alignment);
+    xml.writeEndElement();
     xml.writeStartElement(QStringLiteral("w:r"));
-    if (heading) {
+    if (!style.isEmpty()) {
         xml.writeStartElement(QStringLiteral("w:rPr"));
-        xml.writeEmptyElement(QStringLiteral("w:b"));
-        xml.writeEmptyElement(QStringLiteral("w:sz"));
-        xml.writeAttribute(QStringLiteral("w:val"), QStringLiteral("30"));
+        const QString family = style.value(QStringLiteral("family")).toString();
+        if (!family.isEmpty()) {
+            xml.writeEmptyElement(QStringLiteral("w:rFonts"));
+            for (const QString &key : {QStringLiteral("ascii"), QStringLiteral("hAnsi"), QStringLiteral("cs")})
+                xml.writeAttribute(QStringLiteral("w:") + key, family);
+        }
+        if (style.value(QStringLiteral("bold")).toBool()) {
+            xml.writeEmptyElement(QStringLiteral("w:b"));
+            xml.writeEmptyElement(QStringLiteral("w:bCs"));
+        }
+        if (style.value(QStringLiteral("italic")).toBool()) {
+            xml.writeEmptyElement(QStringLiteral("w:i"));
+            xml.writeEmptyElement(QStringLiteral("w:iCs"));
+        }
+        const QString color = style.value(QStringLiteral("color")).toString();
+        if (!color.isEmpty()) {
+            xml.writeEmptyElement(QStringLiteral("w:color"));
+            xml.writeAttribute(QStringLiteral("w:val"), color.mid(1).toUpper());
+        }
+        const QString size = QString::number(qRound(style.value(QStringLiteral("size")).toDouble() * 2));
+        for (const QString &key : {QStringLiteral("sz"), QStringLiteral("szCs")}) {
+            xml.writeEmptyElement(QStringLiteral("w:") + key);
+            xml.writeAttribute(QStringLiteral("w:val"), size);
+        }
+        if (style.value(QStringLiteral("underline")).toBool()) {
+            xml.writeEmptyElement(QStringLiteral("w:u"));
+            xml.writeAttribute(QStringLiteral("w:val"), QStringLiteral("single"));
+        }
+        if (text.isRightToLeft()) xml.writeEmptyElement(QStringLiteral("w:rtl"));
         xml.writeEndElement();
     }
     const QStringList lines = text.split(QLatin1Char('\n'));
@@ -169,7 +209,7 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages) {
             if (type == QStringLiteral("table"))
                 writeTable(xml, item.value(QStringLiteral("rows")).toArray());
             else
-                writeParagraph(xml, item.value(QStringLiteral("text")).toString(), type == QStringLiteral("heading"));
+                writeParagraph(xml, item.value(QStringLiteral("text")).toString(), effectiveStyle(item));
         }
     }
     xml.writeStartElement(QStringLiteral("w:sectPr"));
@@ -207,9 +247,21 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub) {
         "section{break-before:page}section:first-child{break-before:auto}"));
     xml.writeEndElement();
     xml.writeStartElement(QStringLiteral("body"));
-    auto textElement = [&xml](const QString &tag, const QString &text) {
+    auto textElement = [&xml](const QString &tag, const QString &text, const QJsonObject &style = QJsonObject()) {
         xml.writeStartElement(tag);
         xml.writeAttribute(QStringLiteral("dir"), text.isRightToLeft() ? QStringLiteral("rtl") : QStringLiteral("ltr"));
+        if (!style.isEmpty()) {
+            QString css = QStringLiteral("font-size:%1pt;text-align:%2;")
+                .arg(style.value(QStringLiteral("size")).toDouble()).arg(styleAlignment(style, text));
+            const QString family = style.value(QStringLiteral("family")).toString();
+            if (!family.isEmpty()) css += QStringLiteral("font-family:'%1';").arg(family);
+            const QString color = style.value(QStringLiteral("color")).toString();
+            if (!color.isEmpty()) css += QStringLiteral("color:%1;").arg(color);
+            if (style.value(QStringLiteral("bold")).toBool()) css += QStringLiteral("font-weight:bold;");
+            if (style.value(QStringLiteral("italic")).toBool()) css += QStringLiteral("font-style:italic;");
+            if (style.value(QStringLiteral("underline")).toBool()) css += QStringLiteral("text-decoration:underline;");
+            xml.writeAttribute(QStringLiteral("style"), css);
+        }
         xml.writeCharacters(text);
         xml.writeEndElement();
     };
@@ -231,7 +283,7 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub) {
                 xml.writeEndElement();
             } else {
                 textElement(type == QStringLiteral("heading") ? QStringLiteral("h2") : QStringLiteral("p"),
-                            item.value(QStringLiteral("text")).toString());
+                            item.value(QStringLiteral("text")).toString(), effectiveStyle(item));
             }
         }
         xml.writeEndElement();
@@ -755,12 +807,25 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                     }
                     cursor.movePosition(QTextCursor::End);
                 } else {
+                    const QString text = item.value(QStringLiteral("text")).toString();
+                    const QJsonObject settings = effectiveStyle(item);
                     QTextCharFormat style;
-                    if (kind == QStringLiteral("heading")) {
-                        style.setFontWeight(QFont::Bold);
-                        style.setFontPointSize(15);
-                    }
-                    cursor.insertText(item.value(QStringLiteral("text")).toString(), style);
+                    style.setFontPointSize(settings.value(QStringLiteral("size")).toDouble());
+                    style.setFontWeight(settings.value(QStringLiteral("bold")).toBool() ? QFont::Bold : QFont::Normal);
+                    style.setFontItalic(settings.value(QStringLiteral("italic")).toBool());
+                    style.setFontUnderline(settings.value(QStringLiteral("underline")).toBool());
+                    const QString family = settings.value(QStringLiteral("family")).toString();
+                    if (!family.isEmpty()) style.setFontFamilies(QStringList{family});
+                    const QString color = settings.value(QStringLiteral("color")).toString();
+                    if (!color.isEmpty()) style.setForeground(QColor(color));
+                    const QString alignment = styleAlignment(settings, text);
+                    QTextBlockFormat paragraph = cursor.blockFormat();
+                    paragraph.setLayoutDirection(text.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight);
+                    paragraph.setAlignment(alignment == QStringLiteral("center") ? Qt::AlignHCenter :
+                        alignment == QStringLiteral("right") ? Qt::AlignRight :
+                        alignment == QStringLiteral("justify") ? Qt::AlignJustify : Qt::AlignLeft);
+                    cursor.setBlockFormat(paragraph);
+                    cursor.insertText(text, style);
                 }
             }
         }

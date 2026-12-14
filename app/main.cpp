@@ -413,6 +413,15 @@ int main(int argc, char *argv[])
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_SAVE_TABLE"));
         if (!tools.saveBookLayout(folder, 1, detected.toVariantList())) return EXIT_FAILURE;
+        QJsonArray formatted = BookLayout::plain(edited);
+        QJsonObject paragraph = formatted.first().toObject();
+        paragraph.insert(QStringLiteral("style"), QJsonObject{
+            {QStringLiteral("family"), QStringLiteral("Arial")}, {QStringLiteral("size"), 18},
+            {QStringLiteral("bold"), true}, {QStringLiteral("italic"), true},
+            {QStringLiteral("underline"), true}, {QStringLiteral("color"), QStringLiteral("#174EA6")},
+            {QStringLiteral("alignment"), QStringLiteral("center")}});
+        formatted.replace(0, paragraph);
+        if (!tools.saveBookLayout(folder, 0, formatted.toVariantList())) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_EXPORT"));
         if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.docx")), QStringLiteral("docx")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("digital.pdf")), QStringLiteral("pdf")) ||
