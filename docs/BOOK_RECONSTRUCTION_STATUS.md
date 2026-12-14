@@ -125,6 +125,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - CI 49377811420 failed Windows startup at Main.qml:1383 because the custom FileDialog property "options" shadows Qt's final property. Renamed it to bookExportSettings and added a source regression check.
 - Android code linked both ABIs but Maven dependency requests returned HTTP 429; the retry added in batch 15 preserves build/signature checks. New combined CI is required.
 
+## Batch 17: optional image enhancement
+
+- Per-page opt-in median noise reduction, mild sharpening and local adaptive thresholding; persist the choice on re-recognition and allow disabling it.
+- Grayscale processing is non-destructive, with a 16-million-pixel bound and O(width) scratch memory for thresholding. This is not curved-page dewarping.
+- Synthetic assertions verify speckle removal, stroke retention, threshold output and unchanged source; actual OCR accuracy improvement remains unmeasured.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

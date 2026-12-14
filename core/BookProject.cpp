@@ -633,6 +633,69 @@ QImage rotateScan(const QImage &source, int degrees) {
     if (degrees == 0) return source;
     return source.transformed(QTransform().rotate(degrees), Qt::FastTransformation);
 }
+QImage enhanceScan(const QImage &source, int mode) {
+    if (source.isNull() || mode < 0 || mode > 3) return {};
+    if (mode == 0) return source;
+    const QImage gray = source.convertToFormat(QImage::Format_Grayscale8);
+    if (gray.isNull() || qint64(gray.width()) * gray.height() > 16000000) return {};
+    const int w = gray.width(), h = gray.height();
+    QImage output(gray.size(), QImage::Format_Grayscale8);
+    if (output.isNull()) return {};
+    if (mode == 1) {
+        // Median of 3x3 pixels: isolated speckle reduction, opt-in only.
+        for (int y = 0; y < h; ++y) {
+            uchar *out = output.scanLine(y);
+            for (int x = 0; x < w; ++x) {
+                int samples[9], n = 0;
+                for (int yy = qMax(0, y-1); yy <= qMin(h-1, y+1); ++yy)
+                    for (int xx = qMax(0, x-1); xx <= qMin(w-1, x+1); ++xx)
+                        samples[n++] = gray.constScanLine(yy)[xx];
+                std::nth_element(samples, samples + n/2, samples + n);
+                out[x] = uchar(samples[n/2]);
+            }
+        }
+    } else if (mode == 2) {
+        // Mild unsharp filter, bounded to the original grayscale range.
+        for (int y = 0; y < h; ++y) {
+            uchar *out = output.scanLine(y);
+            for (int x = 0; x < w; ++x) {
+                const int center = gray.constScanLine(y)[x];
+                const int neighbors = gray.constScanLine(y)[qMax(0,x-1)] + gray.constScanLine(y)[qMin(w-1,x+1)]
+                    + gray.constScanLine(qMax(0,y-1))[x] + gray.constScanLine(qMin(h-1,y+1))[x];
+                out[x] = uchar(qBound(0, center + (4*center-neighbors)/8, 255));
+            }
+        }
+    } else {
+        // Local mean threshold using sliding column and row sums. O(width)
+        // extra memory, independent of image height. Preserve source scan.
+        const int radius = qBound(8, qMin(w,h)/40, 40);
+        QVector<int> sums(w, 0);
+        for (int y = 0; y <= qMin(h-1,radius); ++y)
+            for (int x = 0; x < w; ++x) sums[x] += gray.constScanLine(y)[x];
+        for (int y = 0; y < h; ++y) {
+            if (y > 0) {
+                if (y-radius-1 >= 0)
+                    for (int x = 0; x < w; ++x) sums[x] -= gray.constScanLine(y-radius-1)[x];
+                if (y+radius < h)
+                    for (int x = 0; x < w; ++x) sums[x] += gray.constScanLine(y+radius)[x];
+            }
+            const int rows = qMin(h-1,y+radius) - qMax(0,y-radius) + 1;
+            int local = 0;
+            for (int x = 0; x <= qMin(w-1,radius); ++x) local += sums[x];
+            uchar *out = output.scanLine(y);
+            for (int x = 0; x < w; ++x) {
+                if (x > 0) {
+                    if (x-radius-1 >= 0) local -= sums[x-radius-1];
+                    if (x+radius < w) local += sums[x+radius];
+                }
+                const int cols = qMin(w-1,x+radius)-qMax(0,x-radius)+1;
+                const int threshold = qMax(0, local/(rows*cols)-12);
+                out[x] = gray.constScanLine(y)[x] < threshold ? 0 : 255;
+            }
+        }
+    }
+    return output;
+}
 QImage cleanScan(const QImage &source) {
     if (source.isNull()) return {};
     const QImage gray = source.convertToFormat(QImage::Format_Grayscale8);

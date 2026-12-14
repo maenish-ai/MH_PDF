@@ -548,5 +548,11 @@
   "book.review_mark": "Mark reviewed",
   "book.review_reopen": "Reopen review",
   "book.rotation": "Rotation after crop (clockwise)",
-  "book.reset_crop": "Reset manual perspective crop"
+  "book.reset_crop": "Reset manual perspective crop",
+  "book.enhancement": "Extra scan enhancement",
+  "book.enhance_none": "No extra filter",
+  "book.enhance_denoise": "Reduce speckle",
+  "book.enhance_sharp": "Mild sharpening",
+  "book.enhance_binary": "Adaptive black and white",
+  "book.enhance_note": "Optional grayscale filters may remove fine detail. Review the processed preview; the source remains unchanged."
 }

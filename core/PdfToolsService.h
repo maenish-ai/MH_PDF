@@ -60,7 +60,7 @@ public:
     Q_INVOKABLE bool startOcrToSearchablePdf(const QString &input, const QString &output, const QString &languages = QStringLiteral("eng+ara"), int dpi = 150, const QString &password = QString());
     Q_INVOKABLE bool startOfficeToPdf(const QString &input, const QString &outputDirectory);
     Q_INVOKABLE bool startCheckPdf(const QString &input);
-    bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false, int targetPage = -1, const QVariantList &corners = QVariantList(), int segmentation = 0, int rotation = -1, bool resetCorners = false);
+    bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false, int targetPage = -1, const QVariantList &corners = QVariantList(), int segmentation = 0, int rotation = -1, bool resetCorners = false, int enhancement = -1);
     Q_INVOKABLE bool startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean);
     QVariantList inspectBookImages(const QStringList &images);
     Q_INVOKABLE bool startInspectBookImages(const QStringList &images);
@@ -69,7 +69,7 @@ public:
     Q_INVOKABLE bool startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi);
     Q_INVOKABLE bool resumeBook(const QString &folder);
     Q_INVOKABLE QVariantList bookSuggestedCorners(const QString &folder, int page);
-    Q_INVOKABLE bool recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners, int segmentation = 0, int rotation = -1, bool resetCorners = false);
+    Q_INVOKABLE bool recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners, int segmentation = 0, int rotation = -1, bool resetCorners = false, int enhancement = -1);
     Q_INVOKABLE bool restoreBookRevision(const QString &folder, int page);
     Q_INVOKABLE QStringList bookSuggestions(const QString &folder, int page, const QString &word);
     Q_INVOKABLE bool addBookDictionaryWord(const QString &folder, const QString &word);

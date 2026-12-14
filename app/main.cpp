@@ -366,6 +366,20 @@ int main(int argc, char *argv[])
             qGray(rectified.pixel(rectified.width() / 2, rectified.height() / 2)) < 240 ||
             qGray(geometry.pixel(0, 0)) != 0 ||
             !BookProject::rectifyScan(geometry, {0.2, 0.2, 0.8, 0.8, 0.8, 0.2, 0.2, 0.8}).isNull()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_ENHANCEMENT"));
+        QImage noisy(160, 120, QImage::Format_Grayscale8);
+        noisy.fill(220);
+        noisy.scanLine(10)[10] = 0;
+        for (int y = 45; y < 60; ++y)
+            for (int x = 35; x < 120; ++x) noisy.scanLine(y)[x] = 30;
+        const QImage denoised = BookProject::enhanceScan(noisy, 1);
+        const QImage thresholded = BookProject::enhanceScan(noisy, 3);
+        const QImage sharpened = BookProject::enhanceScan(noisy, 2);
+        if (denoised.isNull() || thresholded.isNull() || sharpened.isNull() ||
+            denoised.constScanLine(10)[10] != 220 || denoised.constScanLine(50)[50] != 30 ||
+            thresholded.constScanLine(50)[50] != 0 || thresholded.constScanLine(20)[20] != 255 ||
+            noisy.constScanLine(10)[10] != 0 ||
+            !BookProject::enhanceScan(noisy, 4).isNull()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_ROTATION"));
         QImage direction(120, 80, QImage::Format_RGB32);
         direction.fill(Qt::white);
