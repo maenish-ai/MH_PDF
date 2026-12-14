@@ -567,7 +567,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
 }
 
 bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
-                                    const QString &languages, int dpi, bool clean, int targetPage, const QVariantList &corners, int segmentation, int rotation, bool resetCorners, int enhancement, int bow) {
+                                    const QString &languages, int dpi, bool clean, int targetPage, const QVariantList &corners, int segmentation, int rotation, bool resetCorners, int enhancement, int bow, bool autoCrop) {
     // Direct command-line tests are independent runs; the async wrapper already
     // owns cancellation state while busy.
     if (!busy()) m_cancelBook.store(false);
@@ -617,13 +617,15 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             {QStringLiteral("schema"), 1}, {QStringLiteral("source"), input},
             {QStringLiteral("retainedSource"), true},
             {QStringLiteral("sha256"), digest}, {QStringLiteral("pageCount"), document.pageCount()},
-            {QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}, {QStringLiteral("clean"), clean}
+            {QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}, {QStringLiteral("clean"), clean},
+            {QStringLiteral("autoCrop"), autoCrop}
         };
         if (!BookProject::writeObject(metadata, project)) { fail(QStringLiteral("book.error.save")); return false; }
     } else if (existing.value(QStringLiteral("sha256")).toString() != digest ||
                existing.value(QStringLiteral("pageCount")).toInt() != document.pageCount() ||
                existing.value(QStringLiteral("languages")).toString() != languages ||
-               existing.value(QStringLiteral("dpi")).toInt() != dpi || existing.value(QStringLiteral("clean")).toBool() != clean) {
+               existing.value(QStringLiteral("dpi")).toInt() != dpi || existing.value(QStringLiteral("clean")).toBool() != clean ||
+               existing.value(QStringLiteral("autoCrop")).toBool() != autoCrop) {
         fail(QStringLiteral("book.error.mismatch")); return false;
     }
     if ((bow != 999 && (bow < -8 || bow > 8)) || enhancement < -1 || enhancement > 3 ||
@@ -662,7 +664,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             const QJsonObject previous = BookProject::readObject(recordPath);
             const int savedMode = previous.value(QStringLiteral("segmentation")).toInt();
             const int mode = segmentation ? segmentation : (savedMode == 6 || savedMode == 11 ? savedMode : 3);
-            const QVariantList selectedCorners = resetCorners ? QVariantList() : (!corners.isEmpty() ? corners :
+            QVariantList selectedCorners = resetCorners ? QVariantList() : (!corners.isEmpty() ? corners :
                 previous.value(QStringLiteral("corners")).toArray().toVariantList());
             const int selectedBow = bow == 999 ? qBound(-8, previous.value(QStringLiteral("bow")).toInt(), 8) : bow;
             const int storedEnhancement = previous.value(QStringLiteral("enhancement")).toInt();
@@ -677,7 +679,20 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             }
             QString recognitionImage = preview;
             QImage layoutImage = image;
-            if (!selectedCorners.isEmpty()) {
+            bool autoCropApplied = !resetCorners && corners.isEmpty() &&
+                previous.value(QStringLiteral("autoCropApplied")).toBool();
+            if (autoCrop && targetPage < 0 && previous.isEmpty() && selectedCorners.isEmpty()) {
+                const QVariantList proposed = BookProject::suggestPageCorners(image);
+                if (!proposed.isEmpty()) {
+                    const QImage candidate = BookProject::rectifyScan(image, proposed);
+                    if (!candidate.isNull()) {
+                        selectedCorners = proposed;
+                        layoutImage = candidate;
+                        autoCropApplied = true;
+                    }
+                }
+            }
+            if (!selectedCorners.isEmpty() && layoutImage.cacheKey() == image.cacheKey()) {
                 layoutImage = BookProject::rectifyScan(layoutImage, selectedCorners);
                 if (layoutImage.isNull()) { fail(QStringLiteral("book.error.geometry")); return false; }
             }
@@ -739,6 +754,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             record.insert(QStringLiteral("enhancement"), selectedEnhancement);
             record.insert(QStringLiteral("bow"), selectedBow);
             record.insert(QStringLiteral("corners"), QJsonArray::fromVariantList(selectedCorners));
+            record.insert(QStringLiteral("autoCropApplied"), autoCropApplied);
             record.insert(QStringLiteral("processedFile"), processedFile);
             if (targetPage == page) BookProject::rememberPrevious(record, previous);
             const QString newProcessed = processedFile.isEmpty() ? QString() : dir.filePath(processedFile);
@@ -772,11 +788,11 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
     return true;
 }
 
-bool PdfToolsService::startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean) {
+bool PdfToolsService::startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean, bool autoCrop) {
     if (busy()) return false;
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, input, folder, languages, dpi, clean] {
-        recognizeBook(input, folder, languages, dpi, clean);
+    return beginAsync(QStringLiteral("bookOcr"), [this, input, folder, languages, dpi, clean, autoCrop] {
+        recognizeBook(input, folder, languages, dpi, clean, -1, {}, 0, -1, false, -1, 999, autoCrop);
     });
 }
 QVariantList PdfToolsService::inspectBookImages(const QStringList &images) {
@@ -915,7 +931,7 @@ bool PdfToolsService::startInspectBookFolder(const QString &folder) {
         if (!result.isEmpty()) emit bookImagesReady(result);
     });
 }
-bool PdfToolsService::bookFromImages(const QStringList &images, const QString &folderPath, bool clean, int spreadOrder, const QString &languages, int dpi) {
+bool PdfToolsService::bookFromImages(const QStringList &images, const QString &folderPath, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop) {
     const QString folder = folderPath.trimmed().isEmpty() ? QString() : normalizePath(folderPath);
     const QDir dir(folder);
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
@@ -932,26 +948,26 @@ bool PdfToolsService::bookFromImages(const QStringList &images, const QString &f
     for (const QString &image : images)
         localInputs.append(image.trimmed().isEmpty() ? QString() : normalizePath(image));
     if (!BookProject::retainPhotos(localInputs, folder, spreadOrder, retained,
-            {{QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}, {QStringLiteral("clean"), clean}})) {
+            {{QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}, {QStringLiteral("clean"), clean}, {QStringLiteral("autoCrop"), autoCrop}})) {
         fail(QStringLiteral("book.error.save")); return false;
     }
     if (!imagesToPdf(retained, source, spreadOrder, true)) {
         // Retained copies and settings allow retry even after original files disappear.
         return false;
     }
-    return recognizeBook(source, folder, languages, dpi, clean);
+    return recognizeBook(source, folder, languages, dpi, clean, -1, {}, 0, -1, false, -1, 999, autoCrop);
 }
-bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi) {
+bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop) {
     if (busy()) return false;
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, images, folder, clean, spreadOrder, languages, dpi] {
-        bookFromImages(images, folder, clean, spreadOrder, languages, dpi);
+    return beginAsync(QStringLiteral("bookOcr"), [this, images, folder, clean, spreadOrder, languages, dpi, autoCrop] {
+        bookFromImages(images, folder, clean, spreadOrder, languages, dpi, autoCrop);
     });
 }
-bool PdfToolsService::startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi) {
+bool PdfToolsService::startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop) {
     if (busy()) return false;
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, archive, folder, clean, spreadOrder, languages, dpi] {
+    return beginAsync(QStringLiteral("bookOcr"), [this, archive, folder, clean, spreadOrder, languages, dpi, autoCrop] {
         if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return; }
         const QString local = archive.trimmed().isEmpty() ? QString() : normalizePath(archive);
         QTemporaryDir temporary;
@@ -961,7 +977,7 @@ bool PdfToolsService::startBookFromZip(const QString &archive, const QString &fo
             fail(QStringLiteral("book.error.archive")); return;
         }
         if (m_cancelBook.load()) { done(QStringLiteral("book.done.paused")); return; }
-        bookFromImages(images, folder, clean, spreadOrder, languages, dpi);
+        bookFromImages(images, folder, clean, spreadOrder, languages, dpi, autoCrop);
     });
 }
 bool PdfToolsService::resumeBook(const QString &folder) {
@@ -981,13 +997,15 @@ bool PdfToolsService::resumeBook(const QString &folder) {
             const QString source = QDir(path).filePath(QStringLiteral("source.pdf"));
             if (!imagesToPdf(photos, source, settings.value(QStringLiteral("spreadOrder")).toInt(), true)) return;
             recognizeBook(source, path, settings.value(QStringLiteral("languages")).toString(),
-                settings.value(QStringLiteral("dpi")).toInt(), settings.value(QStringLiteral("clean")).toBool());
+                settings.value(QStringLiteral("dpi")).toInt(), settings.value(QStringLiteral("clean")).toBool(),
+                -1, {}, 0, -1, false, -1, 999, settings.value(QStringLiteral("autoCrop")).toBool());
         });
     }
     const QString source = BookProject::projectSource(normalizePath(folder), project);
     if (source.isEmpty()) { fail(QStringLiteral("tools.error.input_missing")); return false; }
     return startBookOcr(source, folder, project.value(QStringLiteral("languages")).toString(),
-        project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool());
+        project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool(),
+        project.value(QStringLiteral("autoCrop")).toBool());
 }
 QVariantList PdfToolsService::bookSuggestedCorners(const QString &folder, int page) {
     if (busy()) return {};
@@ -1012,9 +1030,10 @@ bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, co
     const QString languages = project.value(QStringLiteral("languages")).toString();
     const int dpi = project.value(QStringLiteral("dpi")).toInt();
     const bool clean = project.value(QStringLiteral("clean")).toBool();
+    const bool autoCrop = project.value(QStringLiteral("autoCrop")).toBool();
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners, enhancement, bow] {
-        recognizeBook(source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners, enhancement, bow);
+    return beginAsync(QStringLiteral("bookOcr"), [this, source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners, enhancement, bow, autoCrop] {
+        recognizeBook(source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners, enhancement, bow, autoCrop);
     });
 }
 bool PdfToolsService::restoreBookRevision(const QString &folder, int page) {

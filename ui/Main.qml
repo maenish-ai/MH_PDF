@@ -1169,6 +1169,8 @@ ApplicationWindow {
             SpinBox { id: bookDpi; from: 100; to: 300; stepSize: 50; value: 300; editable: true }
             CheckBox { id: bookClean; text: tx("book.clean"); checked: true }
             Label { text: tx("book.clean_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            CheckBox { id: bookAutoCrop; text: tx("book.auto_crop"); checked: false }
+            Label { text: tx("book.auto_crop_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             ComboBox {
                 id: bookSpreadOrder
                 Layout.fillWidth: true
@@ -1311,9 +1313,9 @@ ApplicationWindow {
         onAccepted: {
             bookProgressText = ""
             if (bookInputMode === "archive")
-                pdfTools.startBookFromZip(bookInputArchive, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value)
+                pdfTools.startBookFromZip(bookInputArchive, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked)
             else
-                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value)
+                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked)
             bookInputImages = []
             bookInputArchive = ""
         }
@@ -1323,7 +1325,7 @@ ApplicationWindow {
         title: tx("book.create_folder")
         onAccepted: {
             bookProgressText = ""
-            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), bookLanguage.currentValue, bookDpi.value, bookClean.checked)
+            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), bookLanguage.currentValue, bookDpi.value, bookClean.checked, bookAutoCrop.checked)
         }
     }
     FolderDialog {
@@ -2080,6 +2082,7 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill: parent
             Label { text: tx("book.note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.auto_crop_review"); visible: !!bookEditorDlg.pageData.autoCropApplied && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             RowLayout {
                 Button { text: tx("book.previous"); enabled: bookEditorDlg.index > 0; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index - 1) }
                 SpinBox {
