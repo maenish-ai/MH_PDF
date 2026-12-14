@@ -1,5 +1,7 @@
 #include "PdfToolsService.h"
 #include "MemoryPolicy.h"
+#include "BookProject.h"
+#include <QJsonArray>
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -541,6 +543,149 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
     const bool ok = mergePdfs(pagePdfs, output, temporary.path());
     if (ok) done(QStringLiteral("tools.done.ocr"), {document.pageCount()}); else fail(QStringLiteral("tools.error.merge"));
     return ok;
+}
+
+bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
+                                    const QString &languages, int dpi) {
+    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
+    static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
+    if (!languagePattern.match(languages).hasMatch() || languages.size() > 100) {
+        fail(QStringLiteral("tools.error.ocr_language")); return false;
+    }
+    const QString input = normalizePath(inputPath);
+    const QString folder = folderPath.trimmed().isEmpty() ? QString() : normalizePath(folderPath);
+    if (folder.isEmpty() || !QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink()) {
+        fail(QStringLiteral("tools.error.path")); return false;
+    }
+    QPdfDocument document;
+    QString errorKey;
+    if (!loadPdf(document, input, QString(), &errorKey)) { fail(errorKey); return false; }
+    if (document.pageCount() < 1 || document.pageCount() > 100000) {
+        fail(QStringLiteral("tools.error.invalid_pdf")); return false;
+    }
+    dpi = qBound(100, dpi, 300);
+    const QString digest = BookProject::sourceDigest(input);
+    if (digest.isEmpty()) { fail(QStringLiteral("tools.error.input_missing")); return false; }
+    QDir dir(folder);
+    const QString metadata = dir.filePath(QStringLiteral("book.json"));
+    const QJsonObject existing = BookProject::manifest(folder);
+    if (existing.isEmpty()) {
+        if (!dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty()) {
+            fail(QStringLiteral("book.error.folder")); return false;
+        }
+        const QJsonObject project{
+            {QStringLiteral("schema"), 1}, {QStringLiteral("source"), input},
+            {QStringLiteral("sha256"), digest}, {QStringLiteral("pageCount"), document.pageCount()},
+            {QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}
+        };
+        if (!BookProject::writeObject(metadata, project)) { fail(QStringLiteral("book.error.save")); return false; }
+    } else if (existing.value(QStringLiteral("sha256")).toString() != digest ||
+               existing.value(QStringLiteral("pageCount")).toInt() != document.pageCount() ||
+               existing.value(QStringLiteral("languages")).toString() != languages ||
+               existing.value(QStringLiteral("dpi")).toInt() != dpi) {
+        fail(QStringLiteral("book.error.mismatch")); return false;
+    }
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
+    for (int page = 0; page < document.pageCount(); ++page) {
+        if (m_cancelBook.load()) {
+            emit bookReady(folder, document.pageCount());
+            done(QStringLiteral("book.done.paused"));
+            return true;
+        }
+        if (BookProject::page(folder, page).isEmpty()) {
+            const QImage image = document.render(page, renderSize(document, page, dpi));
+            const QString preview = BookProject::pagePath(folder, page, QStringLiteral("png"));
+            if (image.isNull() || !BookProject::writePreview(preview, image)) {
+                fail(QStringLiteral("book.error.save")); return false;
+            }
+            const QString out = temporary.filePath(QStringLiteral("ocr-%1").arg(page));
+            if (!runProcess(m_tesseract, {preview, out, QStringLiteral("-l"), languages,
+                    QStringLiteral("--dpi"), QString::number(dpi), QStringLiteral("txt"), QStringLiteral("tsv")}, 240000)) {
+                fail(QStringLiteral("tools.error.ocr_process"), {page + 1}); return false;
+            }
+            QFile txt(out + QStringLiteral(".txt"));
+            QFile tsv(out + QStringLiteral(".tsv"));
+            if (!txt.open(QIODevice::ReadOnly) || !tsv.open(QIODevice::ReadOnly) ||
+                txt.size() > 8 * 1024 * 1024 || tsv.size() > 16 * 1024 * 1024) {
+                fail(QStringLiteral("tools.error.ocr_process"), {page + 1}); return false;
+            }
+            const QString recognized = QString::fromUtf8(txt.readAll()).remove(QChar(0x0c)).trimmed();
+            QJsonArray words;
+            int low = 0;
+            while (!tsv.atEnd()) {
+                const QString line = QString::fromUtf8(tsv.readLine()).trimmed();
+                const QStringList fields = line.split(QLatin1Char('\t'));
+                if (fields.size() < 12 || fields.at(0) != QStringLiteral("5")) continue;
+                bool valid = false;
+                const double confidence = fields.at(10).toDouble(&valid);
+                if (!valid || confidence < 0) continue;
+                const QString word = fields.mid(11).join(QLatin1Char('\t'));
+                if (word.isEmpty()) continue;
+                if (confidence < 70) ++low;
+                words.append(QJsonObject{
+                    {QStringLiteral("word"), word}, {QStringLiteral("confidence"), confidence},
+                    {QStringLiteral("x"), fields.at(6).toInt()}, {QStringLiteral("y"), fields.at(7).toInt()},
+                    {QStringLiteral("width"), fields.at(8).toInt()}, {QStringLiteral("height"), fields.at(9).toInt()},
+                    {QStringLiteral("block"), fields.at(2).toInt()}, {QStringLiteral("line"), fields.at(4).toInt()}
+                });
+            }
+            const QJsonObject record{{QStringLiteral("index"), page},
+                {QStringLiteral("originalText"), recognized}, {QStringLiteral("text"), recognized},
+                {QStringLiteral("lowConfidence"), low}, {QStringLiteral("words"), words}};
+            if (!BookProject::writeObject(BookProject::pagePath(folder, page, QStringLiteral("json")), record)) {
+                fail(QStringLiteral("book.error.save")); return false;
+            }
+            txt.close(); tsv.close();
+            QFile::remove(out + QStringLiteral(".txt"));
+            QFile::remove(out + QStringLiteral(".tsv"));
+        }
+        emit bookProgress(page + 1, document.pageCount());
+    }
+    emit bookReady(folder, document.pageCount());
+    done(QStringLiteral("book.done.ocr"), {document.pageCount()});
+    return true;
+}
+
+bool PdfToolsService::startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookOcr"), [this, input, folder, languages, dpi] {
+        recognizeBook(input, folder, languages, dpi);
+    });
+}
+void PdfToolsService::cancelBookOcr() { m_cancelBook.store(true); }
+QVariantMap PdfToolsService::bookInfo(const QString &folder) const {
+    return BookProject::manifest(normalizePath(folder)).toVariantMap();
+}
+QVariantMap PdfToolsService::bookPage(const QString &folder, int page) const {
+    return BookProject::page(normalizePath(folder), page);
+}
+bool PdfToolsService::saveBookPage(const QString &folder, int page, const QString &text) {
+    if (busy() || !BookProject::edit(normalizePath(folder), page, text)) {
+        fail(QStringLiteral("book.error.save")); return false;
+    }
+    return true;
+}
+bool PdfToolsService::exportBook(const QString &folder, const QString &outputPath, const QString &format) {
+    if (outputPath.trimmed().isEmpty() || (format != QStringLiteral("pdf") &&
+        format != QStringLiteral("docx") && format != QStringLiteral("txt"))) {
+        fail(QStringLiteral("tools.error.path")); return false;
+    }
+    QString output = normalizePath(outputPath);
+    if (output.isEmpty()) { fail(QStringLiteral("tools.error.path")); return false; }
+    const QString suffix = QStringLiteral(".") + format;
+    if (!output.endsWith(suffix, Qt::CaseInsensitive)) output += suffix;
+    if (!ensureParent(output) || !BookProject::exportDocument(normalizePath(folder), output, format)) {
+        fail(QStringLiteral("book.error.export")); return false;
+    }
+    done(QStringLiteral("book.done.export"));
+    return true;
+}
+bool PdfToolsService::startBookExport(const QString &folder, const QString &output, const QString &format) {
+    return beginAsync(QStringLiteral("bookExport"), [this, folder, output, format] {
+        exportBook(folder, output, format);
+    });
 }
 
 bool PdfToolsService::officeToPdf(const QString &inputPath, const QString &outputDirectory) {

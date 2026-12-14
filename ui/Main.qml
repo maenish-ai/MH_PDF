@@ -82,6 +82,7 @@ ApplicationWindow {
     property var compareResults: []
     property string toolReport: ""
     property var pendingImagePaths: []
+    property string bookProgressText: ""
     property var providersState: pdfTools.providers
     property bool showSidebar: true
     property var documentProperties: ({})
@@ -395,6 +396,13 @@ ApplicationWindow {
         function onProvidersChanged() { providersState = pdfTools.providers }
         function onCompareReady(results) { compareResults = results; compareResultDlg.open() }
         function onReportReady(report) { toolReport = report; reportDlg.open() }
+        function onBookProgress(completed, total) { bookProgressText = tx("book.progress", [completed, total]) }
+        function onBookReady(folder, total) {
+            bookEditorDlg.folder = folder
+            bookEditorDlg.total = total
+            bookEditorDlg.loadPage(0)
+            bookEditorDlg.open()
+        }
     }
 
     Connections {
@@ -418,7 +426,7 @@ ApplicationWindow {
         Rectangle {
             anchors.centerIn: parent
             width: 300
-            height: 110
+            height: pdfTools.currentOperation === "bookOcr" ? 175 : 110
             radius: 14
             color: panelColor
             border.color: borderColor
@@ -431,6 +439,8 @@ ApplicationWindow {
                     Label { text: tx("status.processing"); font.bold: true; color: textColor }
                     Label { text: pdfTools.currentOperation; color: mutedColor; Layout.maximumWidth: 210; elide: Text.ElideRight }
                     Label { text: tx("status.ui_responsive"); color: mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.maximumWidth: 210 }
+                    Label { text: bookProgressText; visible: pdfTools.currentOperation === "bookOcr" }
+                    Button { text: tx("book.pause"); visible: pdfTools.currentOperation === "bookOcr"; onClicked: pdfTools.cancelBookOcr() }
                 }
             }
         }
@@ -1098,6 +1108,119 @@ ApplicationWindow {
         footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: compareResultDlg.close() } }
     }
 
+    FolderDialog {
+        id: bookCreateDlg
+        title: tx("book.create_folder")
+        onAccepted: {
+            bookProgressText = ""
+            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), pdfTools.defaultOcrLanguages, 300)
+        }
+    }
+    FolderDialog {
+        id: bookOpenDlg
+        title: tx("book.open")
+        onAccepted: {
+            var info = pdfTools.bookInfo(selectedFolder.toString())
+            if (!info.pageCount) {
+                showToast("book.error.folder", [])
+                return
+            }
+            bookEditorDlg.folder = pdfTools.normalizePath(selectedFolder.toString())
+            bookEditorDlg.total = info.pageCount
+            bookEditorDlg.loadPage(0)
+            bookEditorDlg.open()
+        }
+    }
+    FileDialog {
+        id: bookExportDlg
+        property string format: "docx"
+        title: tx("book.export")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: format
+        nameFilters: format === "docx" ? [tx("book.docx_filter")] : format === "pdf" ? [tx("file.pdf_filter")] : [tx("book.txt_filter")]
+        onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format)
+    }
+    Dialog {
+        id: bookEditorDlg
+        property string folder: ""
+        property int total: 0
+        property int index: 0
+        property var pageData: ({})
+        property bool loading: false
+        property bool dirty: false
+        title: tx("book.editor")
+        anchors.centerIn: parent
+        width: Math.min(win.width - 40, 1180)
+        height: Math.min(win.height - 40, 780)
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        standardButtons: Dialog.NoButton
+        function savePage() {
+            if (!dirty) return true
+            if (!pdfTools.saveBookPage(folder, index, bookText.text)) return false
+            dirty = false
+            return true
+        }
+        function loadPage(page) {
+            if (!savePage()) return
+            loading = true
+            index = page
+            pageData = pdfTools.bookPage(folder, page)
+            bookText.text = pageData.text !== undefined ? pageData.text : ""
+            dirty = false
+            loading = false
+        }
+        function exportAs(format) {
+            if (!savePage()) return
+            bookExportDlg.format = format
+            bookExportDlg.open()
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            RowLayout {
+                Button { text: tx("book.previous"); enabled: bookEditorDlg.index > 0; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index - 1) }
+                Label { text: tx("book.progress", [bookEditorDlg.index + 1, bookEditorDlg.total]) }
+                Button { text: tx("book.next"); enabled: bookEditorDlg.index + 1 < bookEditorDlg.total; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index + 1) }
+                Label { text: tx("book.low", [bookEditorDlg.pageData.lowConfidence || 0]) }
+                Item { Layout.fillWidth: true }
+                Button { text: tx("book.save"); enabled: bookEditorDlg.dirty; onClicked: bookEditorDlg.savePage() }
+            }
+            RowLayout {
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                Image {
+                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    source: bookEditorDlg.pageData.preview || ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                }
+                ScrollView {
+                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    TextArea {
+                        id: bookText
+                        readOnly: bookEditorDlg.pageData.text === undefined
+                        wrapMode: TextEdit.Wrap
+                        textFormat: TextEdit.PlainText
+                        placeholderText: tx("book.not_processed")
+                        onTextChanged: if (!bookEditorDlg.loading && !readOnly) bookEditorDlg.dirty = true
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button { text: tx("book.export_docx"); onClicked: bookEditorDlg.exportAs("docx") }
+            Button { text: tx("book.export_pdf"); onClicked: bookEditorDlg.exportAs("pdf") }
+            Button { text: tx("book.export_txt"); onClicked: bookEditorDlg.exportAs("txt") }
+            Button { text: tx("dialog.close"); onClicked: { if (bookEditorDlg.savePage()) bookEditorDlg.close() } }
+        }
+    }
+
     Dialog {
         id: reportDlg
         title: tx("dialog.report_title")
@@ -1700,6 +1823,8 @@ ApplicationWindow {
             title: tx("menu.convert")
             Action { text: tx("action.export_images"); enabled: pdfDocument.filePath !== ""; onTriggered: exportImagesDlg.open() }
             Action { text: tx("action.image_to_pdf"); onTriggered: imageToPdfInputDlg.open() }
+            Action { text: tx("book.create"); enabled: pdfDocument.filePath !== "" && !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookCreateDlg.open() } }
+            Action { text: tx("book.open"); enabled: !pdfTools.busy; onTriggered: bookOpenDlg.open() }
             Action { text: tx("action.office_to_pdf"); onTriggered: { if (requireProvider("libreOffice")) officeInputDlg.open() } }
             Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }
         }

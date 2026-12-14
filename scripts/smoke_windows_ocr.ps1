@@ -45,6 +45,16 @@ try {
     if ($batch.ExitCode -ne 0) {
         throw "200-image import/atomic failure smoke test failed with exit code $($batch.ExitCode)"
     }
+    $bookFolder = Join-Path $fixtureDir 'book'
+    New-Item -ItemType Directory -Path $bookFolder | Out-Null
+    $book = Start-Process -FilePath $InstalledExe -ArgumentList @('--book-smoke', ('"{0}"' -f $inputPdf), ('"{0}"' -f $bookFolder)) -PassThru -WorkingDirectory $appDir
+    if (!$book.WaitForExit(180000)) {
+        Stop-Process -Id $book.Id -Force
+        throw 'Book recognition/edit/export smoke timed out'
+    }
+    if ($book.ExitCode -ne 0) { throw "Book smoke failed with exit code $($book.ExitCode)" }
+    python -c "import zipfile,sys,xml.etree.ElementTree as E; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; d=E.fromstring(z.read('word/document.xml')); assert any(t.text=='MaenPDF edited text' for t in d.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))" (Join-Path $bookFolder 'editable.docx')
+    if ($LASTEXITCODE -ne 0) { throw 'Editable Word package verification failed' }
 } catch {
     Write-Host "::error::$($_.Exception.Message)"
     if (Test-Path -LiteralPath $log) {

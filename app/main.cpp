@@ -164,6 +164,27 @@ int main(int argc, char *argv[])
                          .arg(imageAllocationLimitMB));
 
     const QStringList launchArguments = QCoreApplication::arguments();
+    if (launchArguments.value(1) == QStringLiteral("--book-smoke")) {
+        if (launchArguments.size() != 4) return EXIT_FAILURE;
+        PdfToolsService tools;
+        const QString folder = launchArguments.at(3);
+        if (!tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150)) return EXIT_FAILURE;
+        const QVariantMap first = tools.bookPage(folder, 0);
+        if (!first.value(QStringLiteral("text")).toString().contains(QStringLiteral("Invoice"), Qt::CaseInsensitive) ||
+            first.value(QStringLiteral("words")).toList().isEmpty()) return EXIT_FAILURE;
+        const QString edited = QStringLiteral("MaenPDF edited text");
+        if (!tools.saveBookPage(folder, 0, edited) ||
+            !tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150) ||
+            tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
+        if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.docx")), QStringLiteral("docx")) ||
+            !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("digital.pdf")), QStringLiteral("pdf")) ||
+            !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.txt")), QStringLiteral("txt"))) return EXIT_FAILURE;
+        QPdfDocument digital;
+        if (digital.load(QDir(folder).filePath(QStringLiteral("digital.pdf"))) != QPdfDocument::Error::None ||
+            !digital.getAllText(0).text().contains(edited)) return EXIT_FAILURE;
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_SMOKE_PASS"));
+        return EXIT_SUCCESS;
+    }
     if (launchArguments.value(1) == QStringLiteral("--batch-images-smoke")) {
         PdfToolsService tools;
         const bool passed = runBatchImagesSmoke(tools);

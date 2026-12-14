@@ -60,10 +60,20 @@ public:
     Q_INVOKABLE bool startOcrToSearchablePdf(const QString &input, const QString &output, const QString &languages = QStringLiteral("eng+ara"), int dpi = 150, const QString &password = QString());
     Q_INVOKABLE bool startOfficeToPdf(const QString &input, const QString &outputDirectory);
     Q_INVOKABLE bool startCheckPdf(const QString &input);
+    bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi);
+    Q_INVOKABLE bool startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi);
+    Q_INVOKABLE void cancelBookOcr();
+    Q_INVOKABLE QVariantMap bookInfo(const QString &folder) const;
+    Q_INVOKABLE QVariantMap bookPage(const QString &folder, int page) const;
+    Q_INVOKABLE bool saveBookPage(const QString &folder, int page, const QString &text);
+    Q_INVOKABLE bool startBookExport(const QString &folder, const QString &output, const QString &format);
+    bool exportBook(const QString &folder, const QString &output, const QString &format);
     Q_INVOKABLE bool startBatchOptimize(const QStringList &inputs, const QString &outputDirectory);
 
 signals:
     void busyChanged();
+    void bookProgress(int completed, int total);
+    void bookReady(QString folder, int total);
     void compareReady(QVariantList results);
     void reportReady(QString report);
     void providersChanged();
@@ -84,6 +94,7 @@ private:
     QString m_tesseract;
     QString m_soffice;
     std::atomic_bool m_busy{false};
+    std::atomic_bool m_cancelBook{false};
     QString m_currentOperation;
     bool beginAsync(const QString &operation, std::function<void()> task);
     void finishAsync();

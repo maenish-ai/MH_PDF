@@ -1,16 +1,20 @@
 # Book reconstruction development status
 
-The approved scope is recorded in [GOAL.md](../GOAL.md). This is a development branch, not an announcement of production readiness.
+The approved scope is recorded in [GOAL.md](../GOAL.md). This is a development branch, not production readiness.
 
 ## Batch 1: image import foundation
 
-- Existing Images to PDF action accepts multiple files; filenames are naturally sorted.
-- One image is decoded at a time, EXIF orientation is applied, and each PDF page uses its own image dimensions.
-- Atomic output via QSaveFile preserves an existing destination when an image is unreadable.
-- A native smoke test creates 200 synthetic images in reverse order, checks PDF page count/order, and checks preservation of an existing output when a corrupt image is supplied.
-- Existing single-image API remains compatible. No new external dependencies.
-- Native compile and smoke results are pending GitHub CI. Android content URI and device testing are pending.
+Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time decoding, atomic PDF output and a native 200-image smoke test. First source CI failed on two Arabic labels; those labels were corrected without changing the audit.
+
+## Batch 2: editable text project
+
+- Local PDF-to-text recognition uses existing Tesseract with TXT and TSV outputs.
+- Folder project stores a source SHA-256, recognition settings, page PNGs and atomic per-page JSON with original and edited text, word positions and confidence.
+- Existing completed pages are skipped on resume; the source digest and settings must match.
+- Page-by-page review with original scan and editable text, low-confidence count and explicit save.
+- Text-only DOCX (OOXML package), digital PDF and UTF-8 TXT exports; no original layout or figures reconstructed yet.
+- Native smoke verifies bilingual recognition, retained edits on resume, actual text in PDF and editable DOCX XML. Native compile, smoke and device results remain pending.
 
 ## Not implemented yet
 
-Image cleanup/dewarping, folder/ZIP/camera imports, persistent resumable projects, layout-aware OCR, editable reconstruction and DOCX export, proofreading, structural PDF editing and remaining acceptance gates in GOAL.md.
+Image cleanup/dewarping, folder/ZIP/camera image imports, automatic layout reconstruction, table and illustration export, advanced proofreading, rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
