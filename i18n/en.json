@@ -533,5 +533,7 @@
   "book.paper_width": "Width (mm)",
   "book.paper_height": "Height (mm)",
   "book.margin": "Margins (mm)",
-  "book.monochrome": "Black text only"
+  "book.monochrome": "Black text only",
+  "book.suggest_geometry": "Suggest page edges",
+  "book.no_geometry_suggestion": "No reliable single-page outline found. Select the four corners manually."
 }

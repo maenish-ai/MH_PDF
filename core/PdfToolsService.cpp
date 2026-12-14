@@ -853,6 +853,17 @@ bool PdfToolsService::resumeBook(const QString &folder) {
     return startBookOcr(source, folder, project.value(QStringLiteral("languages")).toString(),
         project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool());
 }
+QVariantList PdfToolsService::bookSuggestedCorners(const QString &folder, int page) {
+    if (busy()) return {};
+    const QVariantMap record = BookProject::page(normalizePath(folder), page);
+    if (record.isEmpty()) return {};
+    const QString path = BookProject::pagePath(normalizePath(folder), page, QStringLiteral("png"));
+    QImageReader reader(path);
+    const QSize size = reader.size();
+    if (!size.isValid()) return {};
+    reader.setScaledSize(size.scaled(640, 640, Qt::KeepAspectRatio));
+    return BookProject::suggestPageCorners(reader.read());
+}
 bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners) {
     if (busy()) return false;
     const QString path = normalizePath(folder);

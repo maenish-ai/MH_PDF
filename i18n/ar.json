@@ -533,5 +533,7 @@
   "book.paper_width": "العرض بالملليمتر",
   "book.paper_height": "الارتفاع بالملليمتر",
   "book.margin": "الهوامش بالملليمتر",
-  "book.monochrome": "نص باللون الأسود فقط"
+  "book.monochrome": "نص باللون الأسود فقط",
+  "book.suggest_geometry": "اقتراح حدود الصفحة",
+  "book.no_geometry_suggestion": "لم يتم العثور على حدود موثوقة لصفحة واحدة. حدد الزوايا الأربع يدويًا."
 }

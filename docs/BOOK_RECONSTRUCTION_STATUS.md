@@ -93,6 +93,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - A3/A4/A5 or bounded custom paper dimensions and equal margins are applied to digital PDF and DOCX. Black-text mode overrides paragraph foreground colors. These are file export settings, not physical printer duplex/booklet control.
 - Native assertions verify a one-page A5 PDF, invalid range rejection and DOCX page/margin metadata. CI results pending.
 
+## Batch 13: conservative page-boundary proposal
+
+- Detect a dominant bright connected sheet against a dark border, fit four straight edge segments on a bounded preview, and reject ambiguous, cropped, highly curved or irregular shapes.
+- Suggest the corners in the existing perspective review dialog; the user must explicitly apply the correction, and manual selection remains available. This is not automatic batch cropping or curved-page dewarping.
+- Native smoke checks a synthetic skewed quadrilateral and rejects an ambiguous blank page. Real photographed-page accuracy and CI remain pending.
+
 ## Not implemented yet
 
-Automatic perspective/border detection, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
+Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

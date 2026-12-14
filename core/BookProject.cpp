@@ -446,6 +446,114 @@ QString sourceDigest(const QString &path) {
     if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) return {};
     return QString::fromLatin1(hash.result().toHex());
 }
+QVariantList suggestPageCorners(const QImage &source) {
+    if (source.isNull()) return {};
+    const QImage sample = source.scaled(640, 640, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+        .convertToFormat(QImage::Format_Grayscale8);
+    const int w = sample.width(), h = sample.height();
+    if (w < 80 || h < 80) return {};
+    // Conservative bright-sheet proposal for a single page surrounded by a
+    // dark background. No automatic crop is performed by this detector.
+    int histogram[256]{};
+    double sum = 0;
+    for (int y = 0; y < h; ++y) {
+        const uchar *row = sample.constScanLine(y);
+        for (int x = 0; x < w; ++x) { ++histogram[row[x]]; sum += row[x]; }
+    }
+    int darkCount = 0, threshold = 0;
+    double darkSum = 0, best = 0;
+    const int total = w * h;
+    for (int t = 0; t < 255; ++t) {
+        darkCount += histogram[t]; darkSum += double(t) * histogram[t];
+        const int lightCount = total - darkCount;
+        if (!darkCount || !lightCount) continue;
+        const double delta = darkSum / darkCount - (sum - darkSum) / lightCount;
+        const double score = double(darkCount) * lightCount * delta * delta;
+        if (score > best) { best = score; threshold = t; }
+    }
+    if (best <= 0 || threshold > 210) return {};
+    const int cutoff = qMax(100, threshold + 1);
+    // Find largest connected bright component; interior printed marks are
+    // allowed, but the outside boundary must remain substantially connected.
+    QVector<uchar> visited(total, 0);
+    QVector<int> queue, component;
+    queue.reserve(total);
+    auto bright = [&](int p) { return sample.constScanLine(p / w)[p % w] >= cutoff; };
+    for (int seed = 0; seed < total; ++seed) {
+        if (visited[seed] || !bright(seed)) continue;
+        queue.clear(); queue.append(seed); visited[seed] = 1;
+        for (qsizetype head = 0; head < queue.size(); ++head) {
+            const int p = queue.at(head), x = p % w, y = p / w;
+            const int candidates[4] = {x > 0 ? p - 1 : -1, x + 1 < w ? p + 1 : -1,
+                                       y > 0 ? p - w : -1, y + 1 < h ? p + w : -1};
+            for (int n : candidates) if (n >= 0 && !visited[n] && bright(n)) {
+                visited[n] = 1; queue.append(n);
+            }
+        }
+        if (queue.size() > component.size()) component = queue;
+    }
+    if (component.size() < total * 0.25 || component.size() > total * 0.90) return {};
+    QVector<int> left(h, w), right(h, -1), top(w, h), bottom(w, -1);
+    int xmin = w, xmax = -1, ymin = h, ymax = -1;
+    for (int p : component) {
+        const int x = p % w, y = p / w;
+        left[y] = qMin(left[y], x); right[y] = qMax(right[y], x);
+        top[x] = qMin(top[x], y); bottom[x] = qMax(bottom[x], y);
+        xmin = qMin(xmin, x); xmax = qMax(xmax, x);
+        ymin = qMin(ymin, y); ymax = qMax(ymax, y);
+    }
+    if (xmin < 2 || ymin < 2 || xmax > w - 3 || ymax > h - 3 ||
+        xmax - xmin < w * 0.40 || ymax - ymin < h * 0.40) return {};
+    // Regress side boundaries over the central 50% of their spans, away
+    // from the corners. Reject curved/jagged boundaries and extreme slopes.
+    struct Line { double slope = 0, intercept = 0; bool valid = false; };
+    auto fit = [](const QVector<int> &edge, int from, int to, int invalid) {
+        Line result;
+        double sx = 0, sy = 0, sxx = 0, sxy = 0;
+        int n = 0;
+        for (int x = from; x <= to; ++x) {
+            if (edge.at(x) == invalid) continue;
+            const double y = edge.at(x);
+            sx += x; sy += y; sxx += double(x) * x; sxy += x * y; ++n;
+        }
+        const double d = n * sxx - sx * sx;
+        if (n < 20 || n < (to - from + 1) * 0.9 || d <= 0) return result;
+        result.slope = (n * sxy - sx * sy) / d;
+        result.intercept = (sy - result.slope * sx) / n;
+        if (qAbs(result.slope) > 0.45) return result;
+        double residual = 0;
+        for (int x = from; x <= to; ++x)
+            if (edge.at(x) != invalid) residual += qAbs(edge.at(x) - (result.slope * x + result.intercept));
+        result.valid = residual / n <= 2.5;
+        return result;
+    };
+    const int xpad = (xmax - xmin) / 4, ypad = (ymax - ymin) / 4;
+    const Line l = fit(left, ymin + ypad, ymax - ypad, w);
+    const Line r = fit(right, ymin + ypad, ymax - ypad, -1);
+    const Line t = fit(top, xmin + xpad, xmax - xpad, h);
+    const Line b = fit(bottom, xmin + xpad, xmax - xpad, -1);
+    if (!l.valid || !r.valid || !t.valid || !b.valid) return {};
+    auto intersection = [](const Line &vertical, const Line &horizontal) {
+        const double x = (vertical.intercept + vertical.slope * horizontal.intercept) /
+                         (1 - vertical.slope * horizontal.slope);
+        return QPointF(x, horizontal.slope * x + horizontal.intercept);
+    };
+    const QPolygonF quad{intersection(l,t), intersection(r,t), intersection(r,b), intersection(l,b)};
+    double area = 0;
+    QVariantList points;
+    for (int i = 0; i < 4; ++i) {
+        const QPointF p = quad.at(i), next = quad.at((i + 1) % 4), last = quad.at((i + 2) % 4);
+        const QPointF u = next - p, v = last - next;
+        if (p.x() < 1 || p.y() < 1 || p.x() >= w - 1 || p.y() >= h - 1 ||
+            u.x() * v.y() - u.y() * v.x() <= 0) return {};
+        area += p.x() * next.y() - p.y() * next.x();
+        points << p.x() / w << p.y() / h;
+    }
+    area *= 0.5;
+    if (area < total * 0.30 || area > total * 0.90 ||
+        component.size() < area * 0.65 || component.size() > area * 1.08) return {};
+    return points;
+}
 QImage rectifyScan(const QImage &source, const QVariantList &corners) {
     if (source.isNull() || corners.size() != 8) return {};
     QPolygonF quad;

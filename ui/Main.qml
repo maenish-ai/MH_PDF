@@ -1394,6 +1394,7 @@ ApplicationWindow {
     Dialog {
         id: bookGeometryDlg
         property var points: []
+        property bool noSuggestion: false
         title: tx("book.geometry")
         anchors.centerIn: parent
         width: Math.min(win.width - 60, 850)
@@ -1402,12 +1403,14 @@ ApplicationWindow {
         standardButtons: Dialog.NoButton
         function begin() {
             points = []
+            noSuggestion = false
             open()
         }
         ColumnLayout {
             anchors.fill: parent
             Label { text: tx("book.geometry_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.geometry_count", [bookGeometryDlg.points.length / 2]); Layout.fillWidth: true }
+            Label { text: tx("book.no_geometry_suggestion"); visible: bookGeometryDlg.noSuggestion; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Item {
                 id: geometryArea
                 Layout.fillWidth: true
@@ -1475,7 +1478,16 @@ ApplicationWindow {
             }
         }
         footer: DialogButtonBox {
-            Button { text: tx("book.geometry_reset"); onClicked: bookGeometryDlg.points = [] }
+            Button {
+                text: tx("book.suggest_geometry")
+                enabled: !pdfTools.busy
+                onClicked: {
+                    var proposed = pdfTools.bookSuggestedCorners(bookEditorDlg.folder, bookEditorDlg.index)
+                    bookGeometryDlg.noSuggestion = proposed.length !== 8
+                    if (proposed.length === 8) bookGeometryDlg.points = proposed
+                }
+            }
+            Button { text: tx("book.geometry_reset"); onClicked: { bookGeometryDlg.points = []; bookGeometryDlg.noSuggestion = false } }
             Button {
                 text: tx("book.geometry_apply")
                 enabled: bookGeometryDlg.points.length === 8 && !pdfTools.busy

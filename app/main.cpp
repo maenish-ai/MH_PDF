@@ -366,6 +366,27 @@ int main(int argc, char *argv[])
             qGray(rectified.pixel(rectified.width() / 2, rectified.height() / 2)) < 240 ||
             qGray(geometry.pixel(0, 0)) != 0 ||
             !BookProject::rectifyScan(geometry, {0.2, 0.2, 0.8, 0.8, 0.8, 0.2, 0.2, 0.8}).isNull()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_PAGE_BOUNDARY"));
+        QImage photographed(480, 640, QImage::Format_RGB32);
+        photographed.fill(QColor(35, 35, 35));
+        const QPolygon pageQuad{QPoint(80,90), QPoint(410,120), QPoint(390,550), QPoint(100,570)};
+        {
+            QPainter painter(&photographed);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(Qt::white);
+            painter.drawPolygon(pageQuad);
+            painter.setBrush(Qt::black);
+            for (int y = 180; y < 510; y += 30) painter.drawRect(140, y, 210, 5);
+        }
+        const QVariantList proposed = BookProject::suggestPageCorners(photographed);
+        if (proposed.size() != 8) return EXIT_FAILURE;
+        for (int i = 0; i < 4; ++i) {
+            if (qAbs(proposed.at(i * 2).toDouble() - double(pageQuad.at(i).x()) / 480) > 0.035 ||
+                qAbs(proposed.at(i * 2 + 1).toDouble() - double(pageQuad.at(i).y()) / 640) > 0.035) return EXIT_FAILURE;
+        }
+        QImage ambiguous(200, 300, QImage::Format_RGB32);
+        ambiguous.fill(Qt::white);
+        if (!BookProject::suggestPageCorners(ambiguous).isEmpty()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_LAYOUT"));
         QImage grid(400, 400, QImage::Format_RGB32);
         grid.fill(Qt::white);
