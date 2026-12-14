@@ -1870,6 +1870,38 @@ ApplicationWindow {
             }
             changing = false
         }
+        function changeRegions(rows, index) {
+            selectedRegion = -1
+            regions = rows
+            regionPicker.currentIndex = index
+            if (index >= 0) loadRegion(index)
+            else regionText.text = ""
+        }
+        function moveRegion(delta) {
+            var next = selectedRegion + delta
+            if (selectedRegion < 0 || next < 0 || next >= regions.length) return
+            saveRegion()
+            var rows = regions.slice()
+            var item = rows.splice(selectedRegion, 1)[0]
+            rows.splice(next, 0, item)
+            changeRegions(rows, next)
+        }
+        function insertRegion(table) {
+            if (regions.length >= 20000) return
+            saveRegion()
+            var rows = regions.slice()
+            var next = selectedRegion < 0 ? rows.length : selectedRegion + 1
+            rows.splice(next, 0, table ? {type: "table", rows: [["", ""], ["", ""]]} :
+                {type: "paragraph", text: ""})
+            changeRegions(rows, next)
+        }
+        function removeRegion() {
+            if (selectedRegion < 0 || regions.length <= 1) return
+            saveRegion()
+            var rows = regions.slice()
+            rows.splice(selectedRegion, 1)
+            changeRegions(rows, Math.min(selectedRegion, rows.length - 1))
+        }
         function begin(data) {
             selectedRegion = -1
             regions = JSON.parse(JSON.stringify(data))
@@ -1891,6 +1923,15 @@ ApplicationWindow {
                 }
                 displayText: currentIndex >= 0 ? tx("book.region", [currentIndex + 1]) : ""
                 onActivated: function(index) { bookLayoutDlg.loadRegion(index) }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Button { text: tx("book.add_paragraph"); enabled: bookLayoutDlg.regions.length < 20000; onClicked: bookLayoutDlg.insertRegion(false) }
+                Button { text: tx("book.add_table"); enabled: bookLayoutDlg.regions.length < 20000; onClicked: bookLayoutDlg.insertRegion(true) }
+                Button { text: tx("book.move_up"); enabled: bookLayoutDlg.selectedRegion > 0; onClicked: bookLayoutDlg.moveRegion(-1) }
+                Button { text: tx("book.move_down"); enabled: bookLayoutDlg.selectedRegion >= 0 && bookLayoutDlg.selectedRegion + 1 < bookLayoutDlg.regions.length; onClicked: bookLayoutDlg.moveRegion(1) }
+                Button { text: tx("book.remove_region"); enabled: bookLayoutDlg.regions.length > 1 && bookLayoutDlg.selectedRegion >= 0; onClicked: bookLayoutDlg.removeRegion() }
             }
             ComboBox {
                 id: kindBox
@@ -2044,7 +2085,14 @@ ApplicationWindow {
                 CheckBox { id: showCleanBook; text: tx("book.cleaned_preview"); visible: !!bookEditorDlg.pageData.cleanPreview; checked: false }
                 Item { Layout.fillWidth: true }
                 Button { text: tx("book.save"); enabled: bookEditorDlg.dirty; onClicked: bookEditorDlg.savePage() }
-                Button { text: tx("book.layout_review"); enabled: !bookEditorDlg.dirty && !!bookEditorDlg.pageData.layout && bookEditorDlg.pageData.layout.length > 0; onClicked: bookLayoutDlg.begin(bookEditorDlg.pageData.layout) }
+                Button { text: tx("book.layout_review"); enabled: !bookEditorDlg.dirty && bookEditorDlg.pageData.text !== undefined; onClicked: {
+                    var page = bookEditorDlg.pageData
+                    var regions = page.layout || []
+                    if (!page.layoutEdited && page.text !== page.originalText)
+                        regions = [{type: "paragraph", text: page.text}]
+                    if (!regions.length) regions = [{type: "paragraph", text: page.text || ""}]
+                    bookLayoutDlg.begin(regions)
+                } }
             }
             RowLayout {
                 Layout.fillWidth: true

@@ -163,6 +163,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Reject export into originals; no source overwriting. A failed PDF generation removes the newly staged photo directory. Native test verifies bytes, spread mapping and refusal to overwrite an existing retained collection.
 - ZIP imports retain extracted image bytes, not the archive itself or original archive entry names. Interrupted initialization after original retention but before PDF creation may require a fresh project; crash recovery for that interval and actual native tests remain open.
 
+## Batch 23: editable region ordering and insertion
+
+- Insert paragraphs and rectangular editable tables, remove regions and change their reading order before saving a page's layout. New table cells remain editable through the tab-separated region editor.
+- When plain text has been manually changed, open the region editor from that current text rather than stale OCR layout, preventing accidental replacement of corrected text.
+- Native save/export/restore assertion for a manually added paragraph and table. UI and native CI results pending.
+- CI 49388667713 stopped at Arabic catalog audit because a format abbreviation appeared in an Arabic instruction. Translated the text, retaining the original audit; verified no stray Latin words under its rules.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
