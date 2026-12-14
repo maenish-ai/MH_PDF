@@ -156,6 +156,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Unrecognized pages are excluded and reported through coverage. Search makes no changes to text and is separate from global replacement.
 - Native assertions verify case-insensitive retrieval, case-sensitive distinction and rejection of blank queries. UI interaction and native CI verification remain pending.
 
+## Batch 22: retain actual source photo files
+
+- Photo/folder/ZIP imports preserve byte-identical local photo copies in a generated originals directory, with SHA-256, size, source basename and zero-based page/spread mapping.
+- Stream copies with 256 MiB per-file, 4 GiB aggregate and 10,000-photo limits. Validate decoded images, generate safe names and stage atomically before generating the source PDF from retained copies.
+- Reject export into originals; no source overwriting. A failed PDF generation removes the newly staged photo directory. Native test verifies bytes, spread mapping and refusal to overwrite an existing retained collection.
+- ZIP imports retain extracted image bytes, not the archive itself or original archive entry names. Interrupted initialization after original retention but before PDF creation may require a fresh project; crash recovery for that interval and actual native tests remain open.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

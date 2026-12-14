@@ -596,7 +596,12 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
     if (existing.isEmpty()) {
         const QStringList contents = dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
         const bool onlySource = contents.size() == 1 && contents.first() == QStringLiteral("source.pdf");
-        if (!contents.isEmpty() && !onlySource) {
+        const QFileInfo originals(dir.filePath(QStringLiteral("originals")));
+        const bool photoProject = contents.size() == 2 && contents.contains(QStringLiteral("source.pdf")) &&
+            contents.contains(QStringLiteral("originals")) && originals.isDir() && !originals.isSymLink() &&
+            BookProject::readObject(QDir(originals.absoluteFilePath()).filePath(QStringLiteral("index.json")))
+                .value(QStringLiteral("schema")).toInt() == 1;
+        if (!contents.isEmpty() && !onlySource && !photoProject) {
             fail(QStringLiteral("book.error.folder")); return false;
         }
         if (!BookProject::retainSource(input, folder, digest)) {
@@ -920,7 +925,18 @@ bool PdfToolsService::bookFromImages(const QStringList &images, const QString &f
         fail(QStringLiteral("book.error.folder")); return false;
     }
     const QString source = dir.filePath(QStringLiteral("source.pdf"));
-    if (!imagesToPdf(images, source, spreadOrder, true)) return false;
+    QStringList localInputs, retained;
+    for (const QString &image : images)
+        localInputs.append(image.trimmed().isEmpty() ? QString() : normalizePath(image));
+    if (!BookProject::retainPhotos(localInputs, folder, spreadOrder, retained)) {
+        fail(QStringLiteral("book.error.save")); return false;
+    }
+    if (!imagesToPdf(retained, source, spreadOrder, true)) {
+        // Remove only the directory this invocation generated in an empty
+        // project; a failed import must not leave a half-generated book.
+        QDir(dir.filePath(QStringLiteral("originals"))).removeRecursively();
+        return false;
+    }
     return recognizeBook(source, folder, languages, dpi, clean);
 }
 bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi) {

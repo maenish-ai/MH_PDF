@@ -233,6 +233,18 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             if (qAbs(pdf.pagePointSize(i).width() - (51 + i)) > 1.0) return false;
         pdf.close();
     }
+    QTemporaryDir retainedProject;
+    QStringList retainedPhotos;
+    if (!retainedProject.isValid() ||
+        !BookProject::retainPhotos({images.first(), images.last()}, retainedProject.path(), 2, retainedPhotos) ||
+        retainedPhotos.size() != 2 ||
+        BookProject::sourceDigest(retainedPhotos.first()) != BookProject::sourceDigest(images.first()) ||
+        BookProject::sourceDigest(retainedPhotos.last()) != BookProject::sourceDigest(images.last())) return false;
+    const QJsonArray photoIndex = BookProject::readObject(QDir(retainedProject.path()).filePath(QStringLiteral("originals/index.json")))
+        .value(QStringLiteral("photos")).toArray();
+    if (photoIndex.size() != 2 || photoIndex.at(0).toObject().value(QStringLiteral("pages")).toInt() != 2 ||
+        photoIndex.at(1).toObject().value(QStringLiteral("firstPage")).toInt() != 2 ||
+        BookProject::retainPhotos({images.last()}, retainedProject.path(), 0, retainedPhotos)) return false;
     const QString output = dir.filePath(QStringLiteral("book-200.pdf"));
     const QString manual = dir.filePath(QStringLiteral("manual.pdf"));
     if (!tools.imagesToPdf({images.first(), images.last()}, manual, 0, true)) return false;

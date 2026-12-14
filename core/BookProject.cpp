@@ -9,6 +9,8 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QSaveFile>
+#include <QTemporaryDir>
+#include <QStorageInfo>
 #include <QPdfWriter>
 #include <QPageSize>
 #include <QPageLayout>
@@ -566,6 +568,87 @@ bool retainSource(const QString &input, const QString &folder, const QString &di
     }
     if (QString::fromLatin1(hash.result().toHex()) != digest) return false;
     return output.commit();
+}
+bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained) {
+    retained.clear();
+    if (inputs.isEmpty() || inputs.size() > 10000 || spreadOrder < 0 || spreadOrder > 2) return false;
+    const QDir project(folder);
+    const QString target = project.filePath(QStringLiteral("originals"));
+    if (!QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink() ||
+        QFileInfo(target).exists() || QFileInfo(target).isSymLink()) return false;
+    qint64 total = 0;
+    for (const QString &path : inputs) {
+        const QFileInfo info(path);
+        if (!info.isFile() || !info.isReadable() || info.size() <= 0 ||
+            info.size() > 256LL * 1024 * 1024 ||
+            info.size() > 4LL * 1024 * 1024 * 1024 - total) return false;
+        total += info.size();
+    }
+    const QStorageInfo storage(folder);
+    if (storage.isValid() && storage.isReady() && storage.bytesAvailable() >= 0 &&
+        storage.bytesAvailable() < total + 64LL * 1024 * 1024) return false;
+    QTemporaryDir staging(project.filePath(QStringLiteral(".photos-XXXXXX")));
+    if (!staging.isValid()) return false;
+    QDir stage(staging.path());
+    QJsonArray entries;
+    QStringList names;
+    QByteArray chunk(1024 * 1024, '\0');
+    qint64 copied = 0;
+    int firstPage = 0;
+    for (qsizetype i = 0; i < inputs.size(); ++i) {
+        const QString input = inputs.at(i);
+        QImageReader probe(input);
+        probe.setAutoTransform(true);
+        const QByteArray format = probe.format().toLower();
+        const QSize size = probe.size();
+        if (!probe.canRead() || !size.isValid() ||
+            qint64(size.width()) * size.height() > 64000000) return false;
+        // Generated names only. No external basename is used as a path.
+        const QString suffix = QString::fromLatin1(format);
+        if (!QRegularExpression(QStringLiteral("^[a-z0-9]{1,8}$")).match(suffix).hasMatch()) return false;
+        const QString name = QStringLiteral("photo-%1.%2").arg(i + 1, 6, 10, QLatin1Char('0')).arg(suffix);
+        QFile source(input);
+        QFile output(stage.filePath(name));
+        if (!source.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly | QIODevice::NewOnly)) return false;
+        const qint64 expected = source.size();
+        if (expected <= 0 || expected > 256LL * 1024 * 1024) return false;
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        qint64 fileBytes = 0;
+        while (!source.atEnd()) {
+            const qint64 n = source.read(chunk.data(), chunk.size());
+            if (n <= 0 || n > expected - fileBytes ||
+                n > 4LL * 1024 * 1024 * 1024 - copied ||
+                output.write(chunk.constData(), n) != n) return false;
+            hash.addData(QByteArrayView(chunk.constData(), n));
+            fileBytes += n;
+            copied += n;
+        }
+        if (fileBytes != expected || !output.flush()) return false;
+        output.close();
+        // Validate the retained copy and determine its actual orientation, as
+        // the PDF importer does, so two-page spread metadata is consistent.
+        QImageReader reader(stage.filePath(name));
+        reader.setAutoTransform(true);
+        const QImage image = reader.read();
+        if (image.isNull()) return false;
+        const bool split = spreadOrder != 0 && image.width() >= 2 &&
+            qint64(image.width()) * 10 >= qint64(image.height()) * 11;
+        const int pages = split ? 2 : 1;
+        entries.append(QJsonObject{{QStringLiteral("file"), name},
+            {QStringLiteral("name"), QFileInfo(input).fileName().left(512)},
+            {QStringLiteral("sha256"), QString::fromLatin1(hash.result().toHex())},
+            {QStringLiteral("bytes"), double(fileBytes)},
+            {QStringLiteral("firstPage"), firstPage}, {QStringLiteral("pages"), pages}});
+        firstPage += pages;
+        names.append(name);
+    }
+    if (!writeObject(stage.filePath(QStringLiteral("index.json")),
+            {{QStringLiteral("schema"), 1}, {QStringLiteral("spreadOrder"), spreadOrder},
+             {QStringLiteral("photos"), entries}})) return false;
+    if (!project.rename(QFileInfo(staging.path()).fileName(), QStringLiteral("originals"))) return false;
+    staging.setAutoRemove(false);
+    for (const QString &name : names) retained.append(QDir(target).filePath(name));
+    return true;
 }
 QString projectSource(const QString &folder, const QJsonObject &project) {
     const QFileInfo retained(QDir(folder).filePath(QStringLiteral("source.pdf")));
@@ -1162,6 +1245,9 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     const QString targetFolder = target.dir().canonicalPath();
     const QString projectFolder = QDir(folder).canonicalPath();
     const QString targetName = target.fileName().toLower();
+    const QString originalsFolder = QDir(QDir(folder).filePath(QStringLiteral("originals"))).canonicalPath();
+    if (!originalsFolder.isEmpty() && (targetFolder == originalsFolder ||
+        targetFolder.startsWith(originalsFolder + QLatin1Char('/')))) return false;
     if (!targetFolder.isEmpty() && targetFolder == projectFolder &&
         (targetName == QStringLiteral("source.pdf") ||
          targetName == QStringLiteral("book.json") ||
