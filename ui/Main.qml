@@ -1318,7 +1318,11 @@ ApplicationWindow {
         title: tx("book.export")
         fileMode: FileDialog.SaveFile
         defaultSuffix: format.indexOf("structured-") === 0 ? format.substring(11) : format
-        nameFilters: format.endsWith("docx") ? [tx("book.docx_filter")] : format.endsWith("pdf") ? [tx("file.pdf_filter")] : [tx("book.txt_filter")]
+        nameFilters: format.endsWith("docx") ? [tx("book.docx_filter")] :
+                     format.endsWith("pdf") ? [tx("file.pdf_filter")] :
+                     format === "html" ? [tx("book.html_filter")] :
+                     format === "epub" ? [tx("book.epub_filter")] :
+                     format === "odt" ? [tx("book.odt_filter")] : [tx("book.txt_filter")]
         onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format)
     }
     Dialog {
@@ -1623,7 +1627,17 @@ ApplicationWindow {
             }
             Button { text: tx("book.export_docx"); onClicked: bookEditorDlg.exportAs("docx") }
             Button { text: tx("book.export_pdf"); onClicked: bookEditorDlg.exportAs("pdf") }
-            Button { text: tx("book.export_txt"); onClicked: bookEditorDlg.exportAs("txt") }
+            Button {
+                text: tx("book.more_exports")
+                onClicked: bookExtraExportMenu.open()
+                Menu {
+                    id: bookExtraExportMenu
+                    MenuItem { text: tx("book.export_txt"); onTriggered: bookEditorDlg.exportAs("txt") }
+                    MenuItem { text: tx("book.export_html"); onTriggered: bookEditorDlg.exportAs("html") }
+                    MenuItem { text: tx("book.export_epub"); onTriggered: bookEditorDlg.exportAs("epub") }
+                    MenuItem { text: tx("book.export_odt"); onTriggered: bookEditorDlg.exportAs("odt") }
+                }
+            }
             Button { text: tx("book.structured_docx"); onClicked: bookEditorDlg.exportAs("structured-docx") }
             Button { text: tx("book.structured_pdf"); onClicked: bookEditorDlg.exportAs("structured-pdf") }
             Button { text: tx("dialog.close"); onClicked: { if (bookEditorDlg.savePage()) bookEditorDlg.close() } }

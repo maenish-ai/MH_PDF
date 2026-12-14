@@ -496,5 +496,12 @@
   "book.lang_both": "العربية والإنجليزية",
   "book.lang_ar": "العربية",
   "book.lang_en": "الإنجليزية",
-  "book.dpi": "دقة القراءة بالنقاط لكل بوصة"
+  "book.dpi": "دقة القراءة بالنقاط لكل بوصة",
+  "book.more_exports": "صيغ إضافية",
+  "book.export_html": "تصدير مستند ويب",
+  "book.export_epub": "تصدير كتاب إلكتروني",
+  "book.export_odt": "تصدير مستند مفتوح",
+  "book.html_filter": "مستند ويب (*.html)",
+  "book.epub_filter": "كتاب إلكتروني (*.epub)",
+  "book.odt_filter": "مستند نصي مفتوح (*.odt)"
 }

@@ -280,7 +280,11 @@ int main(int argc, char *argv[])
         checkpoint(QStringLiteral("BOOK_SMOKE_EXPORT"));
         if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.docx")), QStringLiteral("docx")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("digital.pdf")), QStringLiteral("pdf")) ||
-            !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.txt")), QStringLiteral("txt"))) return EXIT_FAILURE;
+            !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.txt")), QStringLiteral("txt")) ||
+            !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.html")), QStringLiteral("html")) ||
+            !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.epub")), QStringLiteral("epub")) ||
+            !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.odt")), QStringLiteral("odt")) ||
+            tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("source.pdf")), QStringLiteral("pdf"))) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_VERIFY_PDF"));
         QPdfDocument digital;
         if (digital.load(QDir(folder).filePath(QStringLiteral("digital.pdf"))) != QPdfDocument::Error::None ||

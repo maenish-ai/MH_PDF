@@ -60,6 +60,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Arabic, English or bilingual recognition and a 100–300 DPI choice apply to PDF, selected images, folders and archives; existing project settings are retained on resume.
 - Native batch-image assertions cover explicit order and exact duplicate detection. No claim of native test success until CI reports it.
 
+## Batch 8: additional editable document formats
+
+- Standalone XHTML/HTML, EPUB 3 package with navigation and ODT via Qt's ODF writer. Plain text and reviewed table cells are preserved in these exports; illustrations and original-layout fidelity remain open.
+- Package size limits and an independent aggregate structure limit protect export memory. Reserved project artifacts, including a relocated project's retained source PDF, cannot be replaced by exports.
+- Windows book smoke now exports and parses HTML, EPUB and ODT, checks editable cell content and rejects overwriting the retained source. EPUB conformance with EPUBCheck and actual third-party reader/office opening remain unverified.
+
 ## Not implemented yet
 
 Perspective/dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

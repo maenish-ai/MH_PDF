@@ -496,5 +496,12 @@
   "book.lang_both": "Arabic and English",
   "book.lang_ar": "Arabic",
   "book.lang_en": "English",
-  "book.dpi": "Recognition resolution (DPI)"
+  "book.dpi": "Recognition resolution (DPI)",
+  "book.more_exports": "More formats",
+  "book.export_html": "Export web document",
+  "book.export_epub": "Export e-book",
+  "book.export_odt": "Export OpenDocument",
+  "book.html_filter": "Web document (*.html)",
+  "book.epub_filter": "Electronic book (*.epub)",
+  "book.odt_filter": "OpenDocument text (*.odt)"
 }

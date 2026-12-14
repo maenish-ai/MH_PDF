@@ -892,7 +892,9 @@ bool PdfToolsService::saveBookLayout(const QString &folder, int page, const QVar
 bool PdfToolsService::exportBook(const QString &folder, const QString &outputPath, const QString &format) {
     if (outputPath.trimmed().isEmpty() || (format != QStringLiteral("pdf") &&
         format != QStringLiteral("docx") && format != QStringLiteral("txt") &&
-        format != QStringLiteral("structured-docx") && format != QStringLiteral("structured-pdf"))) {
+        format != QStringLiteral("structured-docx") && format != QStringLiteral("structured-pdf") &&
+        format != QStringLiteral("html") && format != QStringLiteral("epub") &&
+        format != QStringLiteral("odt"))) {
         fail(QStringLiteral("tools.error.path")); return false;
     }
     QString output = normalizePath(outputPath);

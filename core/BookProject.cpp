@@ -12,6 +12,9 @@
 #include <QPageSize>
 #include <QPageLayout>
 #include <QTextDocument>
+#include <QTextDocumentWriter>
+#include <QRegularExpression>
+#include <QUuid>
 #include <QTextCursor>
 #include <QTextBlockFormat>
 #include <QTextTable>
@@ -47,7 +50,43 @@ quint32 crc32(const QByteArray &bytes) {
     return ~crc;
 }
 struct ZipEntry { QByteArray name, data; quint32 crc = 0, offset = 0; };
-// Small, uncompressed ZIP32 writer for the three standard OOXML parts.
+// Small bounded uncompressed ZIP32 writer for generated document packages.
+bool writeStoredZip(const QString &output, QVector<ZipEntry> entries) {
+    qint64 totalBytes = 0;
+    if (entries.isEmpty() || entries.size() > 65535) return false;
+    for (const ZipEntry &entry : entries) {
+        if (entry.name.isEmpty() || entry.name.size() > 65535) return false;
+        totalBytes += entry.data.size() + entry.name.size() * 2 + 76;
+        if (totalBytes > 256LL * 1024 * 1024) return false;
+    }
+    QSaveFile file(output);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    QDataStream stream(&file);
+    stream.setByteOrder(QDataStream::LittleEndian);
+    for (ZipEntry &entry : entries) {
+        entry.crc = crc32(entry.data);
+        entry.offset = quint32(file.pos());
+        const quint32 size = quint32(entry.data.size());
+        stream << quint32(0x04034b50) << quint16(20) << quint16(0) << quint16(0)
+               << quint16(0) << quint16(33) << entry.crc << size << size
+               << quint16(entry.name.size()) << quint16(0);
+        if (file.write(entry.name) != entry.name.size() || file.write(entry.data) != entry.data.size()) return false;
+    }
+    const quint32 centralOffset = quint32(file.pos());
+    for (const ZipEntry &entry : entries) {
+        const quint32 size = quint32(entry.data.size());
+        stream << quint32(0x02014b50) << quint16(20) << quint16(20) << quint16(0) << quint16(0)
+               << quint16(0) << quint16(33) << entry.crc << size << size
+               << quint16(entry.name.size()) << quint16(0) << quint16(0) << quint16(0)
+               << quint16(0) << quint32(0) << entry.offset;
+        if (file.write(entry.name) != entry.name.size()) return false;
+    }
+    const quint32 centralSize = quint32(file.pos()) - centralOffset;
+    stream << quint32(0x06054b50) << quint16(0) << quint16(0)
+           << quint16(entries.size()) << quint16(entries.size()) << centralSize << centralOffset << quint16(0);
+    return stream.status() == QDataStream::Ok && file.commit();
+}
 // All entry names are constants; no archive extraction or user-controlled paths.
 void writeParagraph(QXmlStreamWriter &xml, const QString &text, bool heading = false) {
     xml.writeStartElement(QStringLiteral("w:p"));
@@ -144,33 +183,144 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages) {
         {"_rels/.rels", R"(<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>)"},
         {"word/document.xml", document}
     };
-    QSaveFile file(output);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly)) return false;
-    QDataStream stream(&file);
-    stream.setByteOrder(QDataStream::LittleEndian);
-    for (ZipEntry &entry : entries) {
-        entry.crc = crc32(entry.data);
-        entry.offset = quint32(file.pos());
-        const quint32 size = quint32(entry.data.size());
-        stream << quint32(0x04034b50) << quint16(20) << quint16(0) << quint16(0)
-               << quint16(0) << quint16(33) << entry.crc << size << size
-               << quint16(entry.name.size()) << quint16(0);
-        if (file.write(entry.name) != entry.name.size() || file.write(entry.data) != entry.data.size()) return false;
+    return writeStoredZip(output, entries);
+}
+
+QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub) {
+    QByteArray output;
+    QXmlStreamWriter xml(&output);
+    xml.writeStartDocument();
+    xml.writeStartElement(QStringLiteral("html"));
+    xml.writeDefaultNamespace(QStringLiteral("http://www.w3.org/1999/xhtml"));
+    xml.writeAttribute(QStringLiteral("lang"), QStringLiteral("und"));
+    xml.writeStartElement(QStringLiteral("head"));
+    xml.writeTextElement(QStringLiteral("title"), QStringLiteral("MaenPDF book"));
+    xml.writeEmptyElement(QStringLiteral("meta"));
+    xml.writeAttribute(QStringLiteral("charset"), QStringLiteral("utf-8"));
+    xml.writeTextElement(QStringLiteral("style"), QStringLiteral(
+        "body{font-family:serif;line-height:1.5;margin:1.5em} "
+        "p,h2,td{white-space:pre-wrap;overflow-wrap:break-word} "
+        "table{border-collapse:collapse;width:100%}td{border:1px solid #888;padding:.4em} "
+        "section{break-before:page}section:first-child{break-before:auto}"));
+    xml.writeEndElement();
+    xml.writeStartElement(QStringLiteral("body"));
+    auto textElement = [&xml](const QString &tag, const QString &text) {
+        xml.writeStartElement(tag);
+        xml.writeAttribute(QStringLiteral("dir"), text.isRightToLeft() ? QStringLiteral("rtl") : QStringLiteral("ltr"));
+        xml.writeCharacters(text);
+        xml.writeEndElement();
+    };
+    for (qsizetype page = 0; page < pages.size(); ++page) {
+        xml.writeStartElement(QStringLiteral("section"));
+        xml.writeAttribute(QStringLiteral("id"), QStringLiteral("page-%1").arg(page + 1));
+        for (const QJsonValue &value : pages.at(page)) {
+            const QJsonObject item = value.toObject();
+            const QString type = item.value(QStringLiteral("type")).toString();
+            if (type == QStringLiteral("table")) {
+                xml.writeStartElement(QStringLiteral("table"));
+                xml.writeStartElement(QStringLiteral("tbody"));
+                for (const QJsonValue &row : item.value(QStringLiteral("rows")).toArray()) {
+                    xml.writeStartElement(QStringLiteral("tr"));
+                    for (const QJsonValue &cell : row.toArray()) textElement(QStringLiteral("td"), cell.toString());
+                    xml.writeEndElement();
+                }
+                xml.writeEndElement();
+                xml.writeEndElement();
+            } else {
+                textElement(type == QStringLiteral("heading") ? QStringLiteral("h2") : QStringLiteral("p"),
+                            item.value(QStringLiteral("text")).toString());
+            }
+        }
+        xml.writeEndElement();
     }
-    const quint32 centralOffset = quint32(file.pos());
-    for (const ZipEntry &entry : entries) {
-        const quint32 size = quint32(entry.data.size());
-        stream << quint32(0x02014b50) << quint16(20) << quint16(20) << quint16(0) << quint16(0)
-               << quint16(0) << quint16(33) << entry.crc << size << size
-               << quint16(entry.name.size()) << quint16(0) << quint16(0) << quint16(0)
-               << quint16(0) << quint32(0) << entry.offset;
-        if (file.write(entry.name) != entry.name.size()) return false;
+    xml.writeEndElement();
+    xml.writeEndElement();
+    xml.writeEndDocument();
+    Q_UNUSED(epub);
+    if (xml.hasError() || output.size() > 128LL * 1024 * 1024) return {};
+    return output;
+}
+bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QString &languageCodes) {
+    const QByteArray content = bookXhtml(pages, true);
+    if (content.isEmpty()) return false;
+    const QString id = QStringLiteral("urn:uuid:") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QByteArray opf;
+    QXmlStreamWriter xml(&opf);
+    xml.writeStartDocument();
+    xml.writeStartElement(QStringLiteral("package"));
+    xml.writeDefaultNamespace(QStringLiteral("http://www.idpf.org/2007/opf"));
+    xml.writeAttribute(QStringLiteral("version"), QStringLiteral("3.0"));
+    xml.writeAttribute(QStringLiteral("unique-identifier"), QStringLiteral("book-id"));
+    xml.writeStartElement(QStringLiteral("metadata"));
+    xml.writeNamespace(QStringLiteral("http://purl.org/dc/elements/1.1/"), QStringLiteral("dc"));
+    xml.writeStartElement(QStringLiteral("dc:identifier"));
+    xml.writeAttribute(QStringLiteral("id"), QStringLiteral("book-id"));
+    xml.writeCharacters(id);
+    xml.writeEndElement();
+    xml.writeTextElement(QStringLiteral("dc:title"), QStringLiteral("MaenPDF book"));
+    if (languageCodes.contains(QStringLiteral("ara"))) xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("ar"));
+    if (languageCodes.contains(QStringLiteral("eng"))) xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("en"));
+    if (!languageCodes.contains(QStringLiteral("ara")) && !languageCodes.contains(QStringLiteral("eng")))
+        xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("und"));
+    xml.writeStartElement(QStringLiteral("meta"));
+    xml.writeAttribute(QStringLiteral("property"), QStringLiteral("dcterms:modified"));
+    xml.writeCharacters(QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd'T'HH:mm:ss'Z'")));
+    xml.writeEndElement();
+    xml.writeEndElement();
+    xml.writeStartElement(QStringLiteral("manifest"));
+    xml.writeEmptyElement(QStringLiteral("item"));
+    xml.writeAttribute(QStringLiteral("id"), QStringLiteral("content"));
+    xml.writeAttribute(QStringLiteral("href"), QStringLiteral("book.xhtml"));
+    xml.writeAttribute(QStringLiteral("media-type"), QStringLiteral("application/xhtml+xml"));
+    xml.writeEmptyElement(QStringLiteral("item"));
+    xml.writeAttribute(QStringLiteral("id"), QStringLiteral("nav"));
+    xml.writeAttribute(QStringLiteral("href"), QStringLiteral("nav.xhtml"));
+    xml.writeAttribute(QStringLiteral("media-type"), QStringLiteral("application/xhtml+xml"));
+    xml.writeAttribute(QStringLiteral("properties"), QStringLiteral("nav"));
+    xml.writeEndElement();
+    xml.writeStartElement(QStringLiteral("spine"));
+    xml.writeEmptyElement(QStringLiteral("itemref"));
+    xml.writeAttribute(QStringLiteral("idref"), QStringLiteral("content"));
+    xml.writeEndElement();
+    xml.writeEndElement();
+    xml.writeEndDocument();
+    if (xml.hasError()) return false;
+    QByteArray nav;
+    QXmlStreamWriter n(&nav);
+    n.writeStartDocument();
+    n.writeStartElement(QStringLiteral("html"));
+    n.writeDefaultNamespace(QStringLiteral("http://www.w3.org/1999/xhtml"));
+    n.writeNamespace(QStringLiteral("http://www.idpf.org/2007/ops"), QStringLiteral("epub"));
+    n.writeAttribute(QStringLiteral("lang"), QStringLiteral("en"));
+    n.writeStartElement(QStringLiteral("head"));
+    n.writeTextElement(QStringLiteral("title"), QStringLiteral("Contents"));
+    n.writeEndElement();
+    n.writeStartElement(QStringLiteral("body"));
+    n.writeStartElement(QStringLiteral("nav"));
+    n.writeAttribute(QStringLiteral("epub:type"), QStringLiteral("toc"));
+    n.writeTextElement(QStringLiteral("h1"), QStringLiteral("Contents"));
+    n.writeStartElement(QStringLiteral("ol"));
+    for (qsizetype i = 0; i < pages.size(); ++i) {
+        n.writeStartElement(QStringLiteral("li"));
+        n.writeStartElement(QStringLiteral("a"));
+        n.writeAttribute(QStringLiteral("href"), QStringLiteral("book.xhtml#page-%1").arg(i + 1));
+        n.writeCharacters(QStringLiteral("Page %1").arg(i + 1));
+        n.writeEndElement();
+        n.writeEndElement();
     }
-    const quint32 centralSize = quint32(file.pos()) - centralOffset;
-    stream << quint32(0x06054b50) << quint16(0) << quint16(0)
-           << quint16(entries.size()) << quint16(entries.size()) << centralSize << centralOffset << quint16(0);
-    return stream.status() == QDataStream::Ok && file.commit();
+    n.writeEndElement();
+    n.writeEndElement();
+    n.writeEndElement();
+    n.writeEndElement();
+    n.writeEndDocument();
+    if (n.hasError()) return false;
+    return writeStoredZip(output, {
+        {"mimetype", "application/epub+zip"},
+        {"META-INF/container.xml", R"(<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>)"},
+        {"OEBPS/package.opf", opf},
+        {"OEBPS/book.xhtml", content},
+        {"OEBPS/nav.xhtml", nav}
+    });
 }
 }
 
@@ -474,6 +624,18 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     const QJsonObject project = manifest(folder);
     if (project.isEmpty() || output.isEmpty() || QFileInfo(output).isSymLink()) return false;
     const QFileInfo target(output);
+    const QFileInfo retained(QDir(folder).filePath(QStringLiteral("source.pdf")));
+    const QString targetFolder = target.dir().canonicalPath();
+    const QString projectFolder = QDir(folder).canonicalPath();
+    const QString targetName = target.fileName().toLower();
+    if (!targetFolder.isEmpty() && targetFolder == projectFolder &&
+        (targetName == QStringLiteral("source.pdf") ||
+         targetName == QStringLiteral("book.json") ||
+         targetName == QStringLiteral("dictionary.json") ||
+         QRegularExpression(QStringLiteral("^page-\\d+\\.(?:json|png|clean\\.png)$")).match(targetName).hasMatch()))
+        return false;
+    if (!target.canonicalFilePath().isEmpty() &&
+        target.canonicalFilePath() == retained.canonicalFilePath()) return false;
     const QFileInfo original(project.value(QStringLiteral("source")).toString());
     if (target.absoluteFilePath() == original.absoluteFilePath() ||
         (!target.canonicalFilePath().isEmpty() && target.canonicalFilePath() == original.canonicalFilePath()))
@@ -482,7 +644,7 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     QStringList texts;
     QList<QJsonArray> structuredPages;
     const bool structured = format.startsWith(QStringLiteral("structured-"));
-    qint64 total = 0;
+    qint64 total = 0, structureBytes = 0;
     for (int i = 0; i < count; ++i) {
         const QVariantMap record = page(folder, i);
         if (record.isEmpty()) return false;
@@ -493,21 +655,27 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         const QJsonArray layout = QJsonArray::fromVariantList(record.value(QStringLiteral("layout")).toList());
         const bool useLayout = record.value(QStringLiteral("layoutEdited")).toBool() ||
             (structured && text == record.value(QStringLiteral("originalText")).toString());
-        structuredPages << (useLayout && !layout.isEmpty() && BookLayout::valid(layout)
-                            ? layout : BookLayout::plain(text));
+        const QJsonArray selected = useLayout && !layout.isEmpty() && BookLayout::valid(layout)
+                            ? layout : BookLayout::plain(text);
+        structureBytes += QJsonDocument(selected).toJson(QJsonDocument::Compact).size();
+        if (structureBytes > maxBookText) return false;
+        structuredPages << selected;
     }
     if (format.endsWith(QStringLiteral("docx"))) return writeDocx(output, structuredPages);
     if (format == QStringLiteral("txt"))
         return writeBytes(output, texts.join(QStringLiteral("\n\f\n")).toUtf8());
-    if (!format.endsWith(QStringLiteral("pdf"))) return false;
+    if (format == QStringLiteral("html")) {
+        const QByteArray html = bookXhtml(structuredPages, false);
+        return !html.isEmpty() && writeBytes(output, html);
+    }
+    if (format == QStringLiteral("epub"))
+        return writeEpub(output, structuredPages, project.value(QStringLiteral("languages")).toString());
+    const bool odt = format == QStringLiteral("odt");
+    if (!odt && !format.endsWith(QStringLiteral("pdf"))) return false;
     QSaveFile file(output);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly)) return false;
     {
-        QPdfWriter writer(&file);
-        writer.setResolution(144);
-        writer.setPageSize(QPageSize(QPageSize::A4));
-        writer.setPageMargins(QMarginsF(18, 18, 18, 18), QPageLayout::Millimeter);
         QTextDocument doc;
         QTextCursor cursor(&doc);
         for (qsizetype i = 0; i < structuredPages.size(); ++i) {
@@ -546,7 +714,16 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                 }
             }
         }
-        doc.print(&writer);
+        if (odt) {
+            QTextDocumentWriter writer(&file, QByteArrayLiteral("ODF"));
+            if (!writer.write(&doc)) return false;
+        } else {
+            QPdfWriter writer(&file);
+            writer.setResolution(144);
+            writer.setPageSize(QPageSize(QPageSize::A4));
+            writer.setPageMargins(QMarginsF(18, 18, 18, 18), QPageLayout::Millimeter);
+            doc.print(&writer);
+        }
     }
     return file.commit();
 }
