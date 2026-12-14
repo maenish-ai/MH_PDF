@@ -25,6 +25,7 @@ checks['watermark menu is wired'] = 'waterDlg.open()' in qml and 'watermarkDlg.o
 checks['provider-dependent document actions explain missing providers'] = qml.count('requireProvider("qpdf")') >= 6 and 'requireProvider("tesseract")' in qml
 caps=(root/'core/EngineCapabilities.cpp').read_text(encoding='utf-8')
 checks['local forms are wired while native AcroForm authoring stays honest'] = 'chooseTool("formFill")' in qml and 'addFormField' in (root/'core/PdfDocument.h').read_text(encoding='utf-8') and 'capabilities[QStringLiteral("acroFormAuthoring")] = false' in caps
+checks['book file dialog does not shadow final options property'] = 'property var options:' not in qml and 'property var bookExportSettings:' in qml
 for name, ok in checks.items():
     print(('PASS' if ok else 'FAIL'), name)
 if dialog_refs - ids:

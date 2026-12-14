@@ -1367,7 +1367,7 @@ ApplicationWindow {
                 onClicked: {
                     var papers = ["A4", "A5", "A3", "custom"]
                     bookExportDlg.format = bookExportOptions.format
-                    bookExportDlg.options = {
+                    bookExportDlg.bookExportSettings = {
                         first: rangeStart.value, last: rangeEnd.value,
                         paper: bookExportOptions.paged ? papers[exportPaper.currentIndex] : "A4",
                         width: exportWidth.value, height: exportHeight.value,
@@ -1384,7 +1384,7 @@ ApplicationWindow {
     FileDialog {
         id: bookExportDlg
         property string format: "docx"
-        property var options: ({})
+        property var bookExportSettings: ({})
         title: tx("book.export")
         fileMode: FileDialog.SaveFile
         defaultSuffix: format.indexOf("structured-") === 0 ? format.substring(11) : format
@@ -1393,7 +1393,7 @@ ApplicationWindow {
                      format === "html" ? [tx("book.html_filter")] :
                      format === "epub" ? [tx("book.epub_filter")] :
                      format === "odt" ? [tx("book.odt_filter")] : [tx("book.txt_filter")]
-        onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format, options)
+        onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format, bookExportSettings)
     }
     Dialog {
         id: bookGeometryDlg

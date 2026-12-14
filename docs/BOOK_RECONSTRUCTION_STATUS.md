@@ -120,6 +120,11 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Explicitly reset the manual perspective crop and re-recognize the original page. Source preview remains unchanged; existing text revision recovery continues to apply.
 - Native synthetic pixel-position test checks orientation and rejects unsupported angles. UI and OCR verification pending.
 
+## Native startup regression fix
+
+- CI 49377811420 failed Windows startup at Main.qml:1383 because the custom FileDialog property "options" shadows Qt's final property. Renamed it to bookExportSettings and added a source regression check.
+- Android code linked both ABIs but Maven dependency requests returned HTTP 429; the retry added in batch 15 preserves build/signature checks. New combined CI is required.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

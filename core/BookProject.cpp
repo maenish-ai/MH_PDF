@@ -1,6 +1,7 @@
 #include "BookProject.h"
 #include "BookLayout.h"
 #include <QCryptographicHash>
+#include <QByteArrayView>
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
