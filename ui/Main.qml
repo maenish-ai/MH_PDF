@@ -404,6 +404,10 @@ ApplicationWindow {
         function onCompareReady(results) { compareResults = results; compareResultDlg.open() }
         function onReportReady(report) { toolReport = report; reportDlg.open() }
         function onBookProgress(completed, total) { bookProgressText = tx("book.progress", [completed, total]) }
+        function onBookReviewReady(pages) {
+            bookReviewDlg.pages = pages
+            bookReviewDlg.open()
+        }
         function onBookImagesReady(images) {
             bookOrderDlg.selected = 0
             bookOrderDlg.images = images
@@ -1493,7 +1497,7 @@ ApplicationWindow {
                 enabled: bookGeometryDlg.points.length === 8 && !pdfTools.busy
                 onClicked: {
                     if (!bookEditorDlg.savePage() || !requireProvider("tesseract")) return
-                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points)) {
+                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points, 0)) {
                         bookGeometryDlg.close()
                         bookEditorDlg.close()
                     }
@@ -1503,15 +1507,58 @@ ApplicationWindow {
         }
     }
     Dialog {
+        id: bookReviewDlg
+        property var pages: []
+        title: tx("book.review_queue")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 540)
+        height: Math.min(win.height - 50, 580)
+        standardButtons: Dialog.NoButton
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.review_queue_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.review_clear"); visible: bookReviewDlg.pages.length === 0 }
+            ListView {
+                id: bookReviewList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookReviewDlg.pages
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: bookReviewList.width
+                    text: (modelData.index + 1) + " — " + (!modelData.processed ? tx("book.not_processed") :
+                          modelData.empty ? tx("book.review_empty") : tx("book.low", [modelData.low]))
+                    onClicked: {
+                        bookEditorDlg.loadPage(modelData.index)
+                        bookReviewDlg.close()
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookReviewDlg.close() } }
+    }
+    Dialog {
         id: bookRerunDlg
         title: tx("book.rerun")
         modal: true
         anchors.centerIn: parent
         standardButtons: Dialog.Ok | Dialog.Cancel
-        Label { text: tx("book.rerun_warning"); wrapMode: Text.WordWrap; width: 380 }
+        ColumnLayout {
+            Label { text: tx("book.rerun_warning"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.ocr_mode") }
+            ComboBox {
+                id: bookOcrMode
+                Layout.fillWidth: true
+                model: [tx("book.ocr_keep"), tx("book.ocr_auto"), tx("book.ocr_block"), tx("book.ocr_sparse")]
+            }
+        }
+        onOpened: bookOcrMode.currentIndex = 0
         onAccepted: {
+            var modes = [0, 3, 6, 11]
             if (bookEditorDlg.savePage() && requireProvider("tesseract") &&
-                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, []))
+                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex]))
                 bookEditorDlg.close()
         }
     }
@@ -1771,6 +1818,20 @@ ApplicationWindow {
                 Label { text: tx("book.progress", [bookEditorDlg.index + 1, bookEditorDlg.total]) }
                 Button { text: tx("book.next"); enabled: bookEditorDlg.index + 1 < bookEditorDlg.total; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index + 1) }
                 Label { text: tx("book.low", [bookEditorDlg.pageData.lowConfidence || 0]) }
+                Button {
+                    text: tx("book.review_queue")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) pdfTools.startBookReviewQueue(bookEditorDlg.folder) }
+                }
+                Button {
+                    text: bookEditorDlg.pageData.reviewed ? tx("book.review_reopen") : tx("book.review_mark")
+                    enabled: !pdfTools.busy && bookEditorDlg.pageData.text !== undefined
+                    onClicked: {
+                        if (!bookEditorDlg.savePage()) return
+                        if (pdfTools.markBookReviewed(bookEditorDlg.folder, bookEditorDlg.index, !bookEditorDlg.pageData.reviewed))
+                            bookEditorDlg.loadPage(bookEditorDlg.index)
+                    }
+                }
                 CheckBox { id: showCleanBook; text: tx("book.cleaned_preview"); visible: !!bookEditorDlg.pageData.cleanPreview; checked: false }
                 Item { Layout.fillWidth: true }
                 Button { text: tx("book.save"); enabled: bookEditorDlg.dirty; onClicked: bookEditorDlg.savePage() }

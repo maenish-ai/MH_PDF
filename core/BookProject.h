@@ -16,6 +16,8 @@ QVariantList suggestPageCorners(const QImage &source);
 QImage rectifyScan(const QImage &source, const QVariantList &corners);
 bool writePreview(const QString &path, const QImage &image);
 QVariantMap page(const QString &folder, int index);
+QVariantList reviewQueue(const QString &folder);
+bool markReviewed(const QString &folder, int index, bool reviewed);
 void rememberPrevious(QJsonObject &next, const QJsonObject &previous);
 bool edit(const QString &folder, int index, const QString &text);
 bool restorePrevious(const QString &folder, int index);

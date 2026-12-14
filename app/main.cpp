@@ -465,6 +465,18 @@ int main(int argc, char *argv[])
         QVariantMap invalid = selection;
         invalid.insert(QStringLiteral("last"), 9999);
         if (tools.exportBook(folder, selectedPdf, QStringLiteral("pdf"), invalid)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_REVIEW_QUEUE"));
+        const QString reviewPath = BookProject::pagePath(folder, 0, QStringLiteral("json"));
+        QJsonObject reviewRecord = BookProject::readObject(reviewPath);
+        reviewRecord.insert(QStringLiteral("lowConfidence"), 2);
+        if (!BookProject::writeObject(reviewPath, reviewRecord)) return EXIT_FAILURE;
+        auto flagged = [&]() {
+            for (const QVariant &entry : BookProject::reviewQueue(folder))
+                if (entry.toMap().value(QStringLiteral("index")).toInt() == 0) return true;
+            return false;
+        };
+        if (!flagged() || !BookProject::markReviewed(folder, 0, true) || flagged() ||
+            !tools.saveBookPage(folder, 0, QStringLiteral("Reviewed text changed")) || !flagged()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_VERIFY_PDF"));
         QPdfDocument digital;
         if (digital.load(QDir(folder).filePath(QStringLiteral("digital.pdf"))) != QPdfDocument::Error::None ||

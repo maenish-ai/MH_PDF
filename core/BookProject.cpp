@@ -728,6 +728,31 @@ QVariantMap page(const QString &folder, int index) {
         result.insert(QStringLiteral("layout"), BookLayout::analyze(words, QImage()).toVariantList());
     return result;
 }
+QVariantList reviewQueue(const QString &folder) {
+    QVariantList result;
+    const QJsonObject project = manifest(folder);
+    const int count = project.value(QStringLiteral("pageCount")).toInt();
+    for (int i = 0; i < count; ++i) {
+        const QJsonObject record = readObject(pagePath(folder, i, QStringLiteral("json")));
+        const bool processed = record.value(QStringLiteral("index")).isDouble() &&
+            record.value(QStringLiteral("index")).toInt() == i && record.value(QStringLiteral("text")).isString();
+        const bool reviewed = processed && record.value(QStringLiteral("reviewed")).toBool();
+        const int low = processed ? qMax(0, record.value(QStringLiteral("lowConfidence")).toInt()) : 0;
+        const bool empty = processed && record.value(QStringLiteral("text")).toString().trimmed().isEmpty();
+        if (!processed || (!reviewed && (low > 0 || empty)))
+            result.append(QVariantMap{{QStringLiteral("index"), i}, {QStringLiteral("processed"), processed},
+                {QStringLiteral("low"), low}, {QStringLiteral("empty"), empty}});
+    }
+    return result;
+}
+bool markReviewed(const QString &folder, int index, bool reviewed) {
+    if (page(folder, index).isEmpty()) return false;
+    const QString path = pagePath(folder, index, QStringLiteral("json"));
+    QJsonObject record = readObject(path);
+    if (record.isEmpty()) return false;
+    record.insert(QStringLiteral("reviewed"), reviewed);
+    return writeObject(path, record);
+}
 void rememberPrevious(QJsonObject &next, const QJsonObject &previous) {
     if (previous.isEmpty()) return;
     QJsonArray history = previous.value(QStringLiteral("history")).toArray();
@@ -759,6 +784,7 @@ bool restorePrevious(const QString &folder, int index) {
     if (snapshot.value(QStringLiteral("layout")).isArray())
         record.insert(QStringLiteral("layout"), snapshot.value(QStringLiteral("layout")));
     record.insert(QStringLiteral("history"), history);
+    record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
 }
 bool addDictionaryWord(const QString &folder, const QString &word) {
@@ -839,7 +865,8 @@ bool replaceAll(const QString &folder, const QString &needle, const QString &rep
         rememberPrevious(next, record);
         next.insert(QStringLiteral("text"), updated);
         next.insert(QStringLiteral("layoutEdited"), false);
-        if (!writeObject(path, next)) return false;
+        next.insert(QStringLiteral("reviewed"), false);
+    if (!writeObject(path, next)) return false;
         occurrences += count;
         ++changedPages;
     }
@@ -854,6 +881,7 @@ bool edit(const QString &folder, int index, const QString &text) {
     rememberPrevious(record, previous);
     record.insert(QStringLiteral("text"), text);
     record.insert(QStringLiteral("layoutEdited"), false);
+    record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
 }
 bool editLayout(const QString &folder, int index, const QVariantList &regions) {
@@ -867,6 +895,7 @@ bool editLayout(const QString &folder, int index, const QVariantList &regions) {
     record.insert(QStringLiteral("layout"), layout);
     record.insert(QStringLiteral("layoutEdited"), true);
     record.insert(QStringLiteral("text"), BookLayout::toText(layout));
+    record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
 }
 bool exportDocument(const QString &folder, const QString &output, const QString &format, const QVariantMap &options) {

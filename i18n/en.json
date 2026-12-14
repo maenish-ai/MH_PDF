@@ -535,5 +535,16 @@
   "book.margin": "Margins (mm)",
   "book.monochrome": "Black text only",
   "book.suggest_geometry": "Suggest page edges",
-  "book.no_geometry_suggestion": "No reliable single-page outline found. Select the four corners manually."
+  "book.no_geometry_suggestion": "No reliable single-page outline found. Select the four corners manually.",
+  "book.ocr_mode": "Page recognition mode",
+  "book.ocr_keep": "Keep previous mode",
+  "book.ocr_auto": "Automatic layout",
+  "book.ocr_block": "Single text block",
+  "book.ocr_sparse": "Sparse text",
+  "book.review_queue": "Review queue",
+  "book.review_queue_note": "Unprocessed, empty and low-confidence pages that have not been marked reviewed. Confidence is an estimate, not verified accuracy.",
+  "book.review_clear": "No flagged pages remain in this queue.",
+  "book.review_empty": "Empty recognized text",
+  "book.review_mark": "Mark reviewed",
+  "book.review_reopen": "Reopen review"
 }

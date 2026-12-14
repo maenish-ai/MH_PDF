@@ -535,5 +535,16 @@
   "book.margin": "الهوامش بالملليمتر",
   "book.monochrome": "نص باللون الأسود فقط",
   "book.suggest_geometry": "اقتراح حدود الصفحة",
-  "book.no_geometry_suggestion": "لم يتم العثور على حدود موثوقة لصفحة واحدة. حدد الزوايا الأربع يدويًا."
+  "book.no_geometry_suggestion": "لم يتم العثور على حدود موثوقة لصفحة واحدة. حدد الزوايا الأربع يدويًا.",
+  "book.ocr_mode": "نمط قراءة الصفحة",
+  "book.ocr_keep": "الاحتفاظ بالنمط السابق",
+  "book.ocr_auto": "تخطيط تلقائي",
+  "book.ocr_block": "كتلة نصية واحدة",
+  "book.ocr_sparse": "نص متفرق",
+  "book.review_queue": "قائمة المراجعة",
+  "book.review_queue_note": "الصفحات غير المقروءة أو الفارغة أو منخفضة الثقة التي لم تُعلّم كمراجعة. الثقة تقدير وليست دقة مثبتة.",
+  "book.review_clear": "لا توجد صفحات معلّمة في القائمة.",
+  "book.review_empty": "النص المقروء فارغ",
+  "book.review_mark": "تحديد كمراجعة",
+  "book.review_reopen": "إعادة فتح المراجعة"
 }

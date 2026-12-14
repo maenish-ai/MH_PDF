@@ -99,6 +99,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Suggest the corners in the existing perspective review dialog; the user must explicitly apply the correction, and manual selection remains available. This is not automatic batch cropping or curved-page dewarping.
 - Native smoke checks a synthetic skewed quadrilateral and rejects an ambiguous blank page. Real photographed-page accuracy and CI remain pending.
 
+## Batch 14: recognition mode and review queue
+
+- Re-recognize an individual page with Tesseract automatic layout, single-block or sparse-text segmentation; persist the selected mode for subsequent runs. No automatic accuracy improvement claim.
+- Asynchronously collect unprocessed, empty and low-confidence pages. Explicit per-page review flag persists; text/layout changes and revision restore invalidate it.
+- Added native review-queue assertions for flags, explicit review and later edits. All new behavior requires native CI verification.
+- Confidence flags are review aids, not proof of accuracy.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
