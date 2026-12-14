@@ -185,6 +185,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Retain photo copies on PDF generation failure so a user can retry. Refuse unrelated folders, symlinks and mismatched photo bytes. Recovery is for this specific interruption window, not arbitrary crash corruption.
 - Native fixture verifies successful recovery of retained paths and settings and rejects a modified retained image. Native CI pending.
 
+## Batch 27: manual symmetric line-bow correction
+
+- Add bounded, user-selected vertical bow correction (-8% to +8% of page height) after perspective and rotation, before cleanup. A monotonic per-column transform retains top/bottom edges and color; zero disables it. Persist the setting with the page.
+- Native synthetic fixture verifies a bowed horizontal stroke becomes straight, edge pixels and source remain unchanged, and invalid strength is rejected.
+- This is a limited symmetric manual approximation, not general automatic curved-page dewarping, asymmetric binding distortion, or a measured OCR improvement. Native verification pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

@@ -666,10 +666,10 @@ QVariantMap pendingPhotoImport(const QString &folder) {
     const QJsonArray photos = index.value(QStringLiteral("photos")).toArray();
     const QString languages = settings.value(QStringLiteral("languages")).toString();
     const int dpi = settings.value(QStringLiteral("dpi")).toInt();
-    const int order = index.value(QStringLiteral("spreadOrder")).toInt(-1);
+    const int order = index.value(QStringLiteral("spreadOrder")).toInt();
     if (index.value(QStringLiteral("schema")).toInt() != 1 || photos.isEmpty() || photos.size() > 10000 ||
         !QRegularExpression(QStringLiteral("^[A-Za-z0-9_+.-]{1,100}$")).match(languages).hasMatch() ||
-        dpi < 100 || dpi > 300 || order < 0 || order > 2 ||
+        dpi < 100 || dpi > 300 || !index.value(QStringLiteral("spreadOrder")).isDouble() || order < 0 || order > 2 ||
         !settings.value(QStringLiteral("clean")).isBool()) return {};
     QVariantMap result = settings.toVariantMap();
     result.insert(QStringLiteral("spreadOrder"), order);
@@ -700,7 +700,8 @@ bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &se
         if (!file.isFile() || file.isSymLink() || file.size() <= 0 ||
             file.size() > 256LL*1024*1024 || file.size() > 4LL*1024*1024*1024-total ||
             photo.value(QStringLiteral("bytes")).toDouble() != double(file.size()) ||
-            photo.value(QStringLiteral("firstPage")).toInt(-1) != expectedPage ||
+            !photo.value(QStringLiteral("firstPage")).isDouble() ||
+            photo.value(QStringLiteral("firstPage")).toInt() != expectedPage ||
             (pages != 1 && pages != 2) ||
             !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(digest).hasMatch() ||
             sourceDigest(file.absoluteFilePath()) != digest) return false;
@@ -877,6 +878,40 @@ QImage rotateScan(const QImage &source, int degrees) {
     if (source.isNull() || (degrees != 0 && degrees != 90 && degrees != 180 && degrees != 270)) return {};
     if (degrees == 0) return source;
     return source.transformed(QTransform().rotate(degrees), Qt::FastTransformation);
+}
+QImage flattenBow(const QImage &source, int percent) {
+    if (source.isNull() || percent < -8 || percent > 8) return {};
+    if (percent == 0) return source;
+    if (source.width() < 16 || source.height() < 16 ||
+        qint64(source.width()) * source.height() > 16000000) return {};
+    const QImage rgb = source.convertToFormat(QImage::Format_RGB32);
+    QImage result(rgb.size(), QImage::Format_RGB32);
+    if (rgb.isNull() || result.isNull()) return {};
+    const int w = rgb.width(), h = rgb.height();
+    const double middle = (h - 1) * 0.5;
+    // A manually controlled symmetric vertical bow. Map each column
+    // monotonically from the fixed top edge through a shifted midpoint to
+    // the fixed bottom edge. No out-of-image sampling or automatic cropping.
+    QVector<double> offsets(w);
+    for (int x = 0; x < w; ++x) {
+        const double t = 2.0 * x / (w - 1) - 1.0;
+        offsets[x] = (1.0 - t*t) * (h - 1) * percent / 100.0;
+    }
+    for (int y = 0; y < h; ++y) {
+        QRgb *out = reinterpret_cast<QRgb *>(result.scanLine(y));
+        const double weight = y <= middle ? y / middle : (h - 1 - y) / middle;
+        for (int x = 0; x < w; ++x) {
+            const double sy = qBound(0.0, y + offsets[x] * weight, double(h - 1));
+            const int iy = int(sy), next = qMin(h - 1, iy + 1);
+            const double f = sy - iy;
+            const QRgb a = reinterpret_cast<const QRgb *>(rgb.constScanLine(iy))[x];
+            const QRgb b = reinterpret_cast<const QRgb *>(rgb.constScanLine(next))[x];
+            out[x] = qRgb(qRound(qRed(a)*(1-f)+qRed(b)*f),
+                qRound(qGreen(a)*(1-f)+qGreen(b)*f),
+                qRound(qBlue(a)*(1-f)+qBlue(b)*f));
+        }
+    }
+    return result;
 }
 QImage enhanceScan(const QImage &source, int mode) {
     if (source.isNull() || mode < 0 || mode > 3) return {};

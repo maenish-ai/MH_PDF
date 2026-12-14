@@ -417,6 +417,21 @@ int main(int argc, char *argv[])
             qGray(rectified.pixel(rectified.width() / 2, rectified.height() / 2)) < 240 ||
             qGray(geometry.pixel(0, 0)) != 0 ||
             !BookProject::rectifyScan(geometry, {0.2, 0.2, 0.8, 0.8, 0.8, 0.2, 0.2, 0.8}).isNull()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_BOW"));
+        QImage bent(201, 201, QImage::Format_RGB32);
+        bent.fill(Qt::white);
+        // Source line bows downward by 12 pixels at the center.
+        for (int x = 0; x < bent.width(); ++x) {
+            const double t = (x - 100) / 100.0;
+            const int y = 100 + qRound(12 * (1 - t*t));
+            for (int dy = -2; dy <= 2; ++dy) bent.setPixelColor(x, y+dy, Qt::black);
+        }
+        bent.setPixelColor(100,0,Qt::red);
+        const QImage flattened = BookProject::flattenBow(bent, 6);
+        if (flattened.size() != bent.size() || flattened.pixelColor(100,0) != QColor(Qt::red) ||
+            qGray(bent.pixel(100,100)) != 255 || !BookProject::flattenBow(bent,9).isNull()) return EXIT_FAILURE;
+        for (int x = 0; x < bent.width(); x += 10)
+            if (qGray(flattened.pixel(x,100)) > 40) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_ENHANCEMENT"));
         QImage noisy(160, 120, QImage::Format_Grayscale8);
         noisy.fill(220);

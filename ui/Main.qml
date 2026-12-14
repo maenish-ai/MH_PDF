@@ -1637,7 +1637,7 @@ ApplicationWindow {
                 enabled: bookGeometryDlg.points.length === 8 && !pdfTools.busy
                 onClicked: {
                     if (!bookEditorDlg.savePage() || !requireProvider("tesseract")) return
-                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points, 0, -1, false, -1)) {
+                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points, 0, -1, false, -1, 999)) {
                         bookGeometryDlg.close()
                         bookEditorDlg.close()
                     }
@@ -1772,6 +1772,11 @@ ApplicationWindow {
                 model: [tx("book.ocr_keep"), tx("book.enhance_none"), tx("book.enhance_denoise"), tx("book.enhance_sharp"), tx("book.enhance_binary")]
             }
             Label { text: tx("book.enhance_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.bow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            RowLayout {
+                CheckBox { id: keepBookBow; text: tx("book.ocr_keep"); checked: true }
+                SpinBox { id: bookBow; from: -8; to: 8; value: 0; editable: true; enabled: !keepBookBow.checked }
+            }
             CheckBox { id: bookResetCrop; text: tx("book.reset_crop"); Layout.fillWidth: true }
         }
         onOpened: {
@@ -1779,12 +1784,14 @@ ApplicationWindow {
             bookRotation.currentIndex = 0
             bookResetCrop.checked = false
             bookEnhance.currentIndex = 0
+            keepBookBow.checked = true
+            bookBow.value = bookEditorDlg.pageData.bow || 0
         }
         onAccepted: {
             var modes = [0, 3, 6, 11]
             var rotations = [-1, 0, 90, 180, 270]
             if (bookEditorDlg.savePage() && requireProvider("tesseract") &&
-                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1))
+                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1, keepBookBow.checked ? 999 : bookBow.value))
                 bookEditorDlg.close()
         }
     }

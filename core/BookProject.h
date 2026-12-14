@@ -21,6 +21,7 @@ QVariantList suggestPageCorners(const QImage &source);
 QImage rectifyScan(const QImage &source, const QVariantList &corners);
 QImage rotateScan(const QImage &source, int degrees);
 QImage enhanceScan(const QImage &source, int mode);
+QImage flattenBow(const QImage &source, int percent);
 bool writePreview(const QString &path, const QImage &image);
 QVariantMap page(const QString &folder, int index);
 QVariantList reviewQueue(const QString &folder);
