@@ -1331,6 +1331,11 @@ ApplicationWindow {
         title: tx("book.open")
         onAccepted: {
             var info = pdfTools.bookInfo(selectedFolder.toString())
+            if (info.pendingImport) {
+                bookRecoverDlg.folder = pdfTools.normalizePath(selectedFolder.toString())
+                bookRecoverDlg.open()
+                return
+            }
             if (!info.pageCount) {
                 showToast("book.error.folder", [])
                 return
@@ -1339,6 +1344,18 @@ ApplicationWindow {
             bookEditorDlg.total = info.pageCount
             bookEditorDlg.loadPage(0)
             bookEditorDlg.open()
+        }
+    }
+    Dialog {
+        id: bookRecoverDlg
+        property string folder: ""
+        title: tx("book.recover_photos")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label { text: tx("book.recover_photos_note"); wrapMode: Text.WordWrap; width: 380 }
+        onAccepted: {
+            if (requireProvider("tesseract")) pdfTools.resumeBook(folder)
         }
     }
     Dialog {

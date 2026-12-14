@@ -569,7 +569,7 @@ bool retainSource(const QString &input, const QString &folder, const QString &di
     if (QString::fromLatin1(hash.result().toHex()) != digest) return false;
     return output.commit();
 }
-bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained) {
+bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained, const QVariantMap &settings) {
     retained.clear();
     if (inputs.isEmpty() || inputs.size() > 10000 || spreadOrder < 0 || spreadOrder > 2) return false;
     QDir project(folder);
@@ -644,11 +644,74 @@ bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOr
     }
     if (!writeObject(stage.filePath(QStringLiteral("index.json")),
             {{QStringLiteral("schema"), 1}, {QStringLiteral("spreadOrder"), spreadOrder},
-             {QStringLiteral("photos"), entries}})) return false;
+             {QStringLiteral("photos"), entries}, {QStringLiteral("settings"), QJsonObject::fromVariantMap(settings)}})) return false;
     if (!project.rename(QFileInfo(staging.path()).fileName(), QStringLiteral("originals"))) return false;
     staging.setAutoRemove(false);
     for (const QString &name : names) retained.append(QDir(target).filePath(name));
     return true;
+}
+QVariantMap pendingPhotoImport(const QString &folder) {
+    const QDir dir(folder);
+    if (!QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink() ||
+        QFileInfo(dir.filePath(QStringLiteral("book.json"))).exists() ||
+        QFileInfo(dir.filePath(QStringLiteral("book.json"))).isSymLink()) return {};
+    const QStringList contents = dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    if (!contents.contains(QStringLiteral("originals")) || contents.size() > 2 ||
+        (contents.size() == 2 && !contents.contains(QStringLiteral("source.pdf")))) return {};
+    const QFileInfo originalDir(dir.filePath(QStringLiteral("originals")));
+    if (!originalDir.isDir() || originalDir.isSymLink() ||
+        QFileInfo(dir.filePath(QStringLiteral("source.pdf"))).isSymLink()) return {};
+    const QJsonObject index = readObject(QDir(originalDir.absoluteFilePath()).filePath(QStringLiteral("index.json")));
+    const QJsonObject settings = index.value(QStringLiteral("settings")).toObject();
+    const QJsonArray photos = index.value(QStringLiteral("photos")).toArray();
+    const QString languages = settings.value(QStringLiteral("languages")).toString();
+    const int dpi = settings.value(QStringLiteral("dpi")).toInt();
+    const int order = index.value(QStringLiteral("spreadOrder")).toInt(-1);
+    if (index.value(QStringLiteral("schema")).toInt() != 1 || photos.isEmpty() || photos.size() > 10000 ||
+        !QRegularExpression(QStringLiteral("^[A-Za-z0-9_+.-]{1,100}$")).match(languages).hasMatch() ||
+        dpi < 100 || dpi > 300 || order < 0 || order > 2 ||
+        !settings.value(QStringLiteral("clean")).isBool()) return {};
+    QVariantMap result = settings.toVariantMap();
+    result.insert(QStringLiteral("spreadOrder"), order);
+    result.insert(QStringLiteral("photoCount"), photos.size());
+    result.insert(QStringLiteral("pendingImport"), true);
+    return result;
+}
+bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings) {
+    retained.clear();
+    settings = pendingPhotoImport(folder);
+    if (settings.isEmpty()) return false;
+    const QDir originals(QDir(folder).filePath(QStringLiteral("originals")));
+    const QJsonArray photos = readObject(originals.filePath(QStringLiteral("index.json")))
+        .value(QStringLiteral("photos")).toArray();
+    qint64 total = 0;
+    int expectedPage = 0;
+    QStringList verified;
+    for (qsizetype i = 0; i < photos.size(); ++i) {
+        const QJsonObject photo = photos.at(i).toObject();
+        const QString name = photo.value(QStringLiteral("file")).toString();
+        const QString prefix = QStringLiteral("photo-%1.").arg(i+1,6,10,QLatin1Char('0'));
+        const QString suffix = name.mid(prefix.size());
+        if (!name.startsWith(prefix) ||
+            !QRegularExpression(QStringLiteral("^[a-z0-9]{1,8}$")).match(suffix).hasMatch()) return false;
+        const QFileInfo file(originals.filePath(name));
+        const int pages = photo.value(QStringLiteral("pages")).toInt();
+        const QString digest = photo.value(QStringLiteral("sha256")).toString();
+        if (!file.isFile() || file.isSymLink() || file.size() <= 0 ||
+            file.size() > 256LL*1024*1024 || file.size() > 4LL*1024*1024*1024-total ||
+            photo.value(QStringLiteral("bytes")).toDouble() != double(file.size()) ||
+            photo.value(QStringLiteral("firstPage")).toInt(-1) != expectedPage ||
+            (pages != 1 && pages != 2) ||
+            !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(digest).hasMatch() ||
+            sourceDigest(file.absoluteFilePath()) != digest) return false;
+        QImageReader reader(file.absoluteFilePath());
+        if (!reader.canRead()) return false;
+        total += file.size();
+        expectedPage += pages;
+        verified.append(file.absoluteFilePath());
+    }
+    retained = verified;
+    return !retained.isEmpty();
 }
 QString projectSource(const QString &folder, const QJsonObject &project) {
     const QFileInfo retained(QDir(folder).filePath(QStringLiteral("source.pdf")));

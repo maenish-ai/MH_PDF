@@ -928,13 +928,12 @@ bool PdfToolsService::bookFromImages(const QStringList &images, const QString &f
     QStringList localInputs, retained;
     for (const QString &image : images)
         localInputs.append(image.trimmed().isEmpty() ? QString() : normalizePath(image));
-    if (!BookProject::retainPhotos(localInputs, folder, spreadOrder, retained)) {
+    if (!BookProject::retainPhotos(localInputs, folder, spreadOrder, retained,
+            {{QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}, {QStringLiteral("clean"), clean}})) {
         fail(QStringLiteral("book.error.save")); return false;
     }
     if (!imagesToPdf(retained, source, spreadOrder, true)) {
-        // Remove only the directory this invocation generated in an empty
-        // project; a failed import must not leave a half-generated book.
-        QDir(dir.filePath(QStringLiteral("originals"))).removeRecursively();
+        // Retained copies and settings allow retry even after original files disappear.
         return false;
     }
     return recognizeBook(source, folder, languages, dpi, clean);
@@ -964,7 +963,24 @@ bool PdfToolsService::startBookFromZip(const QString &archive, const QString &fo
 }
 bool PdfToolsService::resumeBook(const QString &folder) {
     const QJsonObject project = BookProject::manifest(normalizePath(folder));
-    if (project.isEmpty()) { fail(QStringLiteral("book.error.folder")); return false; }
+    if (project.isEmpty()) {
+        const QString path = normalizePath(folder);
+        if (busy() || BookProject::pendingPhotoImport(path).isEmpty()) {
+            fail(QStringLiteral("book.error.folder")); return false;
+        }
+        m_cancelBook.store(false);
+        return beginAsync(QStringLiteral("bookOcr"), [this, path] {
+            QStringList photos;
+            QVariantMap settings;
+            if (!BookProject::recoverPhotos(path, photos, settings)) {
+                fail(QStringLiteral("book.error.recover_photos")); return;
+            }
+            const QString source = QDir(path).filePath(QStringLiteral("source.pdf"));
+            if (!imagesToPdf(photos, source, settings.value(QStringLiteral("spreadOrder")).toInt(), true)) return;
+            recognizeBook(source, path, settings.value(QStringLiteral("languages")).toString(),
+                settings.value(QStringLiteral("dpi")).toInt(), settings.value(QStringLiteral("clean")).toBool());
+        });
+    }
     const QString source = BookProject::projectSource(normalizePath(folder), project);
     if (source.isEmpty()) { fail(QStringLiteral("tools.error.input_missing")); return false; }
     return startBookOcr(source, folder, project.value(QStringLiteral("languages")).toString(),
@@ -1032,7 +1048,9 @@ bool PdfToolsService::startBookReplaceAll(const QString &folder, const QString &
 }
 void PdfToolsService::cancelBookOcr() { m_cancelBook.store(true); }
 QVariantMap PdfToolsService::bookInfo(const QString &folder) const {
-    return BookProject::manifest(normalizePath(folder)).toVariantMap();
+    const QString path = normalizePath(folder);
+    const QJsonObject project = BookProject::manifest(path);
+    return project.isEmpty() ? BookProject::pendingPhotoImport(path) : project.toVariantMap();
 }
 QVariantMap PdfToolsService::bookPage(const QString &folder, int page) const {
     return BookProject::page(normalizePath(folder), page);

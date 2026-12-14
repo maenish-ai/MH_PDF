@@ -179,6 +179,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 
 - CI 49389157907 passed source/localization gates but both native compilers rejected calling non-const QDir::rename on a const directory in retainPhotos. Make the local directory mutable; retain the same atomic rename and validation. No test removed. Combined native retest pending.
 
+## Batch 26: recover interrupted photo initialization
+
+- Persist recognition settings inside the atomically retained photo index. Reopening a project interrupted after original retention but before book.json offers explicit recovery, verifies generated filenames, file sizes, SHA-256, page mapping and image readability before regenerating source.pdf.
+- Retain photo copies on PDF generation failure so a user can retry. Refuse unrelated folders, symlinks and mismatched photo bytes. Recovery is for this specific interruption window, not arbitrary crash corruption.
+- Native fixture verifies successful recovery of retained paths and settings and rejects a modified retained image. Native CI pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

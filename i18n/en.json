@@ -573,5 +573,8 @@
   "book.add_paragraph": "Add paragraph",
   "book.add_table": "Add table",
   "book.remove_region": "Remove region",
-  "book.redo": "Redo saved edit"
+  "book.redo": "Redo saved edit",
+  "book.recover_photos": "Recover interrupted photo import",
+  "book.recover_photos_note": "The retained photos and recognition settings are available. Verify their checksums and rebuild the source PDF before continuing?",
+  "book.error.recover_photos": "The retained photo collection is incomplete or has changed. Recovery stopped without replacing it."
 }

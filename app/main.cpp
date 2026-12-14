@@ -236,7 +236,8 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     QTemporaryDir retainedProject;
     QStringList retainedPhotos;
     if (!retainedProject.isValid() ||
-        !BookProject::retainPhotos({images.first(), images.last()}, retainedProject.path(), 2, retainedPhotos) ||
+        !BookProject::retainPhotos({images.first(), images.last()}, retainedProject.path(), 2, retainedPhotos,
+            {{QStringLiteral("languages"), QStringLiteral("eng+ara")}, {QStringLiteral("dpi"), 150}, {QStringLiteral("clean"), false}}) ||
         retainedPhotos.size() != 2 ||
         BookProject::sourceDigest(retainedPhotos.first()) != BookProject::sourceDigest(images.first()) ||
         BookProject::sourceDigest(retainedPhotos.last()) != BookProject::sourceDigest(images.last())) return false;
@@ -245,6 +246,15 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     if (photoIndex.size() != 2 || photoIndex.at(0).toObject().value(QStringLiteral("pages")).toInt() != 2 ||
         photoIndex.at(1).toObject().value(QStringLiteral("firstPage")).toInt() != 2 ||
         BookProject::retainPhotos({images.last()}, retainedProject.path(), 0, retainedPhotos)) return false;
+    QVariantMap recoveredSettings;
+    QStringList verifiedPhotos;
+    if (!BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings) ||
+        verifiedPhotos.size() != 2 || recoveredSettings.value(QStringLiteral("spreadOrder")).toInt() != 2 ||
+        recoveredSettings.value(QStringLiteral("dpi")).toInt() != 150) return false;
+    QFile tampered(verifiedPhotos.last());
+    if (!tampered.open(QIODevice::Append) || tampered.write("x") != 1) return false;
+    tampered.close();
+    if (BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings)) return false;
     const QString output = dir.filePath(QStringLiteral("book-200.pdf"));
     const QString manual = dir.filePath(QStringLiteral("manual.pdf"));
     if (!tools.imagesToPdf({images.first(), images.last()}, manual, 0, true)) return false;
