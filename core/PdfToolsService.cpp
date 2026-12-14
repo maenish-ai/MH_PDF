@@ -634,7 +634,9 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             }
             const QString out = temporary.filePath(QStringLiteral("ocr-%1").arg(page));
             if (!runProcess(m_tesseract, {recognitionImage, out, QStringLiteral("-l"), languages,
-                    QStringLiteral("--dpi"), QString::number(dpi), QStringLiteral("txt"), QStringLiteral("tsv")}, 240000)) {
+                    QStringLiteral("--dpi"), QString::number(dpi),
+                    QStringLiteral("-c"), QStringLiteral("tessedit_create_txt=1"),
+                    QStringLiteral("-c"), QStringLiteral("tessedit_create_tsv=1")}, 240000)) {
                 fail(QStringLiteral("tools.error.ocr_process"), {page + 1}); return false;
             }
             QFile txt(out + QStringLiteral(".txt"));

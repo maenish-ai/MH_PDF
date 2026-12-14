@@ -201,6 +201,10 @@ int main(int argc, char *argv[])
     if (launchArguments.value(1) == QStringLiteral("--book-smoke")) {
         if (launchArguments.size() != 4) return EXIT_FAILURE;
         PdfToolsService tools;
+        QObject::connect(&tools, &PdfToolsService::operationFailed, &app,
+                         [](const QString &key, const QVariantList &) { AppLogger::write(QStringLiteral("ERROR"), key); });
+        auto checkpoint = [](const QString &name) { AppLogger::write(QStringLiteral("INFO"), name); };
+        checkpoint(QStringLiteral("BOOK_SMOKE_CLEAN_SCAN"));
         QImage gradient(240, 240, QImage::Format_Grayscale8);
         for (int y = 0; y < gradient.height(); ++y) {
             uchar *row = gradient.scanLine(y);
@@ -211,6 +215,7 @@ int main(int argc, char *argv[])
         const QImage cleaned = BookProject::cleanScan(gradient);
         if (cleaned.isNull() || qGray(cleaned.pixel(30, 30)) < 220 ||
             qGray(cleaned.pixel(30, 112)) > 100 || qGray(gradient.pixel(30, 30)) != 150) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_LAYOUT"));
         QImage grid(400, 400, QImage::Format_RGB32);
         grid.fill(Qt::white);
         {
@@ -230,29 +235,38 @@ int main(int argc, char *argv[])
         const QJsonArray detected = BookLayout::analyze(words, grid);
         if (!BookLayout::valid(detected) || detected.size() != 1 ||
             detected.first().toObject().value(QStringLiteral("type")).toString() != QStringLiteral("table")) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_RECOGNIZE"));
         const QString folder = launchArguments.at(3);
         if (!tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_VERIFY_OCR"));
         const QVariantMap first = tools.bookPage(folder, 0);
         if (!first.value(QStringLiteral("text")).toString().contains(QStringLiteral("Invoice"), Qt::CaseInsensitive) ||
             first.value(QStringLiteral("words")).toList().isEmpty()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_EDIT_RESUME"));
         const QString edited = QStringLiteral("MaenPDF edited text");
         if (!tools.saveBookPage(folder, 0, edited) ||
             !tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150) ||
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_DICTIONARY"));
         if (!BookProject::addDictionaryWord(folder, QStringLiteral("Invoice")) ||
             !BookProject::suggest(folder, 0, QStringLiteral("Invoce")).contains(QStringLiteral("Invoice"))) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_REVISION"));
         if (!tools.saveBookPage(folder, 0, QStringLiteral("MaenPDF temporary revision")) ||
             !tools.restoreBookRevision(folder, 0) ||
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_REPLACE"));
         int replacementCount = 0, changedPages = 0;
         if (!BookProject::replaceAll(folder, edited, QStringLiteral("MaenPDF replaced"), replacementCount, changedPages) ||
             replacementCount != 1 || changedPages != 1 ||
             !tools.restoreBookRevision(folder, 0) ||
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_SAVE_TABLE"));
         if (!tools.saveBookLayout(folder, 1, detected.toVariantList())) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_EXPORT"));
         if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.docx")), QStringLiteral("docx")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("digital.pdf")), QStringLiteral("pdf")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.txt")), QStringLiteral("txt"))) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_VERIFY_PDF"));
         QPdfDocument digital;
         if (digital.load(QDir(folder).filePath(QStringLiteral("digital.pdf"))) != QPdfDocument::Error::None ||
             !digital.getAllText(0).text().contains(edited)) return EXIT_FAILURE;

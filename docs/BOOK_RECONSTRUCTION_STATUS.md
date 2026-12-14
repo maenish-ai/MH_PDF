@@ -47,6 +47,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Native smoke inputs include a deflated archive with numeric names, traversal, high-compression data, symlink and bad CRC; a colored spread verifies right-first PDF output. Tests must pass on CI before acceptance.
 - Vendored license included in SBOM and Windows deployment and embedded as a resource.
 
+## Validation and packaging fixes
+
+- Previous CI (49370285914): source audits, Android signed test APK build, Windows compile/startup/interaction, bilingual searchable OCR and 200-image import passed. The new editable book smoke failed without a stage-specific diagnosis.
+- The Windows provider bundle only included the PDF renderer configuration. Added TXT/TSV configuration files and switched editable OCR to explicit renderer variables; verified that both outputs are produced by local Tesseract 5.5.0 on a synthetic English image. This addresses a likely cause, not a confirmed native retest.
+- Added stage markers and error-key logging to the book smoke without weakening any assertion.
+
 ## Not implemented yet
 
 Perspective/dewarping and automatic gutter detection, camera/scanner imports, manual reorder and duplicate-content detection, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

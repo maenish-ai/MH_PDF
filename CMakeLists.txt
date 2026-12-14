@@ -19,7 +19,7 @@ add_library(maenpdf_miniz STATIC
 set_target_properties(maenpdf_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 99)
 target_include_directories(maenpdf_miniz PUBLIC third_party/miniz)
 target_compile_definitions(maenpdf_miniz PUBLIC
-    MINIZ_NO_ZLIB_COMPATIBLE_NAMES MINIZ_NO_STDIO MINIZ_NO_DEFLATE_APIS MINIZ_NO_ARCHIVE_WRITING_APIS)
+    MINIZ_NO_ZLIB_COMPATIBLE_NAMES MINIZ_NO_STDIO MINIZ_NO_DEFLATE_APIS)
 qt_add_executable(MaenPDF
     app/main.cpp
     core/PdfDocument.cpp core/PdfDocument.h

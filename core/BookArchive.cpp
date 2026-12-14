@@ -121,8 +121,13 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
     const unsigned count = mz_zip_reader_get_num_files(&reader.zip);
     if (count == 0 || count > entryLimit) return false;
     QSet<QString> extensions;
-    for (const QByteArray &format : QImageReader::supportedImageFormats())
-        extensions.insert(QString::fromLatin1(format).toLower());
+    const QSet<QString> photoFormats{QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
+        QStringLiteral("bmp"), QStringLiteral("tif"), QStringLiteral("tiff"), QStringLiteral("webp"),
+        QStringLiteral("heic"), QStringLiteral("heif")};
+    for (const QByteArray &format : QImageReader::supportedImageFormats()) {
+        const QString ext = QString::fromLatin1(format).toLower();
+        if (photoFormats.contains(ext)) extensions.insert(ext);
+    }
     QList<Entry> entries;
     QSet<QString> names;
     quint64 total = 0;
@@ -145,7 +150,7 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
         const QString extension = QFileInfo(name).suffix().toLower();
         if (!extensions.contains(extension)) continue;
         if (stat.m_is_encrypted || !stat.m_is_supported || !stat.m_uncomp_size ||
-            stat.m_uncomp_size > fileLimit || !stat.m_comp_size ||
+            stat.m_uncomp_size > fileLimit || !stat.m_comp_size || stat.m_comp_size > quint64(input.size()) ||
             stat.m_uncomp_size > stat.m_comp_size * 200ULL ||
             stat.m_uncomp_size > totalLimit - total) return false;
         const QString normalized = name.normalized(QString::NormalizationForm_C).toCaseFolded();
