@@ -523,5 +523,15 @@
   "book.style_center": "وسط",
   "book.style_right": "يمين",
   "book.style_justify": "ضبط",
-  "book.style_note": "يطبق التنسيق على المنطقة كاملة. يتطلب التصدير توفر الخط المختار على الجهاز."
+  "book.style_note": "يطبق التنسيق على المنطقة كاملة. يتطلب التصدير توفر الخط المختار على الجهاز.",
+  "book.export_options": "إعدادات تصدير الكتاب",
+  "book.range_note": "اختر نطاق صفحات المشروع الأصلية. قد يختلف عدد الصفحات المطبوعة بعد إعادة تنسيق النص.",
+  "book.first_page": "أول صفحة",
+  "book.last_page": "آخر صفحة",
+  "book.paper": "حجم الورق",
+  "book.custom_paper": "ورق مخصص",
+  "book.paper_width": "العرض بالملليمتر",
+  "book.paper_height": "الارتفاع بالملليمتر",
+  "book.margin": "الهوامش بالملليمتر",
+  "book.monochrome": "نص باللون الأسود فقط"
 }

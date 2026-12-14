@@ -523,5 +523,15 @@
   "book.style_center": "Center",
   "book.style_right": "Right",
   "book.style_justify": "Justify",
-  "book.style_note": "Formatting applies to the entire region. Export requires the chosen font on the device."
+  "book.style_note": "Formatting applies to the entire region. Export requires the chosen font on the device.",
+  "book.export_options": "Book export settings",
+  "book.range_note": "Choose the original project page range. Reflowed output may use a different number of printed pages.",
+  "book.first_page": "First page",
+  "book.last_page": "Last page",
+  "book.paper": "Paper size",
+  "book.custom_paper": "Custom paper",
+  "book.paper_width": "Width (mm)",
+  "book.paper_height": "Height (mm)",
+  "book.margin": "Margins (mm)",
+  "book.monochrome": "Black text only"
 }

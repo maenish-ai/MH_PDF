@@ -87,6 +87,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Extend native export tests to inspect actual DOCX formatting and XHTML CSS. Font substitution and appearance in external applications remain unverified.
 - Formatting is region-wide, not inline rich-text spans; plain-text edits may invalidate reconstructed structure, as previously documented.
 
+## Batch 12: selected-page and print-layout export
+
+- Select a contiguous range of original project pages for all exports; pages outside the requested range need not be recognized. Reflow may change the printed page count.
+- A3/A4/A5 or bounded custom paper dimensions and equal margins are applied to digital PDF and DOCX. Black-text mode overrides paragraph foreground colors. These are file export settings, not physical printer duplex/booklet control.
+- Native assertions verify a one-page A5 PDF, invalid range rejection and DOCX page/margin metadata. CI results pending.
+
 ## Not implemented yet
 
 Automatic perspective/border detection, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

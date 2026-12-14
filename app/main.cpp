@@ -430,6 +430,19 @@ int main(int argc, char *argv[])
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.epub")), QStringLiteral("epub")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.odt")), QStringLiteral("odt")) ||
             tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("source.pdf")), QStringLiteral("pdf"))) return EXIT_FAILURE;
+        const QVariantMap selection{{QStringLiteral("first"), 1}, {QStringLiteral("last"), 1},
+            {QStringLiteral("paper"), QStringLiteral("A5")}, {QStringLiteral("margin"), 12},
+            {QStringLiteral("monochrome"), true}};
+        const QString selectedPdf = QDir(folder).filePath(QStringLiteral("selected.pdf"));
+        if (!tools.exportBook(folder, selectedPdf, QStringLiteral("pdf"), selection) ||
+            !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("selected.docx")), QStringLiteral("docx"), selection)) return EXIT_FAILURE;
+        QPdfDocument selectedDocument;
+        if (selectedDocument.load(selectedPdf) != QPdfDocument::Error::None || selectedDocument.pageCount() != 1 ||
+            qAbs(selectedDocument.pagePointSize(0).width() - 148.0 * 72 / 25.4) > 2 ||
+            qAbs(selectedDocument.pagePointSize(0).height() - 210.0 * 72 / 25.4) > 2) return EXIT_FAILURE;
+        QVariantMap invalid = selection;
+        invalid.insert(QStringLiteral("last"), 9999);
+        if (tools.exportBook(folder, selectedPdf, QStringLiteral("pdf"), invalid)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_VERIFY_PDF"));
         QPdfDocument digital;
         if (digital.load(QDir(folder).filePath(QStringLiteral("digital.pdf"))) != QPdfDocument::Error::None ||

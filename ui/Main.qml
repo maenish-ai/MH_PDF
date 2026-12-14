@@ -1312,9 +1312,75 @@ ApplicationWindow {
             bookEditorDlg.open()
         }
     }
+    Dialog {
+        id: bookExportOptions
+        property string format: "docx"
+        property bool paged: format.endsWith("pdf") || format.endsWith("docx")
+        title: tx("book.export_options")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.NoButton
+        function begin(kind) {
+            format = kind
+            rangeStart.value = 1
+            rangeEnd.value = Math.max(1, bookEditorDlg.total)
+            open()
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.range_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            RowLayout {
+                Label { text: tx("book.first_page") }
+                SpinBox { id: rangeStart; from: 1; to: Math.max(1, bookEditorDlg.total); editable: true }
+                Label { text: tx("book.last_page") }
+                SpinBox { id: rangeEnd; from: 1; to: Math.max(1, bookEditorDlg.total); editable: true }
+            }
+            Label { text: tx("book.paper"); visible: bookExportOptions.paged }
+            ComboBox {
+                id: exportPaper
+                visible: bookExportOptions.paged
+                model: ["A4", "A5", "A3", tx("book.custom_paper")]
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                visible: bookExportOptions.paged && exportPaper.currentIndex === 3
+                Label { text: tx("book.paper_width") }
+                SpinBox { id: exportWidth; from: 100; to: 500; value: 210; editable: true }
+                Label { text: tx("book.paper_height") }
+                SpinBox { id: exportHeight; from: 100; to: 700; value: 297; editable: true }
+            }
+            RowLayout {
+                visible: bookExportOptions.paged
+                Label { text: tx("book.margin") }
+                SpinBox { id: exportMargin; from: 5; to: 40; value: 18; editable: true }
+            }
+            CheckBox { id: exportMono; text: tx("book.monochrome"); visible: bookExportOptions.format !== "txt" }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.continue")
+                enabled: rangeStart.value <= rangeEnd.value
+                onClicked: {
+                    var papers = ["A4", "A5", "A3", "custom"]
+                    bookExportDlg.format = bookExportOptions.format
+                    bookExportDlg.options = {
+                        first: rangeStart.value, last: rangeEnd.value,
+                        paper: bookExportOptions.paged ? papers[exportPaper.currentIndex] : "A4",
+                        width: exportWidth.value, height: exportHeight.value,
+                        margin: bookExportOptions.paged ? exportMargin.value : 18,
+                        monochrome: exportMono.checked && bookExportOptions.format !== "txt"
+                    }
+                    bookExportOptions.close()
+                    bookExportDlg.open()
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookExportOptions.close() }
+        }
+    }
     FileDialog {
         id: bookExportDlg
         property string format: "docx"
+        property var options: ({})
         title: tx("book.export")
         fileMode: FileDialog.SaveFile
         defaultSuffix: format.indexOf("structured-") === 0 ? format.substring(11) : format
@@ -1323,7 +1389,7 @@ ApplicationWindow {
                      format === "html" ? [tx("book.html_filter")] :
                      format === "epub" ? [tx("book.epub_filter")] :
                      format === "odt" ? [tx("book.odt_filter")] : [tx("book.txt_filter")]
-        onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format)
+        onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format, options)
     }
     Dialog {
         id: bookGeometryDlg
@@ -1676,8 +1742,7 @@ ApplicationWindow {
         }
         function exportAs(format) {
             if (!savePage()) return
-            bookExportDlg.format = format
-            bookExportDlg.open()
+            bookExportOptions.begin(format)
         }
         ColumnLayout {
             anchors.fill: parent

@@ -68,6 +68,8 @@ try {
     if ($book.ExitCode -ne 0) { throw "Book smoke failed with exit code $($book.ExitCode)" }
     python -c "import zipfile,sys,xml.etree.ElementTree as E; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; d=E.fromstring(z.read('word/document.xml')); assert any(t.text=='MaenPDF edited text' for t in d.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t')); assert len(list(d.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tc')))==4" (Join-Path $bookFolder 'editable.docx')
     if ($LASTEXITCODE -ne 0) { throw 'Editable Word package verification failed' }
+    python -c "import zipfile,sys,xml.etree.ElementTree as E; w='{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'; z=zipfile.ZipFile(sys.argv[1]); d=E.fromstring(z.read('word/document.xml')); p=d.find('.//'+w+'pgSz'); m=d.find('.//'+w+'pgMar'); assert abs(int(p.get(w+'w'))-8391)<=1; assert abs(int(m.get(w+'left'))-680)<=1; assert not list(d.iter(w+'tbl'))" (Join-Path $bookFolder 'selected.docx')
+    if ($LASTEXITCODE -ne 0) { throw 'Selected pages and Word paper settings verification failed' }
     python (Join-Path $PSScriptRoot '../tests/check_book_exports.py') $bookFolder
     if ($LASTEXITCODE -ne 0) { throw 'HTML/EPUB/ODT verification failed' }
 } catch {

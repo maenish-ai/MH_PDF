@@ -78,8 +78,8 @@ public:
     Q_INVOKABLE QVariantMap bookPage(const QString &folder, int page) const;
     Q_INVOKABLE bool saveBookPage(const QString &folder, int page, const QString &text);
     Q_INVOKABLE bool saveBookLayout(const QString &folder, int page, const QVariantList &regions);
-    Q_INVOKABLE bool startBookExport(const QString &folder, const QString &output, const QString &format);
-    bool exportBook(const QString &folder, const QString &output, const QString &format);
+    Q_INVOKABLE bool startBookExport(const QString &folder, const QString &output, const QString &format, const QVariantMap &options);
+    bool exportBook(const QString &folder, const QString &output, const QString &format, const QVariantMap &options = {});
     Q_INVOKABLE bool startBatchOptimize(const QStringList &inputs, const QString &outputDirectory);
 
 signals:

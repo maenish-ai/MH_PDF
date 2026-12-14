@@ -38,6 +38,38 @@
 namespace {
 constexpr qint64 maxPageBytes = 32 * 1024 * 1024;
 constexpr qint64 maxBookText = 64 * 1024 * 1024;
+struct ExportSettings {
+    int first = 1;
+    int last = 1;
+    QSizeF paperMm{210, 297};
+    double margin = 18;
+    bool monochrome = false;
+};
+bool parseExportSettings(const QVariantMap &options, int count, ExportSettings &settings) {
+    bool okFirst = false, okLast = false, okMargin = false;
+    settings.first = options.value(QStringLiteral("first"), 1).toInt(&okFirst);
+    settings.last = options.value(QStringLiteral("last"), count).toInt(&okLast);
+    settings.margin = options.value(QStringLiteral("margin"), 18).toDouble(&okMargin);
+    if (!okFirst || !okLast || !okMargin || settings.first < 1 || settings.last > count ||
+        settings.last < settings.first || !std::isfinite(settings.margin) ||
+        settings.margin < 5 || settings.margin > 40) return false;
+    const QString paper = options.value(QStringLiteral("paper"), QStringLiteral("A4")).toString();
+    if (paper == QStringLiteral("A3")) settings.paperMm = QSizeF(297, 420);
+    else if (paper == QStringLiteral("A5")) settings.paperMm = QSizeF(148, 210);
+    else if (paper == QStringLiteral("custom")) {
+        bool okW = false, okH = false;
+        const double w = options.value(QStringLiteral("width")).toDouble(&okW);
+        const double h = options.value(QStringLiteral("height")).toDouble(&okH);
+        if (!okW || !okH || !std::isfinite(w) || !std::isfinite(h) ||
+            w < 100 || h < 100 || w > 500 || h > 700) return false;
+        settings.paperMm = QSizeF(w, h);
+    } else if (paper != QStringLiteral("A4")) return false;
+    if (settings.paperMm.width() - 2 * settings.margin < 40 ||
+        settings.paperMm.height() - 2 * settings.margin < 40) return false;
+    settings.monochrome = options.value(QStringLiteral("monochrome"), false).toBool();
+    return true;
+}
+int twips(double mm) { return qRound(mm * 1440.0 / 25.4); }
 bool writeBytes(const QString &path, const QByteArray &data) {
     if (QFileInfo(path).isSymLink()) return false;
     QSaveFile file(path);
@@ -157,7 +189,7 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
     xml.writeEndElement();
     xml.writeEndElement();
 }
-void writeTable(QXmlStreamWriter &xml, const QJsonArray &rows) {
+void writeTable(QXmlStreamWriter &xml, const QJsonArray &rows, int contentWidth) {
     xml.writeStartElement(QStringLiteral("w:tbl"));
     xml.writeStartElement(QStringLiteral("w:tblPr"));
     xml.writeStartElement(QStringLiteral("w:tblBorders"));
@@ -173,7 +205,7 @@ void writeTable(QXmlStreamWriter &xml, const QJsonArray &rows) {
     const int columns = int(rows.first().toArray().size());
     for (int i = 0; i < columns; ++i) {
         xml.writeEmptyElement(QStringLiteral("w:gridCol"));
-        xml.writeAttribute(QStringLiteral("w:w"), QString::number(9000 / columns));
+        xml.writeAttribute(QStringLiteral("w:w"), QString::number(contentWidth / columns));
     }
     xml.writeEndElement();
     for (const QJsonValue &row : rows) {
@@ -187,7 +219,7 @@ void writeTable(QXmlStreamWriter &xml, const QJsonArray &rows) {
     }
     xml.writeEndElement();
 }
-bool writeDocx(const QString &output, const QList<QJsonArray> &pages) {
+bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const ExportSettings &settings) {
     QByteArray document;
     QXmlStreamWriter xml(&document);
     xml.writeStartDocument();
@@ -207,15 +239,21 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages) {
             const QJsonObject item = value.toObject();
             const QString type = item.value(QStringLiteral("type")).toString();
             if (type == QStringLiteral("table"))
-                writeTable(xml, item.value(QStringLiteral("rows")).toArray());
+                writeTable(xml, item.value(QStringLiteral("rows")).toArray(), twips(settings.paperMm.width() - 2 * settings.margin));
             else
                 writeParagraph(xml, item.value(QStringLiteral("text")).toString(), effectiveStyle(item));
         }
     }
     xml.writeStartElement(QStringLiteral("w:sectPr"));
     xml.writeEmptyElement(QStringLiteral("w:pgSz"));
-    xml.writeAttribute(QStringLiteral("w:w"), QStringLiteral("11906"));
-    xml.writeAttribute(QStringLiteral("w:h"), QStringLiteral("16838"));
+    xml.writeAttribute(QStringLiteral("w:w"), QString::number(twips(settings.paperMm.width())));
+    xml.writeAttribute(QStringLiteral("w:h"), QString::number(twips(settings.paperMm.height())));
+    xml.writeEmptyElement(QStringLiteral("w:pgMar"));
+    for (const QString &side : {QStringLiteral("top"), QStringLiteral("right"), QStringLiteral("bottom"), QStringLiteral("left")})
+        xml.writeAttribute(QStringLiteral("w:") + side, QString::number(twips(settings.margin)));
+    xml.writeAttribute(QStringLiteral("w:header"), QStringLiteral("0"));
+    xml.writeAttribute(QStringLiteral("w:footer"), QStringLiteral("0"));
+    xml.writeAttribute(QStringLiteral("w:gutter"), QStringLiteral("0"));
     xml.writeEndElement();
     xml.writeEndElement();
     xml.writeEndElement();
@@ -722,7 +760,7 @@ bool editLayout(const QString &folder, int index, const QVariantList &regions) {
     record.insert(QStringLiteral("text"), BookLayout::toText(layout));
     return writeObject(path, record);
 }
-bool exportDocument(const QString &folder, const QString &output, const QString &format) {
+bool exportDocument(const QString &folder, const QString &output, const QString &format, const QVariantMap &options) {
     const QJsonObject project = manifest(folder);
     if (project.isEmpty() || output.isEmpty() || QFileInfo(output).isSymLink()) return false;
     const QFileInfo target(output);
@@ -743,11 +781,13 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         (!target.canonicalFilePath().isEmpty() && target.canonicalFilePath() == original.canonicalFilePath()))
         return false;
     const int count = project.value(QStringLiteral("pageCount")).toInt();
+    ExportSettings settings;
+    if (!parseExportSettings(options, count, settings)) return false;
     QStringList texts;
     QList<QJsonArray> structuredPages;
     const bool structured = format.startsWith(QStringLiteral("structured-"));
     qint64 total = 0, structureBytes = 0;
-    for (int i = 0; i < count; ++i) {
+    for (int i = settings.first - 1; i < settings.last; ++i) {
         const QVariantMap record = page(folder, i);
         if (record.isEmpty()) return false;
         const QString text = record.value(QStringLiteral("text")).toString();
@@ -757,13 +797,23 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         const QJsonArray layout = QJsonArray::fromVariantList(record.value(QStringLiteral("layout")).toList());
         const bool useLayout = record.value(QStringLiteral("layoutEdited")).toBool() ||
             (structured && text == record.value(QStringLiteral("originalText")).toString());
-        const QJsonArray selected = useLayout && !layout.isEmpty() && BookLayout::valid(layout)
+        QJsonArray selected = useLayout && !layout.isEmpty() && BookLayout::valid(layout)
                             ? layout : BookLayout::plain(text);
+        if (settings.monochrome) {
+            for (qsizetype j = 0; j < selected.size(); ++j) {
+                QJsonObject region = selected.at(j).toObject();
+                if (region.value(QStringLiteral("type")).toString() == QStringLiteral("table")) continue;
+                QJsonObject style = effectiveStyle(region);
+                style.insert(QStringLiteral("color"), QStringLiteral("#000000"));
+                region.insert(QStringLiteral("style"), style);
+                selected.replace(j, region);
+            }
+        }
         structureBytes += QJsonDocument(selected).toJson(QJsonDocument::Compact).size();
         if (structureBytes > maxBookText) return false;
         structuredPages << selected;
     }
-    if (format.endsWith(QStringLiteral("docx"))) return writeDocx(output, structuredPages);
+    if (format.endsWith(QStringLiteral("docx"))) return writeDocx(output, structuredPages, settings);
     if (format == QStringLiteral("txt"))
         return writeBytes(output, texts.join(QStringLiteral("\n\f\n")).toUtf8());
     if (format == QStringLiteral("html")) {
@@ -839,8 +889,9 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         } else {
             QPdfWriter writer(&file);
             writer.setResolution(144);
-            writer.setPageSize(QPageSize(QPageSize::A4));
-            writer.setPageMargins(QMarginsF(18, 18, 18, 18), QPageLayout::Millimeter);
+            if (!writer.setPageSize(QPageSize(settings.paperMm, QPageSize::Millimeter, QString(), QPageSize::ExactMatch)) ||
+                !writer.setPageMargins(QMarginsF(settings.margin, settings.margin, settings.margin, settings.margin),
+                                       QPageLayout::Millimeter)) return false;
             doc.print(&writer);
         }
     }

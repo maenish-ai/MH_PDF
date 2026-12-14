@@ -22,5 +22,5 @@ QStringList suggest(const QString &folder, int index, const QString &word);
 bool addDictionaryWord(const QString &folder, const QString &word);
 bool replaceAll(const QString &folder, const QString &needle, const QString &replacement, int &occurrences, int &changedPages);
 bool editLayout(const QString &folder, int index, const QVariantList &regions);
-bool exportDocument(const QString &folder, const QString &output, const QString &format);
+bool exportDocument(const QString &folder, const QString &output, const QString &format, const QVariantMap &options = {});
 }

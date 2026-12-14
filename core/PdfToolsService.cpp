@@ -916,7 +916,7 @@ bool PdfToolsService::saveBookLayout(const QString &folder, int page, const QVar
     }
     return true;
 }
-bool PdfToolsService::exportBook(const QString &folder, const QString &outputPath, const QString &format) {
+bool PdfToolsService::exportBook(const QString &folder, const QString &outputPath, const QString &format, const QVariantMap &options) {
     if (outputPath.trimmed().isEmpty() || (format != QStringLiteral("pdf") &&
         format != QStringLiteral("docx") && format != QStringLiteral("txt") &&
         format != QStringLiteral("structured-docx") && format != QStringLiteral("structured-pdf") &&
@@ -928,15 +928,15 @@ bool PdfToolsService::exportBook(const QString &folder, const QString &outputPat
     if (output.isEmpty()) { fail(QStringLiteral("tools.error.path")); return false; }
     const QString suffix = QStringLiteral(".") + (format.startsWith(QStringLiteral("structured-")) ? format.mid(11) : format);
     if (!output.endsWith(suffix, Qt::CaseInsensitive)) output += suffix;
-    if (!ensureParent(output) || !BookProject::exportDocument(normalizePath(folder), output, format)) {
+    if (!ensureParent(output) || !BookProject::exportDocument(normalizePath(folder), output, format, options)) {
         fail(QStringLiteral("book.error.export")); return false;
     }
     done(QStringLiteral("book.done.export"));
     return true;
 }
-bool PdfToolsService::startBookExport(const QString &folder, const QString &output, const QString &format) {
-    return beginAsync(QStringLiteral("bookExport"), [this, folder, output, format] {
-        exportBook(folder, output, format);
+bool PdfToolsService::startBookExport(const QString &folder, const QString &output, const QString &format, const QVariantMap &options) {
+    return beginAsync(QStringLiteral("bookExport"), [this, folder, output, format, options] {
+        exportBook(folder, output, format, options);
     });
 }
 
