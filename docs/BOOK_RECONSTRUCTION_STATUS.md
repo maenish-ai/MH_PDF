@@ -131,6 +131,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Grayscale processing is non-destructive, with a 16-million-pixel bound and O(width) scratch memory for thresholding. This is not curved-page dewarping.
 - Synthetic assertions verify speckle removal, stroke retention, threshold output and unchanged source; actual OCR accuracy improvement remains unmeasured.
 
+## Batch 18: photo review hints
+
+- Flag gaps in comparable numeric filename sequences and visually similar candidates within a bounded 32-photo lookback using a grayscale difference hash, aspect ratio and information-content check.
+- These are hints only; filenames do not establish missing book pages and similar layouts may produce false positives. Nothing is deleted automatically.
+- Native fixture uses separate files with slightly different brightness and a filename gap. Perceptual matching over an entire book and validation against real page content remain open.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

@@ -1199,7 +1199,10 @@ ApplicationWindow {
                         required property var modelData
                         required property int index
                         width: photoList.width
-                        text: (index + 1) + ". " + modelData.name + (modelData.duplicate ? " — " + tx("book.duplicate") : "")
+                        text: (index + 1) + ". " + modelData.name +
+                              (modelData.duplicate ? " — " + tx("book.duplicate") :
+                               modelData.similar ? " — " + tx("book.similar_photo") : "") +
+                              (modelData.filenameGap > 0 ? " — " + tx("book.filename_gap", [modelData.filenameGap]) : "")
                         highlighted: index === bookOrderDlg.selected
                         onClicked: bookOrderDlg.selected = index
                     }

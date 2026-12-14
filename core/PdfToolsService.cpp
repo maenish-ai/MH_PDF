@@ -772,6 +772,11 @@ QVariantList PdfToolsService::inspectBookImages(const QStringList &images) {
     });
     QHash<QString, qsizetype> seen;
     QVariantList result;
+    struct PhotoSignature { quint64 bits; double aspect; qsizetype index; };
+    QList<PhotoSignature> nearby;
+    static const QRegularExpression numbered(QStringLiteral("^(.+?)(\\d{1,9})$"));
+    QString previousPrefix;
+    qint64 previousNumber = -1;
     for (qsizetype i = 0; i < paths.size(); ++i) {
         const QString path = paths.at(i);
         QImageReader reader(path);
@@ -789,6 +794,58 @@ QVariantList PdfToolsService::inspectBookImages(const QStringList &images) {
             {QStringLiteral("preview"), QUrl::fromLocalFile(path)},
             {QStringLiteral("duplicate"), previous >= 0}
         };
+        // A gap is only a filename numbering hint, never proof of missing content.
+        const QRegularExpressionMatch match = numbered.match(QFileInfo(path).completeBaseName());
+        if (match.hasMatch()) {
+            const QString prefix = match.captured(1).toCaseFolded();
+            const qint64 number = match.captured(2).toLongLong();
+            if (prefix == previousPrefix && previousNumber >= 0 && number > previousNumber + 1)
+                item.insert(QStringLiteral("filenameGap"), number - previousNumber - 1);
+            previousPrefix = prefix;
+            previousNumber = number;
+        } else {
+            previousPrefix.clear();
+            previousNumber = -1;
+        }
+        // Bound perceptual comparisons to the previous 32 selected photos.
+        // A small difference hash is only a candidate signal, particularly for
+        // similar-looking text pages; suppress uniform/low-information images.
+        const QSize dimensions = reader.size();
+        if (dimensions.isValid()) {
+            reader.setAutoTransform(true);
+            reader.setScaledSize(QSize(96, 96));
+            const QImage thumb = reader.read().scaled(9, 8, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                .convertToFormat(QImage::Format_Grayscale8);
+            if (!thumb.isNull()) {
+                int lo = 255, hi = 0, transitions = 0;
+                quint64 bits = 0;
+                for (int y = 0; y < 8; ++y) {
+                    const uchar *row = thumb.constScanLine(y);
+                    for (int x = 0; x < 9; ++x) { lo = qMin(lo, int(row[x])); hi = qMax(hi, int(row[x])); }
+                    for (int x = 0; x < 8; ++x) {
+                        if (row[x] > row[x+1]) bits |= quint64(1) << (y * 8 + x);
+                        if (qAbs(int(row[x]) - int(row[x+1])) >= 12) ++transitions;
+                    }
+                }
+                if (hi - lo >= 40 && transitions >= 12) {
+                    const double aspect = double(dimensions.width()) / dimensions.height();
+                    for (const PhotoSignature &candidate : nearby) {
+                        if (qAbs(candidate.aspect / aspect - 1.0) > 0.03) continue;
+                        quint64 difference = bits ^ candidate.bits;
+                        int distance = 0;
+                        while (difference) { difference &= difference - 1; ++distance; }
+                        if (distance <= 4) {
+                            item.insert(QStringLiteral("similar"), true);
+                            QVariantMap earlier = result.at(candidate.index).toMap();
+                            earlier.insert(QStringLiteral("similar"), true);
+                            result[candidate.index] = earlier;
+                        }
+                    }
+                    nearby.append({bits, aspect, i});
+                    if (nearby.size() > 32) nearby.removeFirst();
+                }
+            }
+        }
         if (previous >= 0) {
             QVariantMap first = result.at(previous).toMap();
             first.insert(QStringLiteral("duplicate"), true);

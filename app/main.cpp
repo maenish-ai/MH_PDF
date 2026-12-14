@@ -237,6 +237,23 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         !inspected.at(0).toMap().value(QStringLiteral("duplicate")).toBool() ||
         inspected.at(1).toMap().value(QStringLiteral("duplicate")).toBool() ||
         !inspected.at(2).toMap().value(QStringLiteral("duplicate")).toBool()) return false;
+    const QString similar1 = dir.filePath(QStringLiteral("sample-1.png"));
+    const QString similar2 = dir.filePath(QStringLiteral("sample-3.png"));
+    QImage pattern(180, 160, QImage::Format_RGB32);
+    for (int y = 0; y < pattern.height(); ++y)
+        for (int x = 0; x < pattern.width(); ++x)
+            pattern.setPixelColor(x, y, ((x / 20 + y / 20) % 2) ? QColor(40,40,40) : QColor(220,220,220));
+    if (!pattern.save(similar1, "PNG")) return false;
+    for (int y = 0; y < pattern.height(); ++y)
+        for (int x = 0; x < pattern.width(); ++x)
+            pattern.setPixelColor(x, y, ((x / 20 + y / 20) % 2) ? QColor(45,45,45) : QColor(215,215,215));
+    if (!pattern.save(similar2, "PNG")) return false;
+    const QVariantList candidatePhotos = tools.inspectBookImages({similar2, similar1});
+    if (candidatePhotos.size() != 2 ||
+        !candidatePhotos.at(0).toMap().value(QStringLiteral("similar")).toBool() ||
+        !candidatePhotos.at(1).toMap().value(QStringLiteral("similar")).toBool() ||
+        candidatePhotos.at(1).toMap().value(QStringLiteral("duplicate")).toBool() ||
+        candidatePhotos.at(1).toMap().value(QStringLiteral("filenameGap")).toInt() != 1) return false;
     QFile original(output);
     if (!original.open(QIODevice::ReadOnly)) return false;
     const QByteArray bytes = original.readAll();

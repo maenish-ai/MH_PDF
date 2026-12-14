@@ -554,5 +554,7 @@
   "book.enhance_denoise": "Reduce speckle",
   "book.enhance_sharp": "Mild sharpening",
   "book.enhance_binary": "Adaptive black and white",
-  "book.enhance_note": "Optional grayscale filters may remove fine detail. Review the processed preview; the source remains unchanged."
+  "book.enhance_note": "Optional grayscale filters may remove fine detail. Review the processed preview; the source remains unchanged.",
+  "book.similar_photo": "Possibly similar photo",
+  "book.filename_gap": "Filename number gap: %1"
 }
