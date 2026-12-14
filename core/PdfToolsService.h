@@ -71,6 +71,7 @@ public:
     Q_INVOKABLE QVariantList bookSuggestedCorners(const QString &folder, int page);
     Q_INVOKABLE bool recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners, int segmentation = 0, int rotation = -1, bool resetCorners = false, int enhancement = -1);
     Q_INVOKABLE bool restoreBookRevision(const QString &folder, int page);
+    Q_INVOKABLE bool redoBookRevision(const QString &folder, int page);
     Q_INVOKABLE QStringList bookSuggestions(const QString &folder, int page, const QString &word);
     Q_INVOKABLE bool addBookDictionaryWord(const QString &folder, const QString &word);
     Q_INVOKABLE bool startBookReplaceAll(const QString &folder, const QString &needle, const QString &replacement);

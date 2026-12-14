@@ -2151,7 +2151,15 @@ ApplicationWindow {
                     enabled: !pdfTools.busy && !!bookEditorDlg.pageData.preview
                     onClicked: { if (bookEditorDlg.savePage()) bookFigureDlg.open() }
                 }
-                Button { text: tx("book.restore"); enabled: !!bookEditorDlg.pageData.history && bookEditorDlg.pageData.history.length > 0; onClicked: bookRestoreDlg.open() }
+                Button { text: tx("book.restore"); enabled: !pdfTools.busy && (!!bookEditorDlg.pageData.history && bookEditorDlg.pageData.history.length > 0 || bookEditorDlg.dirty); onClicked: bookRestoreDlg.open() }
+                Button {
+                    text: tx("book.redo")
+                    enabled: !pdfTools.busy && !bookEditorDlg.dirty && !!bookEditorDlg.pageData.redo && bookEditorDlg.pageData.redo.length > 0
+                    onClicked: {
+                        if (pdfTools.redoBookRevision(bookEditorDlg.folder, bookEditorDlg.index))
+                            bookEditorDlg.loadPage(bookEditorDlg.index)
+                    }
+                }
             }
             RowLayout {
                 Layout.fillHeight: true

@@ -29,6 +29,7 @@ bool removeLastFigure(const QString &folder, int index);
 void rememberPrevious(QJsonObject &next, const QJsonObject &previous);
 bool edit(const QString &folder, int index, const QString &text);
 bool restorePrevious(const QString &folder, int index);
+bool restoreNext(const QString &folder, int index);
 QStringList suggest(const QString &folder, int index, const QString &word);
 bool addDictionaryWord(const QString &folder, const QString &word);
 bool replaceAll(const QString &folder, const QString &needle, const QString &replacement, int &occurrences, int &changedPages);

@@ -572,5 +572,6 @@
   "book.error.search": "تعذر البحث في الكتاب. أدخل عبارة غير فارغة.",
   "book.add_paragraph": "إضافة فقرة",
   "book.add_table": "إضافة جدول",
-  "book.remove_region": "حذف العنصر"
+  "book.remove_region": "حذف العنصر",
+  "book.redo": "إعادة التعديل المحفوظ"
 }

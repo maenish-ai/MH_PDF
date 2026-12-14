@@ -498,6 +498,13 @@ int main(int argc, char *argv[])
         checkpoint(QStringLiteral("BOOK_SMOKE_REVISION"));
         if (!tools.saveBookPage(folder, 0, QStringLiteral("MaenPDF temporary revision")) ||
             !tools.restoreBookRevision(folder, 0) ||
+            tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited ||
+            !tools.redoBookRevision(folder, 0) ||
+            tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != QStringLiteral("MaenPDF temporary revision") ||
+            !tools.restoreBookRevision(folder, 0) ||
+            !tools.saveBookPage(folder, 0, QStringLiteral("New edit invalidates redo")) ||
+            tools.redoBookRevision(folder, 0) ||
+            !tools.restoreBookRevision(folder, 0) ||
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_REPLACE"));
         int replacementCount = 0, changedPages = 0;

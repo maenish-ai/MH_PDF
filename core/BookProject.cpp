@@ -1092,39 +1092,61 @@ bool removeLastFigure(const QString &folder, int index) {
     record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
 }
-void rememberPrevious(QJsonObject &next, const QJsonObject &previous) {
-    if (previous.isEmpty()) return;
-    QJsonArray history = previous.value(QStringLiteral("history")).toArray();
-    QJsonObject snapshot{
-        {QStringLiteral("text"), previous.value(QStringLiteral("text"))},
-        {QStringLiteral("originalText"), previous.value(QStringLiteral("originalText"))},
-        {QStringLiteral("layoutEdited"), previous.value(QStringLiteral("layoutEdited"))},
-        {QStringLiteral("layout"), previous.value(QStringLiteral("layout"))},
-        {QStringLiteral("savedAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}
-    };
-    if (QJsonDocument(snapshot).toJson(QJsonDocument::Compact).size() <= 4 * 1024 * 1024) {
-        history.append(snapshot);
-        while (history.size() > 10 || QJsonDocument(history).toJson(QJsonDocument::Compact).size() > 4 * 1024 * 1024)
-            history.removeFirst();
-    }
-    next.insert(QStringLiteral("history"), history);
+namespace {
+constexpr qsizetype revisionLimit = 4 * 1024 * 1024;
+QJsonObject textSnapshot(const QJsonObject &record) {
+    return {{QStringLiteral("text"), record.value(QStringLiteral("text"))},
+        {QStringLiteral("originalText"), record.value(QStringLiteral("originalText"))},
+        {QStringLiteral("layoutEdited"), record.value(QStringLiteral("layoutEdited"))},
+        {QStringLiteral("layout"), record.value(QStringLiteral("layout"))},
+        {QStringLiteral("savedAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
 }
-bool restorePrevious(const QString &folder, int index) {
+void pushRevision(QJsonArray &stack, const QJsonObject &snapshot) {
+    if (QJsonDocument(snapshot).toJson(QJsonDocument::Compact).size() > revisionLimit) {
+        // An uncaptured intermediate state must not be skipped silently.
+        stack = QJsonArray();
+        return;
+    }
+    stack.append(snapshot);
+    while (stack.size() > 10 || QJsonDocument(stack).toJson(QJsonDocument::Compact).size() > revisionLimit)
+        stack.removeFirst();
+}
+bool stepRevision(const QString &folder, int index, bool redo) {
     if (page(folder, index).isEmpty()) return false;
     const QString path = pagePath(folder, index, QStringLiteral("json"));
     QJsonObject record = readObject(path);
-    QJsonArray history = record.value(QStringLiteral("history")).toArray();
-    if (history.isEmpty()) return false;
-    const QJsonObject snapshot = history.last().toObject();
+    const QString from = redo ? QStringLiteral("redo") : QStringLiteral("history");
+    const QString to = redo ? QStringLiteral("history") : QStringLiteral("redo");
+    QJsonArray source = record.value(from).toArray();
+    QJsonArray target = record.value(to).toArray();
+    if (source.isEmpty()) return false;
+    const QJsonObject snapshot = source.last().toObject();
     if (!snapshot.value(QStringLiteral("text")).isString()) return false;
-    history.removeLast();
+    const QJsonArray layout = snapshot.value(QStringLiteral("layout")).toArray();
+    if (!BookLayout::valid(layout)) return false;
+    pushRevision(target, textSnapshot(record));
+    source.removeLast();
     record.insert(QStringLiteral("text"), snapshot.value(QStringLiteral("text")));
     record.insert(QStringLiteral("layoutEdited"), snapshot.value(QStringLiteral("layoutEdited")).toBool());
-    if (snapshot.value(QStringLiteral("layout")).isArray())
-        record.insert(QStringLiteral("layout"), snapshot.value(QStringLiteral("layout")));
-    record.insert(QStringLiteral("history"), history);
+    if (snapshot.value(QStringLiteral("layout")).isArray()) record.insert(QStringLiteral("layout"), layout);
+    record.insert(from, source);
+    record.insert(to, target);
     record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
+}
+}
+void rememberPrevious(QJsonObject &next, const QJsonObject &previous) {
+    if (previous.isEmpty()) return;
+    QJsonArray history = previous.value(QStringLiteral("history")).toArray();
+    pushRevision(history, textSnapshot(previous));
+    next.insert(QStringLiteral("history"), history);
+    next.remove(QStringLiteral("redo"));
+}
+bool restorePrevious(const QString &folder, int index) {
+    return stepRevision(folder, index, false);
+}
+bool restoreNext(const QString &folder, int index) {
+    return stepRevision(folder, index, true);
 }
 bool addDictionaryWord(const QString &folder, const QString &word) {
     if (manifest(folder).isEmpty() || word.trimmed().isEmpty() || word.size() > 64) return false;

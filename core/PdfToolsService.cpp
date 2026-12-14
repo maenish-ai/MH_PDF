@@ -1004,6 +1004,12 @@ bool PdfToolsService::restoreBookRevision(const QString &folder, int page) {
     }
     return true;
 }
+bool PdfToolsService::redoBookRevision(const QString &folder, int page) {
+    if (busy() || !BookProject::restoreNext(normalizePath(folder), page)) {
+        fail(QStringLiteral("book.error.save")); return false;
+    }
+    return true;
+}
 QStringList PdfToolsService::bookSuggestions(const QString &folder, int page, const QString &word) {
     return BookProject::suggest(normalizePath(folder), page, word);
 }

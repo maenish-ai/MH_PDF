@@ -572,5 +572,6 @@
   "book.error.search": "Could not search this book. Enter a nonempty query.",
   "book.add_paragraph": "Add paragraph",
   "book.add_table": "Add table",
-  "book.remove_region": "Remove region"
+  "book.remove_region": "Remove region",
+  "book.redo": "Redo saved edit"
 }
