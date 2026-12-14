@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QHash>
 #include <QSet>
+#include <QUuid>
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -566,7 +567,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
 }
 
 bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
-                                    const QString &languages, int dpi, bool clean, int targetPage) {
+                                    const QString &languages, int dpi, bool clean, int targetPage, const QVariantList &corners) {
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
     if (!languagePattern.match(languages).hasMatch() || languages.size() > 100) {
@@ -608,7 +609,8 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                existing.value(QStringLiteral("dpi")).toInt() != dpi || existing.value(QStringLiteral("clean")).toBool() != clean) {
         fail(QStringLiteral("book.error.mismatch")); return false;
     }
-    if (targetPage >= document.pageCount() || targetPage < -1) {
+    if (targetPage >= document.pageCount() || targetPage < -1 ||
+        (!corners.isEmpty() && (corners.size() != 8 || targetPage < 0))) {
         fail(QStringLiteral("book.error.folder")); return false;
     }
     QTemporaryDir temporary;
@@ -621,6 +623,10 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             return true;
         }
         if (targetPage == page || BookProject::page(folder, page).isEmpty()) {
+            const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
+            const QJsonObject previous = BookProject::readObject(recordPath);
+            const QVariantList selectedCorners = !corners.isEmpty() ? corners :
+                previous.value(QStringLiteral("corners")).toArray().toVariantList();
             const QImage image = document.render(page, renderSize(document, page, dpi));
             const QString preview = BookProject::pagePath(folder, page, QStringLiteral("png"));
             if (image.isNull() || !BookProject::writePreview(preview, image)) {
@@ -628,13 +634,20 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             }
             QString recognitionImage = preview;
             QImage layoutImage = image;
-            if (clean) {
-                const QImage processed = BookProject::cleanScan(image);
-                layoutImage = processed;
-                recognitionImage = BookProject::pagePath(folder, page, QStringLiteral("clean.png"));
-                if (processed.isNull() || !BookProject::writePreview(recognitionImage, processed)) {
+            if (!selectedCorners.isEmpty()) {
+                layoutImage = BookProject::rectifyScan(layoutImage, selectedCorners);
+                if (layoutImage.isNull()) { fail(QStringLiteral("book.error.geometry")); return false; }
+            }
+            if (clean) layoutImage = BookProject::cleanScan(layoutImage);
+            const bool processed = clean || !selectedCorners.isEmpty();
+            QString processedFile;
+            if (processed) {
+                recognitionImage = temporary.filePath(QStringLiteral("processed-%1.png").arg(page));
+                if (layoutImage.isNull() || !BookProject::writePreview(recognitionImage, layoutImage)) {
                     fail(QStringLiteral("book.error.save")); return false;
                 }
+                processedFile = QFileInfo(BookProject::pagePath(folder, page, QStringLiteral("processed-%1.png")
+                    .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)))).fileName();
             }
             const QString out = temporary.filePath(QStringLiteral("ocr-%1").arg(page));
             if (!runProcess(m_tesseract, {recognitionImage, out, QStringLiteral("-l"), languages,
@@ -674,11 +687,22 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 {QStringLiteral("originalText"), recognized}, {QStringLiteral("text"), recognized},
                 {QStringLiteral("lowConfidence"), low}, {QStringLiteral("words"), words},
                 {QStringLiteral("layout"), BookLayout::analyze(words, layoutImage)}};
-            const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
-            if (targetPage == page) BookProject::rememberPrevious(record, BookProject::readObject(recordPath));
-            if (!BookProject::writeObject(recordPath, record)) {
+            record.insert(QStringLiteral("corners"), QJsonArray::fromVariantList(selectedCorners));
+            record.insert(QStringLiteral("processedFile"), processedFile);
+            if (targetPage == page) BookProject::rememberPrevious(record, previous);
+            const QString newProcessed = processedFile.isEmpty() ? QString() : dir.filePath(processedFile);
+            if (processed && !BookProject::writePreview(newProcessed, layoutImage)) {
                 fail(QStringLiteral("book.error.save")); return false;
             }
+            if (!BookProject::writeObject(recordPath, record)) {
+                if (!newProcessed.isEmpty()) QFile::remove(newProcessed);
+                fail(QStringLiteral("book.error.save")); return false;
+            }
+            const QString oldFile = previous.value(QStringLiteral("processedFile")).toString();
+            const QString pattern = QStringLiteral("^page-%1\\.processed-[a-f0-9-]{36}\\.png$").arg(page + 1, 6, 10, QLatin1Char('0'));
+            if (!oldFile.isEmpty() && oldFile != processedFile && QRegularExpression(pattern).match(oldFile).hasMatch())
+                QFile::remove(dir.filePath(oldFile));
+            if (processed) QFile::remove(recognitionImage);
             txt.close(); tsv.close();
             QFile::remove(out + QStringLiteral(".txt"));
             QFile::remove(out + QStringLiteral(".tsv"));
@@ -826,7 +850,7 @@ bool PdfToolsService::resumeBook(const QString &folder) {
     return startBookOcr(source, folder, project.value(QStringLiteral("languages")).toString(),
         project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool());
 }
-bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page) {
+bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners) {
     if (busy()) return false;
     const QString path = normalizePath(folder);
     const QJsonObject project = BookProject::manifest(path);
@@ -840,8 +864,8 @@ bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page) {
     const int dpi = project.value(QStringLiteral("dpi")).toInt();
     const bool clean = project.value(QStringLiteral("clean")).toBool();
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, source, path, languages, dpi, clean, page] {
-        recognizeBook(source, path, languages, dpi, clean, page);
+    return beginAsync(QStringLiteral("bookOcr"), [this, source, path, languages, dpi, clean, page, corners] {
+        recognizeBook(source, path, languages, dpi, clean, page, corners);
     });
 }
 bool PdfToolsService::restoreBookRevision(const QString &folder, int page) {

@@ -66,6 +66,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Package size limits and an independent aggregate structure limit protect export memory. Reserved project artifacts, including a relocated project's retained source PDF, cannot be replaced by exports.
 - Windows book smoke now exports and parses HTML, EPUB and ODT, checks editable cell content and rejects overwriting the retained source. EPUB conformance with EPUBCheck and actual third-party reader/office opening remain unverified.
 
+## Batch 9: manual crop and projective correction
+
+- Four normalized corner points in a source-page preview define a convex quadrilateral, which is mapped onto a bounded rectangular image for per-page recognition. Original scan retained, invalid/crossed corner order rejected. Geometry persists on subsequent recognition.
+- Processed previews use generated filenames and are committed before updating page metadata; the old processed preview is removed only after the metadata save succeeds. Recognition failure retains the earlier saved editable text.
+- Added synthetic geometry assertions; native UI interaction and photographed-book accuracy must still be tested. This is manual planar perspective/crop, not automatic border finding or curved-page dewarping.
+- ODT output is buffered before the atomic destination write.
+
 ## Not implemented yet
 
-Perspective/dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
+Automatic perspective/border detection, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

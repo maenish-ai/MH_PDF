@@ -1326,6 +1326,105 @@ ApplicationWindow {
         onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format)
     }
     Dialog {
+        id: bookGeometryDlg
+        property var points: []
+        title: tx("book.geometry")
+        anchors.centerIn: parent
+        width: Math.min(win.width - 60, 850)
+        height: Math.min(win.height - 60, 720)
+        modal: true
+        standardButtons: Dialog.NoButton
+        function begin() {
+            points = []
+            open()
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.geometry_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.geometry_count", [bookGeometryDlg.points.length / 2]); Layout.fillWidth: true }
+            Item {
+                id: geometryArea
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Image {
+                    id: geometryImage
+                    anchors.fill: parent
+                    source: bookGeometryDlg.visible ? bookEditorDlg.pageData.preview : ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                }
+                Canvas {
+                    anchors.fill: parent
+                    id: geometryOverlay
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        var p = bookGeometryDlg.points
+                        var w = geometryImage.paintedWidth
+                        var h = geometryImage.paintedHeight
+                        var left = (width - w) / 2
+                        var top = (height - h) / 2
+                        ctx.strokeStyle = "#2563eb"
+                        ctx.fillStyle = "#2563eb"
+                        ctx.lineWidth = 3
+                        ctx.beginPath()
+                        for (var i = 0; i < p.length; i += 2) {
+                            var x = left + p[i] * w
+                            var y = top + p[i + 1] * h
+                            if (i === 0) ctx.moveTo(x, y)
+                            else ctx.lineTo(x, y)
+                        }
+                        if (p.length === 8) ctx.closePath()
+                        ctx.stroke()
+                        for (var j = 0; j < p.length; j += 2) {
+                            ctx.beginPath()
+                            ctx.arc(left + p[j] * w, top + p[j + 1] * h, 6, 0, Math.PI * 2)
+                            ctx.fill()
+                        }
+                    }
+                    Connections {
+                        target: bookGeometryDlg
+                        function onPointsChanged() { geometryOverlay.requestPaint() }
+                    }
+                    Connections {
+                        target: geometryImage
+                        function onPaintedWidthChanged() { geometryOverlay.requestPaint() }
+                        function onPaintedHeightChanged() { geometryOverlay.requestPaint() }
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: geometryImage.status === Image.Ready && bookGeometryDlg.points.length < 8
+                    onClicked: function(mouse) {
+                        var w = geometryImage.paintedWidth
+                        var h = geometryImage.paintedHeight
+                        if (w <= 0 || h <= 0) return
+                        var x = (mouse.x - (width - w) / 2) / w
+                        var y = (mouse.y - (height - h) / 2) / h
+                        if (x < 0 || x > 1 || y < 0 || y > 1) return
+                        bookGeometryDlg.points = bookGeometryDlg.points.concat([x, y])
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button { text: tx("book.geometry_reset"); onClicked: bookGeometryDlg.points = [] }
+            Button {
+                text: tx("book.geometry_apply")
+                enabled: bookGeometryDlg.points.length === 8 && !pdfTools.busy
+                onClicked: {
+                    if (!bookEditorDlg.savePage() || !requireProvider("tesseract")) return
+                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points)) {
+                        bookGeometryDlg.close()
+                        bookEditorDlg.close()
+                    }
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookGeometryDlg.close() }
+        }
+    }
+    Dialog {
         id: bookRerunDlg
         title: tx("book.rerun")
         modal: true
@@ -1334,7 +1433,7 @@ ApplicationWindow {
         Label { text: tx("book.rerun_warning"); wrapMode: Text.WordWrap; width: 380 }
         onAccepted: {
             if (bookEditorDlg.savePage() && requireProvider("tesseract") &&
-                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index))
+                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, []))
                 bookEditorDlg.close()
         }
     }
@@ -1582,6 +1681,7 @@ ApplicationWindow {
                 }
                 Button { text: tx("book.replace_all"); enabled: !pdfTools.busy; onClicked: bookReplaceDlg.open() }
                 Button { text: tx("book.rerun"); enabled: !pdfTools.busy; onClicked: bookRerunDlg.open() }
+                Button { text: tx("book.geometry"); enabled: !pdfTools.busy && !!bookEditorDlg.pageData.preview; onClicked: bookGeometryDlg.begin() }
                 Button { text: tx("book.restore"); enabled: !!bookEditorDlg.pageData.history && bookEditorDlg.pageData.history.length > 0; onClicked: bookRestoreDlg.open() }
             }
             RowLayout {

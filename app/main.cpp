@@ -230,6 +230,19 @@ int main(int argc, char *argv[])
         const QImage cleaned = BookProject::cleanScan(gradient);
         if (cleaned.isNull() || qGray(cleaned.pixel(30, 30)) < 220 ||
             qGray(cleaned.pixel(30, 112)) > 100 || qGray(gradient.pixel(30, 30)) != 150) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_GEOMETRY"));
+        QImage geometry(200, 200, QImage::Format_RGB32);
+        geometry.fill(Qt::black);
+        {
+            QPainter painter(&geometry);
+            painter.fillRect(QRect(35, 35, 130, 130), Qt::white);
+        }
+        const QVariantList quad{0.20, 0.20, 0.80, 0.25, 0.75, 0.80, 0.25, 0.75};
+        const QImage rectified = BookProject::rectifyScan(geometry, quad);
+        if (rectified.isNull() || rectified.width() < 100 || rectified.height() < 100 ||
+            qGray(rectified.pixel(rectified.width() / 2, rectified.height() / 2)) < 240 ||
+            qGray(geometry.pixel(0, 0)) != 0 ||
+            !BookProject::rectifyScan(geometry, {0.2, 0.2, 0.8, 0.8, 0.8, 0.2, 0.2, 0.8}).isNull()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_LAYOUT"));
         QImage grid(400, 400, QImage::Format_RGB32);
         grid.fill(Qt::white);

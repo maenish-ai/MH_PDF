@@ -503,5 +503,11 @@
   "book.export_odt": "Export OpenDocument",
   "book.html_filter": "Web document (*.html)",
   "book.epub_filter": "Electronic book (*.epub)",
-  "book.odt_filter": "OpenDocument text (*.odt)"
+  "book.odt_filter": "OpenDocument text (*.odt)",
+  "book.geometry": "Correct page perspective",
+  "book.geometry_note": "Click the four page corners in this order: top-left, top-right, bottom-right, bottom-left. The selected quadrilateral is straightened and recognized again. The original remains; the previous text is saved within revision limits. Curved paper is not flattened by this operation.",
+  "book.geometry_count": "Corners selected: %1 of 4",
+  "book.geometry_reset": "Clear points",
+  "book.geometry_apply": "Correct and recognize",
+  "book.error.geometry": "Invalid page corners. Select four ordered corners surrounding a sufficiently large page."
 }

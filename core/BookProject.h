@@ -12,6 +12,7 @@ QString pagePath(const QString &folder, int page, const QString &extension);
 QJsonObject manifest(const QString &folder);
 QString sourceDigest(const QString &path);
 QImage cleanScan(const QImage &source);
+QImage rectifyScan(const QImage &source, const QVariantList &corners);
 bool writePreview(const QString &path, const QImage &image);
 QVariantMap page(const QString &folder, int index);
 void rememberPrevious(QJsonObject &next, const QJsonObject &previous);

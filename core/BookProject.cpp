@@ -21,6 +21,9 @@
 #include <QTextTableFormat>
 #include <QTextCharFormat>
 #include <QTransform>
+#include <QPolygonF>
+#include <QLineF>
+#include <QBuffer>
 #include <QDateTime>
 #include <QSet>
 #include <QUrl>
@@ -353,6 +356,48 @@ QString sourceDigest(const QString &path) {
     if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) return {};
     return QString::fromLatin1(hash.result().toHex());
 }
+QImage rectifyScan(const QImage &source, const QVariantList &corners) {
+    if (source.isNull() || corners.size() != 8) return {};
+    QPolygonF quad;
+    for (int i = 0; i < 4; ++i) {
+        bool validX = false, validY = false;
+        const double x = corners.at(i * 2).toDouble(&validX);
+        const double y = corners.at(i * 2 + 1).toDouble(&validY);
+        if (!validX || !validY || !std::isfinite(x) || !std::isfinite(y) ||
+            x < 0 || x > 1 || y < 0 || y > 1) return {};
+        quad << QPointF(x * source.width(), y * source.height());
+    }
+    const double minimumEdge = qMax(8.0, qMin(source.width(), source.height()) * 0.03);
+    double area = 0;
+    for (int i = 0; i < 4; ++i) {
+        const QPointF a = quad.at(i), b = quad.at((i + 1) % 4), c = quad.at((i + 2) % 4);
+        const QPointF u = b - a, v = c - b;
+        const double cross = u.x() * v.y() - u.y() * v.x();
+        if (QLineF(a, b).length() < minimumEdge || cross < minimumEdge * minimumEdge) return {};
+        area += a.x() * b.y() - a.y() * b.x();
+    }
+    if (area * 0.5 < double(source.width()) * source.height() * 0.03) return {};
+    const double width = qMax(QLineF(quad.at(0), quad.at(1)).length(), QLineF(quad.at(3), quad.at(2)).length());
+    const double height = qMax(QLineF(quad.at(0), quad.at(3)).length(), QLineF(quad.at(1), quad.at(2)).length());
+    const double scale = qMin(1.0, qMin(4096.0 / qMax(width, height), std::sqrt(16e6 / (width * height))));
+    const QSize size(qRound(width * scale), qRound(height * scale));
+    if (size.width() < 8 || size.height() < 8) return {};
+    QPolygonF target;
+    target << QPointF(0, 0) << QPointF(size.width(), 0)
+           << QPointF(size.width(), size.height()) << QPointF(0, size.height());
+    QTransform transform;
+    if (!QTransform::quadToQuad(quad, target, transform) || !transform.isInvertible()) return {};
+    QImage result(size, QImage::Format_RGB32);
+    if (result.isNull()) return {};
+    result.fill(Qt::white);
+    QPainter painter(&result);
+    if (!painter.isActive()) return {};
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.setTransform(transform);
+    painter.drawImage(QPointF(0, 0), source);
+    if (!painter.end()) return {};
+    return result;
+}
 QImage cleanScan(const QImage &source) {
     if (source.isNull()) return {};
     const QImage gray = source.convertToFormat(QImage::Format_Grayscale8);
@@ -464,8 +509,13 @@ QVariantMap page(const QString &folder, int index) {
     if (QFileInfo(preview).isSymLink() || !QFileInfo(preview).isFile()) return {};
     QVariantMap result = record.toVariantMap();
     result.insert(QStringLiteral("preview"), QUrl::fromLocalFile(preview));
-    const QString clean = pagePath(folder, index, QStringLiteral("clean.png"));
-    if (!QFileInfo(clean).isSymLink() && QFileInfo(clean).isFile())
+    QString clean = pagePath(folder, index, QStringLiteral("clean.png"));
+    if (record.contains(QStringLiteral("processedFile"))) {
+        const QString file = record.value(QStringLiteral("processedFile")).toString();
+        const QString pattern = QStringLiteral("^page-%1\\.processed-[a-f0-9-]{36}\\.png$").arg(index + 1, 6, 10, QLatin1Char('0'));
+        clean = QRegularExpression(pattern).match(file).hasMatch() ? QDir(folder).filePath(file) : QString();
+    }
+    if (!clean.isEmpty() && !QFileInfo(clean).isSymLink() && QFileInfo(clean).isFile())
         result.insert(QStringLiteral("cleanPreview"), QUrl::fromLocalFile(clean));
     QVariantList uncertain;
     const QJsonArray words = record.value(QStringLiteral("words")).toArray();
@@ -632,7 +682,7 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         (targetName == QStringLiteral("source.pdf") ||
          targetName == QStringLiteral("book.json") ||
          targetName == QStringLiteral("dictionary.json") ||
-         QRegularExpression(QStringLiteral("^page-\\d+\\.(?:json|png|clean\\.png)$")).match(targetName).hasMatch()))
+         QRegularExpression(QStringLiteral("^page-\\d+\\.(?:json|png|clean\\.png|processed-[a-f0-9-]{36}\\.png)$")).match(targetName).hasMatch()))
         return false;
     if (!target.canonicalFilePath().isEmpty() &&
         target.canonicalFilePath() == retained.canonicalFilePath()) return false;
@@ -715,8 +765,12 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
             }
         }
         if (odt) {
-            QTextDocumentWriter writer(&file, QByteArrayLiteral("ODF"));
-            if (!writer.write(&doc)) return false;
+            QByteArray package;
+            QBuffer buffer(&package);
+            if (!buffer.open(QIODevice::WriteOnly)) return false;
+            QTextDocumentWriter writer(&buffer, QByteArrayLiteral("ODF"));
+            if (!writer.write(&doc) || package.size() > 128LL * 1024 * 1024 ||
+                file.write(package) != package.size()) return false;
         } else {
             QPdfWriter writer(&file);
             writer.setResolution(144);
