@@ -631,6 +631,18 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
     }
     QTemporaryDir temporary;
     if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
+    QElapsedTimer bookClock;
+    bookClock.start();
+    qint64 recognizedMs = 0;
+    int recognizedCount = 0, completed = 0;
+    const int totalWork = targetPage >= 0 ? 1 : document.pageCount();
+    // Resume progress counts actual saved pages, not the current loop index.
+    if (targetPage < 0) {
+        for (int i = 0; i < document.pageCount(); ++i) {
+            if (!BookProject::page(folder, i).isEmpty()) ++completed;
+        }
+    }
+    emit bookTiming(completed, totalWork, bookClock.elapsed(), completed == totalWork ? 0 : -1);
     for (int page = 0; page < document.pageCount(); ++page) {
         if (targetPage >= 0 && page != targetPage) continue;
         if (m_cancelBook.load()) {
@@ -639,6 +651,8 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             return true;
         }
         if (targetPage == page || BookProject::page(folder, page).isEmpty()) {
+            QElapsedTimer pageClock;
+            pageClock.start();
             const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
             const QJsonObject previous = BookProject::readObject(recordPath);
             const int savedMode = previous.value(QStringLiteral("segmentation")).toInt();
@@ -735,8 +749,15 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             txt.close(); tsv.close();
             QFile::remove(out + QStringLiteral(".txt"));
             QFile::remove(out + QStringLiteral(".tsv"));
+            ++completed;
+            ++recognizedCount;
+            recognizedMs += pageClock.elapsed();
         }
         emit bookProgress(page + 1, document.pageCount());
+        const int remaining = qMax(0, totalWork - completed);
+        const qint64 eta = remaining == 0 ? 0 :
+            recognizedCount == 0 ? -1 : qint64(double(recognizedMs) / recognizedCount * remaining);
+        emit bookTiming(completed, totalWork, bookClock.elapsed(), eta);
     }
     emit bookReady(folder, document.pageCount());
     done(QStringLiteral("book.done.ocr"), {targetPage >= 0 ? 1 : document.pageCount()});

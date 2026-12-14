@@ -562,5 +562,7 @@
   "book.figure_count": "Saved image regions: %1",
   "book.figure_add": "Save region",
   "book.figure_remove": "Remove last region",
-  "book.error.figure": "Could not save the image region. Check the selection and project limits."
+  "book.error.figure": "Could not save the image region. Check the selection and project limits.",
+  "book.elapsed_only": "Elapsed: %1 s · estimating remaining time",
+  "book.elapsed_remaining": "Elapsed: %1 s · estimated remaining: %2 s"
 }

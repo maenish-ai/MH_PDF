@@ -90,6 +90,7 @@ public:
 signals:
     void busyChanged();
     void bookProgress(int completed, int total);
+    void bookTiming(int completed, int total, qint64 elapsedMs, qint64 remainingMs);
     void bookImagesReady(QVariantList images);
     void bookReviewReady(QVariantList pages);
     void bookReady(QString folder, int total);

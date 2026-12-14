@@ -83,6 +83,8 @@ ApplicationWindow {
     property string toolReport: ""
     property var pendingImagePaths: []
     property string bookProgressText: ""
+    property real bookProgressFraction: 0
+    property string bookTimingText: ""
     property var bookInputImages: []
     property string bookInputArchive: ""
     property string bookInputMode: "pdf"
@@ -403,7 +405,21 @@ ApplicationWindow {
         function onProvidersChanged() { providersState = pdfTools.providers }
         function onCompareReady(results) { compareResults = results; compareResultDlg.open() }
         function onReportReady(report) { toolReport = report; reportDlg.open() }
-        function onBookProgress(completed, total) { bookProgressText = tx("book.progress", [completed, total]) }
+        function onBookProgress(completed, total) { }
+        function onBookTiming(completed, total, elapsedMs, remainingMs) {
+            bookProgressText = tx("book.progress", [completed, total])
+            bookProgressFraction = total > 0 ? completed / total : 0
+            var elapsed = Math.ceil(elapsedMs / 1000)
+            bookTimingText = remainingMs < 0 ? tx("book.elapsed_only", [elapsed]) :
+                tx("book.elapsed_remaining", [elapsed, Math.ceil(remainingMs / 1000)])
+        }
+        function onBusyChanged() {
+            if (pdfTools.currentOperation === "bookOcr" && pdfTools.busy) {
+                bookProgressText = ""
+                bookProgressFraction = 0
+                bookTimingText = ""
+            }
+        }
         function onBookReviewReady(pages) {
             bookReviewDlg.pages = pages
             bookReviewDlg.open()
@@ -457,6 +473,8 @@ ApplicationWindow {
                     Label { text: pdfTools.currentOperation; color: mutedColor; Layout.maximumWidth: 210; elide: Text.ElideRight }
                     Label { text: tx("status.ui_responsive"); color: mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.maximumWidth: 210 }
                     Label { text: bookProgressText; visible: pdfTools.currentOperation === "bookOcr" }
+                    ProgressBar { from: 0; to: 1; value: bookProgressFraction; Layout.fillWidth: true; visible: pdfTools.currentOperation === "bookOcr" }
+                    Label { text: bookTimingText; visible: pdfTools.currentOperation === "bookOcr"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     Button { text: tx("book.pause"); visible: pdfTools.currentOperation === "bookOcr"; onClicked: pdfTools.cancelBookOcr() }
                 }
             }

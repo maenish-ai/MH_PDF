@@ -148,14 +148,26 @@ bool runBookBenchmark(PdfToolsService &tools, int pages, const QString &root)
             if (completed == pauseAfter) tools.cancelBookOcr();
         });
     timer.restart();
+    int timedCompleted = -1;
+    qint64 timedRemaining = -2;
+    bool timingValid = true;
+    const auto timing = QObject::connect(&tools, &PdfToolsService::bookTiming, &tools,
+        [&](int completed, int total, qint64 elapsedMs, qint64 remainingMs) {
+            if (total != pages || completed < 0 || completed > total ||
+                elapsedMs < 0 || remainingMs < -1) timingValid = false;
+            timedCompleted = completed;
+            timedRemaining = remainingMs;
+        });
     const bool partial = tools.recognizeBook(source, project, QStringLiteral("eng+ara"), 150);
     QObject::disconnect(connection);
-    if (!partial) return false;
+    if (!partial || !timingValid || timedCompleted != pauseAfter || timedRemaining < 0) return false;
     for (int i = 0; i < pages; ++i)
         if (BookProject::page(project, i).isEmpty() != (i >= pauseAfter)) return false;
     const QString marker = QStringLiteral("MaenPDF checkpoint");
     if (!tools.saveBookPage(project, 0, marker)) return false;
     if (!tools.recognizeBook(source, project, QStringLiteral("eng+ara"), 150)) return false;
+    QObject::disconnect(timing);
+    if (!timingValid || timedCompleted != pages || timedRemaining != 0) return false;
     const qint64 ocrMs = timer.elapsed();
     if (BookProject::page(project, 0).value(QStringLiteral("text")).toString() != marker) return false;
     qint64 characterErrors = 0, wordErrors = 0;

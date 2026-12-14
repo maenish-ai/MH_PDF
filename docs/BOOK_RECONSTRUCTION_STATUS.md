@@ -144,6 +144,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Up to 16 regions per page, 1000 per export, 16 million aggregate cropped pixels and 32 MiB compressed image data. Fail rather than silently omit image content if limits are exceeded.
 - Native smoke and package parsing verify distinct images plus editable text. External application rendering and real photographed figures still require validation. No automatic figure detection or mathematical equation transcription claim.
 
+## Batch 20: measured OCR progress and remaining time
+
+- Report actual completed page count (including already recognized pages on resume), elapsed time and a remaining-time estimate based on completed new page processing times.
+- Display progress bar and ETA; until the first new page finishes, report that the estimate is not yet available. Single-page re-recognition reports one-page work.
+- Extend the 200-page benchmark to verify pause progress and completion ETA. Performance estimate is not a deadline guarantee and native verification remains pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
