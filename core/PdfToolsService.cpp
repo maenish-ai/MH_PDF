@@ -546,7 +546,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
 }
 
 bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
-                                    const QString &languages, int dpi) {
+                                    const QString &languages, int dpi, bool clean) {
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
     if (!languagePattern.match(languages).hasMatch() || languages.size() > 100) {
@@ -570,19 +570,22 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
     const QString metadata = dir.filePath(QStringLiteral("book.json"));
     const QJsonObject existing = BookProject::manifest(folder);
     if (existing.isEmpty()) {
-        if (!dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty()) {
+        const QStringList contents = dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+        const bool onlySource = contents.size() == 1 && contents.first() == QStringLiteral("source.pdf") &&
+            QFileInfo(dir.filePath(QStringLiteral("source.pdf"))).canonicalFilePath() == QFileInfo(input).canonicalFilePath();
+        if (!contents.isEmpty() && !onlySource) {
             fail(QStringLiteral("book.error.folder")); return false;
         }
         const QJsonObject project{
             {QStringLiteral("schema"), 1}, {QStringLiteral("source"), input},
             {QStringLiteral("sha256"), digest}, {QStringLiteral("pageCount"), document.pageCount()},
-            {QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}
+            {QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}, {QStringLiteral("clean"), clean}
         };
         if (!BookProject::writeObject(metadata, project)) { fail(QStringLiteral("book.error.save")); return false; }
     } else if (existing.value(QStringLiteral("sha256")).toString() != digest ||
                existing.value(QStringLiteral("pageCount")).toInt() != document.pageCount() ||
                existing.value(QStringLiteral("languages")).toString() != languages ||
-               existing.value(QStringLiteral("dpi")).toInt() != dpi) {
+               existing.value(QStringLiteral("dpi")).toInt() != dpi || existing.value(QStringLiteral("clean")).toBool() != clean) {
         fail(QStringLiteral("book.error.mismatch")); return false;
     }
     QTemporaryDir temporary;
@@ -599,8 +602,16 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             if (image.isNull() || !BookProject::writePreview(preview, image)) {
                 fail(QStringLiteral("book.error.save")); return false;
             }
+            QString recognitionImage = preview;
+            if (clean) {
+                const QImage processed = BookProject::cleanScan(image);
+                recognitionImage = BookProject::pagePath(folder, page, QStringLiteral("clean.png"));
+                if (processed.isNull() || !BookProject::writePreview(recognitionImage, processed)) {
+                    fail(QStringLiteral("book.error.save")); return false;
+                }
+            }
             const QString out = temporary.filePath(QStringLiteral("ocr-%1").arg(page));
-            if (!runProcess(m_tesseract, {preview, out, QStringLiteral("-l"), languages,
+            if (!runProcess(m_tesseract, {recognitionImage, out, QStringLiteral("-l"), languages,
                     QStringLiteral("--dpi"), QString::number(dpi), QStringLiteral("txt"), QStringLiteral("tsv")}, 240000)) {
                 fail(QStringLiteral("tools.error.ocr_process"), {page + 1}); return false;
             }
@@ -647,12 +658,62 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
     return true;
 }
 
-bool PdfToolsService::startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi) {
+bool PdfToolsService::startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean) {
     if (busy()) return false;
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, input, folder, languages, dpi] {
-        recognizeBook(input, folder, languages, dpi);
+    return beginAsync(QStringLiteral("bookOcr"), [this, input, folder, languages, dpi, clean] {
+        recognizeBook(input, folder, languages, dpi, clean);
     });
+}
+bool PdfToolsService::bookFromImages(const QStringList &images, const QString &folderPath, bool clean) {
+    const QString folder = folderPath.trimmed().isEmpty() ? QString() : normalizePath(folderPath);
+    const QDir dir(folder);
+    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
+    if (folder.isEmpty() || !QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink() ||
+        !dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty()) {
+        fail(QStringLiteral("book.error.folder")); return false;
+    }
+    const QString source = dir.filePath(QStringLiteral("source.pdf"));
+    if (!imagesToPdf(images, source)) return false;
+    return recognizeBook(source, folder, defaultOcrLanguages(), 300, clean);
+}
+bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookOcr"), [this, images, folder, clean] {
+        bookFromImages(images, folder, clean);
+    });
+}
+bool PdfToolsService::startBookFromImageFolder(const QString &imagesFolder, const QString &folder, bool clean) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookOcr"), [this, imagesFolder, folder, clean] {
+        const QString path = normalizePath(imagesFolder);
+        if (path.isEmpty() || !QFileInfo(path).isDir()) {
+            fail(QStringLiteral("tools.error.path")); return;
+        }
+        QStringList filters;
+        for (const QByteArray &format : QImageReader::supportedImageFormats())
+            filters << QStringLiteral("*.") + QString::fromLatin1(format);
+        const QFileInfoList files = QDir(path).entryInfoList(filters, QDir::Files | QDir::Readable | QDir::NoSymLinks);
+        QStringList images;
+        for (const QFileInfo &file : files) images << file.absoluteFilePath();
+        if (images.isEmpty() || images.size() > 100000) {
+            fail(QStringLiteral("tools.error.image_read")); return;
+        }
+        bookFromImages(images, folder, clean);
+    });
+}
+bool PdfToolsService::resumeBook(const QString &folder) {
+    const QJsonObject project = BookProject::manifest(normalizePath(folder));
+    if (project.isEmpty()) { fail(QStringLiteral("book.error.folder")); return false; }
+    QString source = project.value(QStringLiteral("source")).toString();
+    // Direct photo imports retain a project-local source, so a moved folder
+    // remains resumable if its retained PDF matches the recorded digest.
+    const QString retained = QDir(normalizePath(folder)).filePath(QStringLiteral("source.pdf"));
+    if (!QFileInfo(source).isFile() && QFileInfo(retained).isFile()) source = retained;
+    return startBookOcr(source, folder, project.value(QStringLiteral("languages")).toString(),
+        project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool());
 }
 void PdfToolsService::cancelBookOcr() { m_cancelBook.store(true); }
 QVariantMap PdfToolsService::bookInfo(const QString &folder) const {

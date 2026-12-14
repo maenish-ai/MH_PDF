@@ -15,6 +15,14 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Text-only DOCX (OOXML package), digital PDF and UTF-8 TXT exports; no original layout or figures reconstructed yet.
 - Native smoke verifies bilingual recognition, retained edits on resume, actual text in PDF and editable DOCX XML. Native compile, smoke and device results remain pending.
 
+## Batch 3: photo-to-project and scan preparation
+
+- Create a project from a multiple-photo selection or an image folder without manually opening an intermediate PDF. A retained source PDF stays in the project.
+- Optional grayscale local illumination correction and conservative small-angle deskew; original and cleaned previews are separate. No perspective or curved-page correction yet.
+- Resume from the editor, and navigate recognized low-confidence words for manual review.
+- Synthetic illumination/ink preservation check is part of the native book smoke.
+- Native build and smoke remain required.
+
 ## Not implemented yet
 
-Image cleanup/dewarping, folder/ZIP/camera image imports, automatic layout reconstruction, table and illustration export, advanced proofreading, rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
+Perspective/dewarping and page splitting, ZIP/camera image imports, automatic layout reconstruction, table and illustration export, advanced proofreading, rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

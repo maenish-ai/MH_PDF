@@ -60,8 +60,11 @@ public:
     Q_INVOKABLE bool startOcrToSearchablePdf(const QString &input, const QString &output, const QString &languages = QStringLiteral("eng+ara"), int dpi = 150, const QString &password = QString());
     Q_INVOKABLE bool startOfficeToPdf(const QString &input, const QString &outputDirectory);
     Q_INVOKABLE bool startCheckPdf(const QString &input);
-    bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi);
-    Q_INVOKABLE bool startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi);
+    bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false);
+    Q_INVOKABLE bool startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean);
+    Q_INVOKABLE bool startBookFromImages(const QStringList &images, const QString &folder, bool clean);
+    Q_INVOKABLE bool startBookFromImageFolder(const QString &imagesFolder, const QString &folder, bool clean);
+    Q_INVOKABLE bool resumeBook(const QString &folder);
     Q_INVOKABLE void cancelBookOcr();
     Q_INVOKABLE QVariantMap bookInfo(const QString &folder) const;
     Q_INVOKABLE QVariantMap bookPage(const QString &folder, int page) const;
@@ -99,4 +102,5 @@ private:
     bool beginAsync(const QString &operation, std::function<void()> task);
     void finishAsync();
     bool batchOptimize(const QStringList &inputs, const QString &outputDirectory);
+    bool bookFromImages(const QStringList &images, const QString &folder, bool clean);
 };

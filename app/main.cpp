@@ -44,6 +44,7 @@
 #include "../core/LanguageManager.h"
 #include "../core/MemoryPolicy.h"
 #include "../core/PdfToolsService.h"
+#include "../core/BookProject.h"
 #include "../core/PdfDocument.h"
 #include "../core/PrintService.h"
 #include "../core/SessionImageProvider.h"
@@ -167,6 +168,16 @@ int main(int argc, char *argv[])
     if (launchArguments.value(1) == QStringLiteral("--book-smoke")) {
         if (launchArguments.size() != 4) return EXIT_FAILURE;
         PdfToolsService tools;
+        QImage gradient(240, 240, QImage::Format_Grayscale8);
+        for (int y = 0; y < gradient.height(); ++y) {
+            uchar *row = gradient.scanLine(y);
+            for (int x = 0; x < gradient.width(); ++x)
+                row[x] = uchar(x < 120 ? 150 : 230);
+            if (y >= 110 && y <= 114) for (int x = 20; x < 220; ++x) row[x] = 30;
+        }
+        const QImage cleaned = BookProject::cleanScan(gradient);
+        if (cleaned.isNull() || qGray(cleaned.pixel(30, 30)) < 220 ||
+            qGray(cleaned.pixel(30, 112)) > 100 || qGray(gradient.pixel(30, 30)) != 150) return EXIT_FAILURE;
         const QString folder = launchArguments.at(3);
         if (!tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150)) return EXIT_FAILURE;
         const QVariantMap first = tools.bookPage(folder, 0);

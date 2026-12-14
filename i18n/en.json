@@ -445,5 +445,13 @@
   "book.error.export": "Export failed. Check that all pages are processed and the destination is writable.",
   "book.done.paused": "Recognition paused. Completed pages are saved.",
   "book.done.ocr": "Recognized %1 book pages.",
-  "book.done.export": "Book text exported."
+  "book.done.export": "Book text exported.",
+  "book.options": "Book recognition options",
+  "book.clean": "Clean shadows and small-angle skew before recognition",
+  "book.clean_note": "Keeps the original scan. Cleaning is grayscale and conservative; disable it for color-dependent pages.",
+  "book.from_images": "Create book from photos",
+  "book.from_folder": "Create book from image folder",
+  "book.cleaned_preview": "Cleaned scan",
+  "book.resume": "Resume recognition",
+  "book.review_word": "Review uncertain word"
 }

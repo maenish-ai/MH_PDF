@@ -16,6 +16,10 @@
 #include <QUrl>
 #include <QXmlStreamWriter>
 #include <QVector>
+#include <QPainter>
+#include <QtMath>
+#include <algorithm>
+#include <cmath>
 
 namespace {
 constexpr qint64 maxPageBytes = 32 * 1024 * 1024;
@@ -143,6 +147,101 @@ QString sourceDigest(const QString &path) {
     if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) return {};
     return QString::fromLatin1(hash.result().toHex());
 }
+QImage cleanScan(const QImage &source) {
+    if (source.isNull()) return {};
+    const QImage gray = source.convertToFormat(QImage::Format_Grayscale8);
+    if (gray.isNull()) return {};
+    // Estimate illumination with the 85th percentile of each local tile.
+    // Interpolate tile estimates rather than applying discontinuous thresholds.
+    constexpr int grid = 12;
+    int background[grid][grid]{};
+    for (int gy = 0; gy < grid; ++gy) {
+        for (int gx = 0; gx < grid; ++gx) {
+            int histogram[256]{};
+            int samples = 0;
+            const int y0 = gy * gray.height() / grid;
+            const int y1 = qMax(y0 + 1, (gy + 1) * gray.height() / grid);
+            const int x0 = gx * gray.width() / grid;
+            const int x1 = qMax(x0 + 1, (gx + 1) * gray.width() / grid);
+            for (int y = y0; y < qMin(y1, gray.height()); y += 2) {
+                const uchar *row = gray.constScanLine(y);
+                for (int x = x0; x < qMin(x1, gray.width()); x += 2) {
+                    ++histogram[row[x]];
+                    ++samples;
+                }
+            }
+            int cumulative = 0, level = 255;
+            for (int i = 0; i < 256 && samples; ++i) {
+                cumulative += histogram[i];
+                if (cumulative * 100 >= samples * 85) { level = i; break; }
+            }
+            background[gy][gx] = qBound(80, level, 255);
+        }
+    }
+    QImage normalized(gray.size(), QImage::Format_Grayscale8);
+    if (normalized.isNull()) return {};
+    for (int y = 0; y < gray.height(); ++y) {
+        const double py = qBound(0.0, (y + 0.5) * grid / gray.height() - 0.5, double(grid - 1));
+        const int iy = int(py), iy2 = qMin(iy + 1, grid - 1);
+        const double fy = py - iy;
+        const uchar *in = gray.constScanLine(y);
+        uchar *out = normalized.scanLine(y);
+        for (int x = 0; x < gray.width(); ++x) {
+            const double px = qBound(0.0, (x + 0.5) * grid / gray.width() - 0.5, double(grid - 1));
+            const int ix = int(px), ix2 = qMin(ix + 1, grid - 1);
+            const double fx = px - ix;
+            const double top = background[iy][ix] * (1 - fx) + background[iy][ix2] * fx;
+            const double bottom = background[iy2][ix] * (1 - fx) + background[iy2][ix2] * fx;
+            const double illumination = top * (1 - fy) + bottom * fy;
+            out[x] = uchar(qBound(0, qRound(in[x] * 255.0 / illumination), 255));
+        }
+    }
+    // Conservative small-angle deskew using horizontal projections of dark
+    // pixels. Do not rotate ambiguous pages (photographs, sparse text).
+    const QImage sample = normalized.scaled(640, 640, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const int offset = sample.width() / 5 + 4;
+    const int bins = sample.height() + offset * 2;
+    if (sample.width() < 40 || sample.height() < 40) return normalized;
+    QVector<QPoint> dark;
+    for (int y = sample.height() / 20; y < sample.height() * 19 / 20; ++y) {
+        const uchar *row = sample.constScanLine(y);
+        for (int x = sample.width() / 20; x < sample.width() * 19 / 20; ++x)
+            if (row[x] < 110) dark.append(QPoint(x - sample.width() / 2, y));
+    }
+    if (dark.size() < 250 || dark.size() > sample.width() * sample.height() / 3) return normalized;
+    auto score = [&](double angle) {
+        QVector<int> projection(bins, 0);
+        const double slope = std::tan(qDegreesToRadians(angle));
+        for (const QPoint &point : dark) {
+            const int row = qRound(point.y() - point.x() * slope) + offset;
+            if (row >= 0 && row < bins) ++projection[row];
+        }
+        double result = 0;
+        for (int count : projection) result += double(count) * count;
+        return result;
+    };
+    double bestAngle = 0, best = score(0);
+    const double baseline = best;
+    for (int half = -12; half <= 12; ++half) {
+        if (half == 0) continue;
+        const double angle = half / 2.0;
+        const double value = score(angle);
+        if (value > best) { best = value; bestAngle = angle; }
+    }
+    if (qAbs(bestAngle) < 0.75 || best < baseline * 1.10) return normalized;
+    const QTransform transform = QTransform().rotate(-bestAngle);
+    const QRect bounds = transform.mapRect(QRect(QPoint(0, 0), normalized.size()));
+    QImage corrected(bounds.size(), QImage::Format_RGB32);
+    if (corrected.isNull()) return normalized;
+    corrected.fill(Qt::white);
+    QPainter painter(&corrected);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.translate(-bounds.left(), -bounds.top());
+    painter.rotate(-bestAngle);
+    painter.drawImage(0, 0, normalized);
+    painter.end();
+    return corrected;
+}
 bool writePreview(const QString &path, const QImage &image) {
     if (QFileInfo(path).isSymLink()) return false;
     QSaveFile file(path);
@@ -159,6 +258,17 @@ QVariantMap page(const QString &folder, int index) {
     if (QFileInfo(preview).isSymLink() || !QFileInfo(preview).isFile()) return {};
     QVariantMap result = record.toVariantMap();
     result.insert(QStringLiteral("preview"), QUrl::fromLocalFile(preview));
+    const QString clean = pagePath(folder, index, QStringLiteral("clean.png"));
+    if (!QFileInfo(clean).isSymLink() && QFileInfo(clean).isFile())
+        result.insert(QStringLiteral("cleanPreview"), QUrl::fromLocalFile(clean));
+    QVariantList uncertain;
+    const QJsonArray words = record.value(QStringLiteral("words")).toArray();
+    for (const QJsonValue &value : words) {
+        const QJsonObject word = value.toObject();
+        if (word.value(QStringLiteral("confidence")).toDouble() < 70)
+            uncertain.append(word.toVariantMap());
+    }
+    result.insert(QStringLiteral("uncertain"), uncertain);
     return result;
 }
 bool edit(const QString &folder, int index, const QString &text) {

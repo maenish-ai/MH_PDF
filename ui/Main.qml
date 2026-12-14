@@ -83,6 +83,9 @@ ApplicationWindow {
     property string toolReport: ""
     property var pendingImagePaths: []
     property string bookProgressText: ""
+    property var bookInputImages: []
+    property string bookInputFolder: ""
+    property string bookInputMode: "pdf"
     property var providersState: pdfTools.providers
     property bool showSidebar: true
     property var documentProperties: ({})
@@ -1108,12 +1111,65 @@ ApplicationWindow {
         footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: compareResultDlg.close() } }
     }
 
+    Dialog {
+        id: bookOptionsDlg
+        title: tx("book.options")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        ColumnLayout {
+            CheckBox { id: bookClean; text: tx("book.clean"); checked: true }
+            Label { text: tx("book.clean_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+        }
+        onAccepted: {
+            if (bookInputMode === "pdf")
+                bookCreateDlg.open()
+            else
+                bookImageDestinationDlg.open()
+        }
+    }
+    FileDialog {
+        id: bookImagesDlg
+        title: tx("book.from_images")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [tx("file.image_filter")]
+        onAccepted: {
+            var paths = []
+            for (var i = 0; i < selectedFiles.length; ++i)
+                paths.push(selectedFiles[i].toString())
+            bookInputImages = paths
+            bookInputMode = "images"
+            bookOptionsDlg.open()
+        }
+    }
+    FolderDialog {
+        id: bookImageSourceDlg
+        title: tx("book.from_folder")
+        onAccepted: {
+            bookInputFolder = selectedFolder.toString()
+            bookInputMode = "folder"
+            bookOptionsDlg.open()
+        }
+    }
+    FolderDialog {
+        id: bookImageDestinationDlg
+        title: tx("book.create_folder")
+        onAccepted: {
+            bookProgressText = ""
+            if (bookInputMode === "folder")
+                pdfTools.startBookFromImageFolder(bookInputFolder, selectedFolder.toString(), bookClean.checked)
+            else
+                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked)
+            bookInputImages = []
+            bookInputFolder = ""
+        }
+    }
     FolderDialog {
         id: bookCreateDlg
         title: tx("book.create_folder")
         onAccepted: {
             bookProgressText = ""
-            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), pdfTools.defaultOcrLanguages, 300)
+            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), pdfTools.defaultOcrLanguages, 300, bookClean.checked)
         }
     }
     FolderDialog {
@@ -1183,8 +1239,29 @@ ApplicationWindow {
                 Label { text: tx("book.progress", [bookEditorDlg.index + 1, bookEditorDlg.total]) }
                 Button { text: tx("book.next"); enabled: bookEditorDlg.index + 1 < bookEditorDlg.total; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index + 1) }
                 Label { text: tx("book.low", [bookEditorDlg.pageData.lowConfidence || 0]) }
+                CheckBox { id: showCleanBook; text: tx("book.cleaned_preview"); visible: !!bookEditorDlg.pageData.cleanPreview; checked: false }
                 Item { Layout.fillWidth: true }
                 Button { text: tx("book.save"); enabled: bookEditorDlg.dirty; onClicked: bookEditorDlg.savePage() }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: tx("book.review_word") }
+                ComboBox {
+                    id: uncertainWords
+                    Layout.fillWidth: true
+                    model: bookEditorDlg.pageData.uncertain || []
+                    textRole: "word"
+                    enabled: count > 0
+                    onActivated: function(index) {
+                        var word = model[index].word
+                        var position = bookText.text.indexOf(word, bookText.cursorPosition)
+                        if (position < 0) position = bookText.text.indexOf(word)
+                        if (position >= 0) {
+                            bookText.forceActiveFocus()
+                            bookText.select(position, position + word.length)
+                        }
+                    }
+                }
             }
             RowLayout {
                 Layout.fillHeight: true
@@ -1193,7 +1270,7 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    source: bookEditorDlg.pageData.preview || ""
+                    source: showCleanBook.checked && bookEditorDlg.pageData.cleanPreview ? bookEditorDlg.pageData.cleanPreview : bookEditorDlg.pageData.preview || ""
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     cache: false
@@ -1214,6 +1291,14 @@ ApplicationWindow {
             }
         }
         footer: DialogButtonBox {
+            Button {
+                text: tx("book.resume")
+                onClicked: {
+                    if (!bookEditorDlg.savePage()) return
+                    if (!requireProvider("tesseract")) return
+                    if (pdfTools.resumeBook(bookEditorDlg.folder)) bookEditorDlg.close()
+                }
+            }
             Button { text: tx("book.export_docx"); onClicked: bookEditorDlg.exportAs("docx") }
             Button { text: tx("book.export_pdf"); onClicked: bookEditorDlg.exportAs("pdf") }
             Button { text: tx("book.export_txt"); onClicked: bookEditorDlg.exportAs("txt") }
@@ -1823,7 +1908,9 @@ ApplicationWindow {
             title: tx("menu.convert")
             Action { text: tx("action.export_images"); enabled: pdfDocument.filePath !== ""; onTriggered: exportImagesDlg.open() }
             Action { text: tx("action.image_to_pdf"); onTriggered: imageToPdfInputDlg.open() }
-            Action { text: tx("book.create"); enabled: pdfDocument.filePath !== "" && !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookCreateDlg.open() } }
+            Action { text: tx("book.create"); enabled: pdfDocument.filePath !== "" && !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) { bookInputMode = "pdf"; bookOptionsDlg.open() } } }
+            Action { text: tx("book.from_images"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookImagesDlg.open() } }
+            Action { text: tx("book.from_folder"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookImageSourceDlg.open() } }
             Action { text: tx("book.open"); enabled: !pdfTools.busy; onTriggered: bookOpenDlg.open() }
             Action { text: tx("action.office_to_pdf"); onTriggered: { if (requireProvider("libreOffice")) officeInputDlg.open() } }
             Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }
