@@ -341,7 +341,7 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
         }
         inputs << input;
     }
-    QCollator collator(QLocale(QLocale::English));
+    QCollator collator{QLocale(QLocale::English)};
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
     std::stable_sort(inputs.begin(), inputs.end(), [&collator](const QString &a, const QString &b) {
