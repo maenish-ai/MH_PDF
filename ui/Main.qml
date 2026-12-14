@@ -84,7 +84,6 @@ ApplicationWindow {
     property var pendingImagePaths: []
     property string bookProgressText: ""
     property var bookInputImages: []
-    property string bookInputFolder: ""
     property string bookInputArchive: ""
     property string bookInputMode: "pdf"
     property var providersState: pdfTools.providers
@@ -405,6 +404,11 @@ ApplicationWindow {
         function onCompareReady(results) { compareResults = results; compareResultDlg.open() }
         function onReportReady(report) { toolReport = report; reportDlg.open() }
         function onBookProgress(completed, total) { bookProgressText = tx("book.progress", [completed, total]) }
+        function onBookImagesReady(images) {
+            bookOrderDlg.images = images
+            bookOrderDlg.selected = 0
+            bookOrderDlg.open()
+        }
         function onBookReady(folder, total) {
             var previousIndex = bookEditorDlg.folder === folder ? bookEditorDlg.index : 0
             bookEditorDlg.folder = folder
@@ -1124,6 +1128,19 @@ ApplicationWindow {
         anchors.centerIn: parent
         standardButtons: Dialog.Ok | Dialog.Cancel
         ColumnLayout {
+            ComboBox {
+                id: bookLanguage
+                Layout.fillWidth: true
+                model: [
+                    {label: tx("book.lang_both"), code: "eng+ara"},
+                    {label: tx("book.lang_ar"), code: "ara"},
+                    {label: tx("book.lang_en"), code: "eng"}
+                ]
+                textRole: "label"
+                valueRole: "code"
+            }
+            Label { text: tx("book.dpi") }
+            SpinBox { id: bookDpi; from: 100; to: 300; stepSize: 50; value: 300; editable: true }
             CheckBox { id: bookClean; text: tx("book.clean"); checked: true }
             Label { text: tx("book.clean_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             ComboBox {
@@ -1141,6 +1158,93 @@ ApplicationWindow {
                 bookImageDestinationDlg.open()
         }
     }
+    Dialog {
+        id: bookOrderDlg
+        property var images: []
+        property int selected: 0
+        title: tx("book.order")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 60, 850)
+        height: Math.min(win.height - 60, 630)
+        standardButtons: Dialog.NoButton
+        function move(delta) {
+            var next = selected + delta
+            if (next < 0 || next >= images.length) return
+            var rows = images.slice()
+            var item = rows.splice(selected, 1)[0]
+            rows.splice(next, 0, item)
+            images = rows
+            selected = next
+            photoList.positionViewAtIndex(next, ListView.Contain)
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.order_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            RowLayout {
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                ListView {
+                    id: photoList
+                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    clip: true
+                    model: bookOrderDlg.images
+                    currentIndex: bookOrderDlg.selected
+                    delegate: ItemDelegate {
+                        required property var modelData
+                        required property int index
+                        width: photoList.width
+                        text: (index + 1) + ". " + modelData.name + (modelData.duplicate ? " — " + tx("book.duplicate") : "")
+                        highlighted: index === bookOrderDlg.selected
+                        onClicked: bookOrderDlg.selected = index
+                    }
+                }
+                Image {
+                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    source: bookOrderDlg.images.length ? bookOrderDlg.images[bookOrderDlg.selected].preview : ""
+                    sourceSize.width: 700
+                    sourceSize.height: 700
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                }
+            }
+            RowLayout {
+                Button { text: tx("book.move_up"); enabled: bookOrderDlg.selected > 0; onClicked: bookOrderDlg.move(-1) }
+                Button { text: tx("book.move_down"); enabled: bookOrderDlg.selected + 1 < bookOrderDlg.images.length; onClicked: bookOrderDlg.move(1) }
+                Button {
+                    text: tx("book.remove_image")
+                    enabled: bookOrderDlg.images.length > 1
+                    onClicked: {
+                        var rows = bookOrderDlg.images.slice()
+                        rows.splice(bookOrderDlg.selected, 1)
+                        bookOrderDlg.selected = Math.min(bookOrderDlg.selected, rows.length - 1)
+                        bookOrderDlg.images = rows
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Label { text: tx("book.image_count", [bookOrderDlg.images.length]) }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.continue")
+                enabled: bookOrderDlg.images.length > 0 && !pdfTools.busy
+                onClicked: {
+                    var ordered = []
+                    for (var i = 0; i < bookOrderDlg.images.length; ++i)
+                        ordered.push(bookOrderDlg.images[i].path)
+                    bookInputImages = ordered
+                    bookInputMode = "images"
+                    bookOrderDlg.close()
+                    bookOptionsDlg.open()
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookOrderDlg.close() }
+        }
+    }
     FileDialog {
         id: bookImagesDlg
         title: tx("book.from_images")
@@ -1150,9 +1254,8 @@ ApplicationWindow {
             var paths = []
             for (var i = 0; i < selectedFiles.length; ++i)
                 paths.push(selectedFiles[i].toString())
-            bookInputImages = paths
             bookInputMode = "images"
-            bookOptionsDlg.open()
+            pdfTools.startInspectBookImages(paths)
         }
     }
     FileDialog {
@@ -1169,9 +1272,8 @@ ApplicationWindow {
         id: bookImageSourceDlg
         title: tx("book.from_folder")
         onAccepted: {
-            bookInputFolder = selectedFolder.toString()
-            bookInputMode = "folder"
-            bookOptionsDlg.open()
+            bookInputMode = "images"
+            pdfTools.startInspectBookFolder(selectedFolder.toString())
         }
     }
     FolderDialog {
@@ -1179,14 +1281,11 @@ ApplicationWindow {
         title: tx("book.create_folder")
         onAccepted: {
             bookProgressText = ""
-            if (bookInputMode === "folder")
-                pdfTools.startBookFromImageFolder(bookInputFolder, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex)
-            else if (bookInputMode === "archive")
-                pdfTools.startBookFromZip(bookInputArchive, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex)
+            if (bookInputMode === "archive")
+                pdfTools.startBookFromZip(bookInputArchive, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value)
             else
-                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex)
+                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value)
             bookInputImages = []
-            bookInputFolder = ""
             bookInputArchive = ""
         }
     }
@@ -1195,7 +1294,7 @@ ApplicationWindow {
         title: tx("book.create_folder")
         onAccepted: {
             bookProgressText = ""
-            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), pdfTools.defaultOcrLanguages, 300, bookClean.checked)
+            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), bookLanguage.currentValue, bookDpi.value, bookClean.checked)
         }
     }
     FolderDialog {

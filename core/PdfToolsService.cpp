@@ -4,6 +4,8 @@
 #include "BookLayout.h"
 #include "BookArchive.h"
 #include <QJsonArray>
+#include <QHash>
+#include <QSet>
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -323,7 +325,7 @@ bool PdfToolsService::imageToPdf(const QString &imagePath, const QString &output
     return imagesToPdf(QStringList{imagePath}, outputPath);
 }
 
-bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &outputPath, int spreadOrder) {
+bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &outputPath, int spreadOrder, bool preserveOrder) {
     const QString normalizedOutput = outputPath.trimmed().isEmpty() ? QString() : normalizePath(outputPath);
     if (imagePaths.isEmpty() || normalizedOutput.isEmpty() || spreadOrder < 0 || spreadOrder > 2) {
         fail(QStringLiteral("tools.error.path"));
@@ -345,10 +347,12 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
     QCollator collator{QLocale(QLocale::English)};
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::stable_sort(inputs.begin(), inputs.end(), [&collator](const QString &a, const QString &b) {
-        const int order = collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName());
-        return order == 0 ? a < b : order < 0;
-    });
+    if (!preserveOrder) {
+        std::stable_sort(inputs.begin(), inputs.end(), [&collator](const QString &a, const QString &b) {
+            const int order = collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName());
+            return order == 0 ? a < b : order < 0;
+        });
+    }
     if (!ensureParent(output)) {
         fail(QStringLiteral("tools.error.path"));
         return false;
@@ -693,51 +697,114 @@ bool PdfToolsService::startBookOcr(const QString &input, const QString &folder, 
         recognizeBook(input, folder, languages, dpi, clean);
     });
 }
-bool PdfToolsService::bookFromImages(const QStringList &images, const QString &folderPath, bool clean, int spreadOrder) {
+QVariantList PdfToolsService::inspectBookImages(const QStringList &images) {
+    if (images.isEmpty() || images.size() > 10000) {
+        fail(QStringLiteral("book.error.image_selection")); return {};
+    }
+    QStringList paths;
+    for (const QString &entry : images) {
+        const QString path = entry.trimmed().isEmpty() ? QString() : normalizePath(entry);
+        const QFileInfo file(path);
+        if (path.isEmpty() || !file.isFile() || !file.isReadable() || file.size() <= 0 ||
+            file.size() > 256LL * 1024 * 1024) {
+            fail(QStringLiteral("tools.error.image_read")); return {};
+        }
+        paths.append(path);
+    }
+    QCollator collator{QLocale(QLocale::English)};
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::stable_sort(paths.begin(), paths.end(), [&collator](const QString &a, const QString &b) {
+        const int order = collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName());
+        return order == 0 ? a < b : order < 0;
+    });
+    QHash<QString, qsizetype> seen;
+    QVariantList result;
+    for (qsizetype i = 0; i < paths.size(); ++i) {
+        const QString path = paths.at(i);
+        QImageReader reader(path);
+        if (!reader.canRead()) {
+            fail(QStringLiteral("tools.error.book_image_page"), {i + 1}); return {};
+        }
+        const QString digest = BookProject::sourceDigest(path);
+        if (digest.isEmpty()) {
+            fail(QStringLiteral("tools.error.book_image_page"), {i + 1}); return {};
+        }
+        const qsizetype previous = seen.value(digest, -1);
+        QVariantMap item{
+            {QStringLiteral("path"), path},
+            {QStringLiteral("name"), QFileInfo(path).fileName()},
+            {QStringLiteral("preview"), QUrl::fromLocalFile(path)},
+            {QStringLiteral("duplicate"), previous >= 0}
+        };
+        if (previous >= 0) {
+            QVariantMap first = result.at(previous).toMap();
+            first.insert(QStringLiteral("duplicate"), true);
+            result[previous] = first;
+        } else {
+            seen.insert(digest, i);
+        }
+        result.append(item);
+    }
+    return result;
+}
+bool PdfToolsService::startInspectBookImages(const QStringList &images) {
+    return beginAsync(QStringLiteral("bookInspect"), [this, images] {
+        const QVariantList result = inspectBookImages(images);
+        if (!result.isEmpty()) emit bookImagesReady(result);
+    });
+}
+bool PdfToolsService::startInspectBookFolder(const QString &folder) {
+    return beginAsync(QStringLiteral("bookInspect"), [this, folder] {
+        const QString path = folder.trimmed().isEmpty() ? QString() : normalizePath(folder);
+        if (path.isEmpty() || !QFileInfo(path).isDir()) {
+            fail(QStringLiteral("tools.error.path")); return;
+        }
+        const QSet<QString> formats{QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"),
+            QStringLiteral("bmp"), QStringLiteral("tif"), QStringLiteral("tiff"), QStringLiteral("webp"),
+            QStringLiteral("heic"), QStringLiteral("heif")};
+        QStringList filters;
+        for (const QByteArray &format : QImageReader::supportedImageFormats()) {
+            const QString ext = QString::fromLatin1(format).toLower();
+            if (formats.contains(ext)) filters << QStringLiteral("*.") + ext;
+        }
+        if (filters.isEmpty()) { fail(QStringLiteral("tools.error.image_read")); return; }
+        const QFileInfoList files = QDir(path).entryInfoList(filters, QDir::Files | QDir::Readable | QDir::NoSymLinks);
+        QStringList images;
+        for (const QFileInfo &file : files) images << file.absoluteFilePath();
+        const QVariantList result = inspectBookImages(images);
+        if (!result.isEmpty()) emit bookImagesReady(result);
+    });
+}
+bool PdfToolsService::bookFromImages(const QStringList &images, const QString &folderPath, bool clean, int spreadOrder, const QString &languages, int dpi) {
     const QString folder = folderPath.trimmed().isEmpty() ? QString() : normalizePath(folderPath);
     const QDir dir(folder);
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
+    static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
+    if (!languagePattern.match(languages).hasMatch() || languages.size() > 100 || dpi < 100 || dpi > 300) {
+        fail(QStringLiteral("tools.error.ocr_language")); return false;
+    }
     if (folder.isEmpty() || !QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink() ||
         !dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty()) {
         fail(QStringLiteral("book.error.folder")); return false;
     }
     const QString source = dir.filePath(QStringLiteral("source.pdf"));
-    if (!imagesToPdf(images, source, spreadOrder)) return false;
-    return recognizeBook(source, folder, defaultOcrLanguages(), 300, clean);
+    if (!imagesToPdf(images, source, spreadOrder, true)) return false;
+    return recognizeBook(source, folder, languages, dpi, clean);
 }
-bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder) {
+bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi) {
     if (busy()) return false;
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, images, folder, clean, spreadOrder] {
-        bookFromImages(images, folder, clean, spreadOrder);
+    return beginAsync(QStringLiteral("bookOcr"), [this, images, folder, clean, spreadOrder, languages, dpi] {
+        bookFromImages(images, folder, clean, spreadOrder, languages, dpi);
     });
 }
-bool PdfToolsService::startBookFromImageFolder(const QString &imagesFolder, const QString &folder, bool clean, int spreadOrder) {
+bool PdfToolsService::startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi) {
     if (busy()) return false;
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, imagesFolder, folder, clean, spreadOrder] {
-        const QString path = normalizePath(imagesFolder);
-        if (path.isEmpty() || !QFileInfo(path).isDir()) {
-            fail(QStringLiteral("tools.error.path")); return;
-        }
-        QStringList filters;
-        for (const QByteArray &format : QImageReader::supportedImageFormats())
-            filters << QStringLiteral("*.") + QString::fromLatin1(format);
-        const QFileInfoList files = QDir(path).entryInfoList(filters, QDir::Files | QDir::Readable | QDir::NoSymLinks);
-        QStringList images;
-        for (const QFileInfo &file : files) images << file.absoluteFilePath();
-        if (images.isEmpty() || images.size() > 100000) {
-            fail(QStringLiteral("tools.error.image_read")); return;
-        }
-        bookFromImages(images, folder, clean, spreadOrder);
-    });
-}
-bool PdfToolsService::startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder) {
-    if (busy()) return false;
-    m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, archive, folder, clean, spreadOrder] {
+    return beginAsync(QStringLiteral("bookOcr"), [this, archive, folder, clean, spreadOrder, languages, dpi] {
         if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return; }
-        const QString local = normalizePath(archive);
+        const QString local = archive.trimmed().isEmpty() ? QString() : normalizePath(archive);
         QTemporaryDir temporary;
         if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return; }
         QStringList images;
@@ -745,7 +812,7 @@ bool PdfToolsService::startBookFromZip(const QString &archive, const QString &fo
             fail(QStringLiteral("book.error.archive")); return;
         }
         if (m_cancelBook.load()) { done(QStringLiteral("book.done.paused")); return; }
-        bookFromImages(images, folder, clean, spreadOrder);
+        bookFromImages(images, folder, clean, spreadOrder, languages, dpi);
     });
 }
 bool PdfToolsService::resumeBook(const QString &folder) {

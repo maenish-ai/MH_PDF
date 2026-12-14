@@ -108,6 +108,21 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             return false;
     }
     pdf.close();
+    const QString manual = dir.filePath(QStringLiteral("manual.pdf"));
+    if (!tools.imagesToPdf({images.first(), images.last()}, manual, 0, true)) return false;
+    QPdfDocument reordered;
+    if (reordered.load(manual) != QPdfDocument::Error::None || reordered.pageCount() != 2 ||
+        qAbs(reordered.pagePointSize(0).width() - 250.0) > 1.0 ||
+        qAbs(reordered.pagePointSize(1).width() - 51.0) > 1.0) return false;
+    reordered.close();
+    const QString duplicate = dir.filePath(QStringLiteral("page-202.png"));
+    if (!QFile::copy(images.last(), duplicate)) return false;
+    const QVariantList inspected = tools.inspectBookImages({images.first(), duplicate, images.last()});
+    if (inspected.size() != 3 ||
+        inspected.at(0).toMap().value(QStringLiteral("name")).toString() != QStringLiteral("page-1.png") ||
+        !inspected.at(0).toMap().value(QStringLiteral("duplicate")).toBool() ||
+        inspected.at(1).toMap().value(QStringLiteral("duplicate")).toBool() ||
+        !inspected.at(2).toMap().value(QStringLiteral("duplicate")).toBool()) return false;
     QFile original(output);
     if (!original.open(QIODevice::ReadOnly)) return false;
     const QByteArray bytes = original.readAll();

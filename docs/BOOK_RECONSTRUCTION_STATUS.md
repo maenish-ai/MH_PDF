@@ -53,6 +53,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - The Windows provider bundle only included the PDF renderer configuration. Added TXT/TSV configuration files and switched editable OCR to explicit renderer variables; verified that both outputs are produced by local Tesseract 5.5.0 on a synthetic English image. This addresses a likely cause, not a confirmed native retest.
 - Added stage markers and error-key logging to the book smoke without weakening any assertion.
 
+## Batch 7: photo review and OCR settings
+
+- A file-selection/folder review stage performs numeric sorting, streams SHA-256 hashes to flag byte-identical duplicates, and offers preview, manual ordering and removal before recognition. No automatic deletion; perceptual duplicates and missing-page inference remain open.
+- The chosen order is preserved in the source PDF. ZIP images retain their numeric archive order; interactive ZIP review is not implemented.
+- Arabic, English or bilingual recognition and a 100–300 DPI choice apply to PDF, selected images, folders and archives; existing project settings are retained on resume.
+- Native batch-image assertions cover explicit order and exact duplicate detection. No claim of native test success until CI reports it.
+
 ## Not implemented yet
 
-Perspective/dewarping and automatic gutter detection, camera/scanner imports, manual reorder and duplicate-content detection, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
+Perspective/dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

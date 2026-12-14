@@ -35,7 +35,7 @@ public:
     Q_INVOKABLE bool exportImages(const QString &input, const QString &outputDirectory, int dpi = 144,
                                   const QString &password = QString());
     Q_INVOKABLE bool imageToPdf(const QString &image, const QString &output);
-    Q_INVOKABLE bool imagesToPdf(const QStringList &images, const QString &output, int spreadOrder = 0);
+    Q_INVOKABLE bool imagesToPdf(const QStringList &images, const QString &output, int spreadOrder = 0, bool preserveOrder = false);
     Q_INVOKABLE bool safeFlattenPdf(const QString &input, const QString &output, int dpi = 150,
                                     const QString &password = QString());
     Q_INVOKABLE QVariantList comparePdf(const QString &first, const QString &second, int maxPages = 0,
@@ -62,9 +62,11 @@ public:
     Q_INVOKABLE bool startCheckPdf(const QString &input);
     bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false, int targetPage = -1);
     Q_INVOKABLE bool startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean);
-    Q_INVOKABLE bool startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder);
-    Q_INVOKABLE bool startBookFromImageFolder(const QString &imagesFolder, const QString &folder, bool clean, int spreadOrder);
-    Q_INVOKABLE bool startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder);
+    QVariantList inspectBookImages(const QStringList &images);
+    Q_INVOKABLE bool startInspectBookImages(const QStringList &images);
+    Q_INVOKABLE bool startInspectBookFolder(const QString &folder);
+    Q_INVOKABLE bool startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi);
+    Q_INVOKABLE bool startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi);
     Q_INVOKABLE bool resumeBook(const QString &folder);
     Q_INVOKABLE bool recognizeBookPageAgain(const QString &folder, int page);
     Q_INVOKABLE bool restoreBookRevision(const QString &folder, int page);
@@ -83,6 +85,7 @@ public:
 signals:
     void busyChanged();
     void bookProgress(int completed, int total);
+    void bookImagesReady(QVariantList images);
     void bookReady(QString folder, int total);
     void compareReady(QVariantList results);
     void reportReady(QString report);
@@ -109,5 +112,5 @@ private:
     bool beginAsync(const QString &operation, std::function<void()> task);
     void finishAsync();
     bool batchOptimize(const QStringList &inputs, const QString &outputDirectory);
-    bool bookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder);
+    bool bookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi);
 };
