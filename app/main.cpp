@@ -369,7 +369,8 @@ int main(int argc, char *argv[])
         checkpoint(QStringLiteral("BOOK_SMOKE_PAGE_BOUNDARY"));
         QImage photographed(480, 640, QImage::Format_RGB32);
         photographed.fill(QColor(35, 35, 35));
-        const QPolygon pageQuad{QPoint(80,90), QPoint(410,120), QPoint(390,550), QPoint(100,570)};
+        QPolygon pageQuad;
+        pageQuad << QPoint(80,90) << QPoint(410,120) << QPoint(390,550) << QPoint(100,570);
         {
             QPainter painter(&photographed);
             painter.setPen(Qt::NoPen);

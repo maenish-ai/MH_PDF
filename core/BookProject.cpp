@@ -538,7 +538,8 @@ QVariantList suggestPageCorners(const QImage &source) {
                          (1 - vertical.slope * horizontal.slope);
         return QPointF(x, horizontal.slope * x + horizontal.intercept);
     };
-    const QPolygonF quad{intersection(l,t), intersection(r,t), intersection(r,b), intersection(l,b)};
+    QPolygonF quad;
+    quad << intersection(l,t) << intersection(r,t) << intersection(r,b) << intersection(l,b);
     double area = 0;
     QVariantList points;
     for (int i = 0; i < 4; ++i) {
