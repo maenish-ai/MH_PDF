@@ -60,11 +60,16 @@ public:
     Q_INVOKABLE bool startOcrToSearchablePdf(const QString &input, const QString &output, const QString &languages = QStringLiteral("eng+ara"), int dpi = 150, const QString &password = QString());
     Q_INVOKABLE bool startOfficeToPdf(const QString &input, const QString &outputDirectory);
     Q_INVOKABLE bool startCheckPdf(const QString &input);
-    bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false);
+    bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false, int targetPage = -1);
     Q_INVOKABLE bool startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean);
     Q_INVOKABLE bool startBookFromImages(const QStringList &images, const QString &folder, bool clean);
     Q_INVOKABLE bool startBookFromImageFolder(const QString &imagesFolder, const QString &folder, bool clean);
     Q_INVOKABLE bool resumeBook(const QString &folder);
+    Q_INVOKABLE bool recognizeBookPageAgain(const QString &folder, int page);
+    Q_INVOKABLE bool restoreBookRevision(const QString &folder, int page);
+    Q_INVOKABLE QStringList bookSuggestions(const QString &folder, int page, const QString &word);
+    Q_INVOKABLE bool addBookDictionaryWord(const QString &folder, const QString &word);
+    Q_INVOKABLE bool startBookReplaceAll(const QString &folder, const QString &needle, const QString &replacement);
     Q_INVOKABLE void cancelBookOcr();
     Q_INVOKABLE QVariantMap bookInfo(const QString &folder) const;
     Q_INVOKABLE QVariantMap bookPage(const QString &folder, int page) const;

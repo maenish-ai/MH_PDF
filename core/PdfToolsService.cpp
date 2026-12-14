@@ -547,7 +547,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
 }
 
 bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
-                                    const QString &languages, int dpi, bool clean) {
+                                    const QString &languages, int dpi, bool clean, int targetPage) {
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
     if (!languagePattern.match(languages).hasMatch() || languages.size() > 100) {
@@ -589,15 +589,19 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                existing.value(QStringLiteral("dpi")).toInt() != dpi || existing.value(QStringLiteral("clean")).toBool() != clean) {
         fail(QStringLiteral("book.error.mismatch")); return false;
     }
+    if (targetPage >= document.pageCount() || targetPage < -1) {
+        fail(QStringLiteral("book.error.folder")); return false;
+    }
     QTemporaryDir temporary;
     if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
     for (int page = 0; page < document.pageCount(); ++page) {
+        if (targetPage >= 0 && page != targetPage) continue;
         if (m_cancelBook.load()) {
             emit bookReady(folder, document.pageCount());
             done(QStringLiteral("book.done.paused"));
             return true;
         }
-        if (BookProject::page(folder, page).isEmpty()) {
+        if (targetPage == page || BookProject::page(folder, page).isEmpty()) {
             const QImage image = document.render(page, renderSize(document, page, dpi));
             const QString preview = BookProject::pagePath(folder, page, QStringLiteral("png"));
             if (image.isNull() || !BookProject::writePreview(preview, image)) {
@@ -645,11 +649,13 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                     {QStringLiteral("line"), fields.at(4).toInt()}
                 });
             }
-            const QJsonObject record{{QStringLiteral("index"), page},
+            QJsonObject record{{QStringLiteral("index"), page},
                 {QStringLiteral("originalText"), recognized}, {QStringLiteral("text"), recognized},
                 {QStringLiteral("lowConfidence"), low}, {QStringLiteral("words"), words},
                 {QStringLiteral("layout"), BookLayout::analyze(words, layoutImage)}};
-            if (!BookProject::writeObject(BookProject::pagePath(folder, page, QStringLiteral("json")), record)) {
+            const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
+            if (targetPage == page) BookProject::rememberPrevious(record, BookProject::readObject(recordPath));
+            if (!BookProject::writeObject(recordPath, record)) {
                 fail(QStringLiteral("book.error.save")); return false;
             }
             txt.close(); tsv.close();
@@ -659,7 +665,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
         emit bookProgress(page + 1, document.pageCount());
     }
     emit bookReady(folder, document.pageCount());
-    done(QStringLiteral("book.done.ocr"), {document.pageCount()});
+    done(QStringLiteral("book.done.ocr"), {targetPage >= 0 ? 1 : document.pageCount()});
     return true;
 }
 
@@ -719,6 +725,50 @@ bool PdfToolsService::resumeBook(const QString &folder) {
     if (!QFileInfo(source).isFile() && QFileInfo(retained).isFile()) source = retained;
     return startBookOcr(source, folder, project.value(QStringLiteral("languages")).toString(),
         project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool());
+}
+bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page) {
+    if (busy()) return false;
+    const QString path = normalizePath(folder);
+    const QJsonObject project = BookProject::manifest(path);
+    if (project.isEmpty() || page < 0 || page >= project.value(QStringLiteral("pageCount")).toInt()) {
+        fail(QStringLiteral("book.error.folder")); return false;
+    }
+    QString source = project.value(QStringLiteral("source")).toString();
+    const QString retained = QDir(path).filePath(QStringLiteral("source.pdf"));
+    if (!QFileInfo(source).isFile() && QFileInfo(retained).isFile()) source = retained;
+    const QString languages = project.value(QStringLiteral("languages")).toString();
+    const int dpi = project.value(QStringLiteral("dpi")).toInt();
+    const bool clean = project.value(QStringLiteral("clean")).toBool();
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookOcr"), [this, source, path, languages, dpi, clean, page] {
+        recognizeBook(source, path, languages, dpi, clean, page);
+    });
+}
+bool PdfToolsService::restoreBookRevision(const QString &folder, int page) {
+    if (busy() || !BookProject::restorePrevious(normalizePath(folder), page)) {
+        fail(QStringLiteral("book.error.save")); return false;
+    }
+    return true;
+}
+QStringList PdfToolsService::bookSuggestions(const QString &folder, int page, const QString &word) {
+    return BookProject::suggest(normalizePath(folder), page, word);
+}
+bool PdfToolsService::addBookDictionaryWord(const QString &folder, const QString &word) {
+    if (busy() || !BookProject::addDictionaryWord(normalizePath(folder), word)) {
+        fail(QStringLiteral("book.error.save")); return false;
+    }
+    return true;
+}
+bool PdfToolsService::startBookReplaceAll(const QString &folder, const QString &needle, const QString &replacement) {
+    return beginAsync(QStringLiteral("bookReplace"), [this, folder, needle, replacement] {
+        const QString path = normalizePath(folder);
+        int count = 0, pages = 0;
+        const bool ok = BookProject::replaceAll(path, needle, replacement, count, pages);
+        const QJsonObject project = BookProject::manifest(path);
+        if (!project.isEmpty()) emit bookReady(path, project.value(QStringLiteral("pageCount")).toInt());
+        if (ok) done(QStringLiteral("book.done.replace"), {count, pages});
+        else fail(QStringLiteral("book.error.replace_partial"), {count, pages});
+    });
 }
 void PdfToolsService::cancelBookOcr() { m_cancelBook.store(true); }
 QVariantMap PdfToolsService::bookInfo(const QString &folder) const {

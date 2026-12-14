@@ -2,6 +2,7 @@
 #include <QJsonObject>
 #include <QString>
 #include <QVariantMap>
+#include <QStringList>
 #include <QImage>
 
 namespace BookProject {
@@ -13,7 +14,12 @@ QString sourceDigest(const QString &path);
 QImage cleanScan(const QImage &source);
 bool writePreview(const QString &path, const QImage &image);
 QVariantMap page(const QString &folder, int index);
+void rememberPrevious(QJsonObject &next, const QJsonObject &previous);
 bool edit(const QString &folder, int index, const QString &text);
+bool restorePrevious(const QString &folder, int index);
+QStringList suggest(const QString &folder, int index, const QString &word);
+bool addDictionaryWord(const QString &folder, const QString &word);
+bool replaceAll(const QString &folder, const QString &needle, const QString &replacement, int &occurrences, int &changedPages);
 bool editLayout(const QString &folder, int index, const QVariantList &regions);
 bool exportDocument(const QString &folder, const QString &output, const QString &format);
 }

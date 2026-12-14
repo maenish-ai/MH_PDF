@@ -31,6 +31,15 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Editable Word tables and text-based PDF tables, with an opt-in structured export that preserves manually edited plain-text pages.
 - Native synthetic table and Word XML cell tests added; not yet verified on real scanned tables or multilingual layouts.
 
+## Batch 5: review and edit recovery
+
+- Idle per-page autosave, page jump, bounded saved revision history and explicit restore.
+- Exact whole-book replacement, reported affected matches/pages and recoverable saved revisions.
+- Local candidate spelling suggestions from high-confidence page words and the user's persisted dictionary; no automatic changes.
+- Explicit re-recognition of a selected page; the previous saved text/layout is retained in bounded history.
+- Native smoke assertions for dictionary suggestions, replace and restore added.
+- The Windows/Android native compile error in the filename collator was fixed with brace initialization; the latest complete CI result remains pending.
+
 ## Not implemented yet
 
-Perspective/dewarping and page splitting, ZIP/camera image imports, advanced layout/illustration preservation, complex and borderless tables, advanced proofreading, rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
+Perspective/dewarping and page splitting, ZIP/camera image imports, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

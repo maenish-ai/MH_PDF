@@ -351,6 +351,10 @@ ApplicationWindow {
     }
 
     onClosing: function(close) {
+        if (bookLayoutDlg.visible || (bookEditorDlg.visible && !bookEditorDlg.savePage())) {
+            close.accepted = false
+            return
+        }
         if (pdfTools.busy) {
             close.accepted = false
             showToast("status.wait_operation", [])
@@ -401,9 +405,10 @@ ApplicationWindow {
         function onReportReady(report) { toolReport = report; reportDlg.open() }
         function onBookProgress(completed, total) { bookProgressText = tx("book.progress", [completed, total]) }
         function onBookReady(folder, total) {
+            var previousIndex = bookEditorDlg.folder === folder ? bookEditorDlg.index : 0
             bookEditorDlg.folder = folder
             bookEditorDlg.total = total
-            bookEditorDlg.loadPage(0)
+            bookEditorDlg.loadPage(Math.min(previousIndex, total - 1))
             bookEditorDlg.open()
         }
     }
@@ -1197,6 +1202,58 @@ ApplicationWindow {
         onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format)
     }
     Dialog {
+        id: bookRerunDlg
+        title: tx("book.rerun")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label { text: tx("book.rerun_warning"); wrapMode: Text.WordWrap; width: 380 }
+        onAccepted: {
+            if (bookEditorDlg.savePage() && requireProvider("tesseract") &&
+                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index))
+                bookEditorDlg.close()
+        }
+    }
+    Dialog {
+        id: bookRestoreDlg
+        title: tx("book.restore")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label { text: tx("book.restore_warning"); wrapMode: Text.WordWrap; width: 380 }
+        onAccepted: {
+            if (bookEditorDlg.savePage() && pdfTools.restoreBookRevision(bookEditorDlg.folder, bookEditorDlg.index))
+                bookEditorDlg.loadPage(bookEditorDlg.index)
+        }
+    }
+    Dialog {
+        id: bookReplaceDlg
+        title: tx("book.replace_all")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.NoButton
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.replace_warning"); wrapMode: Text.WordWrap; Layout.preferredWidth: 420 }
+            TextField { id: bookFindAll; placeholderText: tx("book.find"); Layout.fillWidth: true }
+            TextField { id: bookReplaceAllText; placeholderText: tx("book.replace_with"); Layout.fillWidth: true }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.replace_all")
+                enabled: bookFindAll.text.length > 0 && bookFindAll.text !== bookReplaceAllText.text
+                onClicked: {
+                    if (!bookEditorDlg.savePage()) return
+                    if (pdfTools.startBookReplaceAll(bookEditorDlg.folder, bookFindAll.text, bookReplaceAllText.text)) {
+                        bookReplaceDlg.close()
+                        bookEditorDlg.close()
+                    }
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookReplaceDlg.close() }
+        }
+    }
+    Dialog {
         id: bookLayoutDlg
         property var regions: []
         property int selectedRegion: -1
@@ -1310,6 +1367,7 @@ ApplicationWindow {
         property var pageData: ({})
         property bool loading: false
         property bool dirty: false
+        property var suggestions: []
         title: tx("book.editor")
         anchors.centerIn: parent
         width: Math.min(win.width - 40, 1180)
@@ -1317,6 +1375,7 @@ ApplicationWindow {
         modal: true
         closePolicy: Popup.NoAutoClose
         standardButtons: Dialog.NoButton
+        Timer { id: bookAutosave; interval: 2200; repeat: false; onTriggered: { if (!pdfTools.busy) bookEditorDlg.savePage() } }
         function savePage() {
             if (!dirty) return true
             if (!pdfTools.saveBookPage(folder, index, bookText.text)) return false
@@ -1330,6 +1389,7 @@ ApplicationWindow {
             pageData = pdfTools.bookPage(folder, page)
             bookText.text = pageData.text !== undefined ? pageData.text : ""
             dirty = false
+            suggestions = []
             loading = false
         }
         function exportAs(format) {
@@ -1342,6 +1402,13 @@ ApplicationWindow {
             Label { text: tx("book.note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             RowLayout {
                 Button { text: tx("book.previous"); enabled: bookEditorDlg.index > 0; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index - 1) }
+                SpinBox {
+                    from: 1
+                    to: Math.max(1, bookEditorDlg.total)
+                    value: bookEditorDlg.index + 1
+                    editable: true
+                    onValueModified: bookEditorDlg.loadPage(value - 1)
+                }
                 Label { text: tx("book.progress", [bookEditorDlg.index + 1, bookEditorDlg.total]) }
                 Button { text: tx("book.next"); enabled: bookEditorDlg.index + 1 < bookEditorDlg.total; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index + 1) }
                 Label { text: tx("book.low", [bookEditorDlg.pageData.lowConfidence || 0]) }
@@ -1361,6 +1428,7 @@ ApplicationWindow {
                     enabled: count > 0
                     onActivated: function(index) {
                         var word = model[index].word
+                        bookEditorDlg.suggestions = pdfTools.bookSuggestions(bookEditorDlg.folder, bookEditorDlg.index, word)
                         var position = bookText.text.indexOf(word, bookText.cursorPosition)
                         if (position < 0) position = bookText.text.indexOf(word)
                         if (position >= 0) {
@@ -1369,6 +1437,28 @@ ApplicationWindow {
                         }
                     }
                 }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                ComboBox { id: suggestionBox; model: bookEditorDlg.suggestions; Layout.fillWidth: true; enabled: count > 0 }
+                Button {
+                    text: tx("book.apply_suggestion")
+                    enabled: suggestionBox.count > 0 && uncertainWords.count > 0 && bookText.selectedText === uncertainWords.model[uncertainWords.currentIndex].word
+                    onClicked: {
+                        var start = bookText.selectionStart
+                        var end = bookText.selectionEnd
+                        bookText.remove(start, end)
+                        bookText.insert(start, suggestionBox.currentText)
+                    }
+                }
+                Button {
+                    text: tx("book.dictionary_add")
+                    enabled: bookText.selectedText.length > 0 && bookText.selectedText.length <= 64
+                    onClicked: pdfTools.addBookDictionaryWord(bookEditorDlg.folder, bookText.selectedText)
+                }
+                Button { text: tx("book.replace_all"); enabled: !pdfTools.busy; onClicked: bookReplaceDlg.open() }
+                Button { text: tx("book.rerun"); enabled: !pdfTools.busy; onClicked: bookRerunDlg.open() }
+                Button { text: tx("book.restore"); enabled: !!bookEditorDlg.pageData.history && bookEditorDlg.pageData.history.length > 0; onClicked: bookRestoreDlg.open() }
             }
             RowLayout {
                 Layout.fillHeight: true
@@ -1392,7 +1482,12 @@ ApplicationWindow {
                         wrapMode: TextEdit.Wrap
                         textFormat: TextEdit.PlainText
                         placeholderText: tx("book.not_processed")
-                        onTextChanged: if (!bookEditorDlg.loading && !readOnly) bookEditorDlg.dirty = true
+                        onTextChanged: {
+                            if (!bookEditorDlg.loading && !readOnly) {
+                                bookEditorDlg.dirty = true
+                                bookAutosave.restart()
+                            }
+                        }
                     }
                 }
             }

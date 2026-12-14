@@ -209,6 +209,16 @@ int main(int argc, char *argv[])
         if (!tools.saveBookPage(folder, 0, edited) ||
             !tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150) ||
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
+        if (!BookProject::addDictionaryWord(folder, QStringLiteral("Invoice")) ||
+            !BookProject::suggest(folder, 0, QStringLiteral("Invoce")).contains(QStringLiteral("Invoice"))) return EXIT_FAILURE;
+        if (!tools.saveBookPage(folder, 0, QStringLiteral("MaenPDF temporary revision")) ||
+            !tools.restoreBookRevision(folder, 0) ||
+            tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
+        int replacementCount = 0, changedPages = 0;
+        if (!BookProject::replaceAll(folder, edited, QStringLiteral("MaenPDF replaced"), replacementCount, changedPages) ||
+            replacementCount != 1 || changedPages != 1 ||
+            !tools.restoreBookRevision(folder, 0) ||
+            tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
         if (!tools.saveBookLayout(folder, 1, detected.toVariantList())) return EXIT_FAILURE;
         if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.docx")), QStringLiteral("docx")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("digital.pdf")), QStringLiteral("pdf")) ||
