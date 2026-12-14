@@ -72,6 +72,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Selected pages and Word paper settings verification failed' }
     python (Join-Path $PSScriptRoot '../tests/check_book_exports.py') $bookFolder
     if ($LASTEXITCODE -ne 0) { throw 'HTML/EPUB/ODT verification failed' }
+    python (Join-Path $PSScriptRoot '../tests/check_book_figures.py') $bookFolder
+    if ($LASTEXITCODE -ne 0) { throw 'Illustration export verification failed' }
 } catch {
     Write-Host "::error::$($_.Exception.Message)"
     if (Test-Path -LiteralPath $log) {

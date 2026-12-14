@@ -21,6 +21,8 @@
 #include <QTextTable>
 #include <QTextTableFormat>
 #include <QTextCharFormat>
+#include <QTextImageFormat>
+#include <QImageReader>
 #include <QColor>
 #include <QTransform>
 #include <QPolygonF>
@@ -39,6 +41,18 @@
 namespace {
 constexpr qint64 maxPageBytes = 32 * 1024 * 1024;
 constexpr qint64 maxBookText = 64 * 1024 * 1024;
+struct ExportFigure { QByteArray png; QSize pixels; };
+bool figureRect(const QJsonArray &values, QRectF &rect) {
+    if (values.size() != 4) return false;
+    for (const QJsonValue &value : values)
+        if (!value.isDouble() || !std::isfinite(value.toDouble())) return false;
+    const double x = values.at(0).toDouble(), y = values.at(1).toDouble();
+    const double w = values.at(2).toDouble(), h = values.at(3).toDouble();
+    if (x < 0 || y < 0 || w < 0.01 || h < 0.01 || x + w > 1.000001 || y + h > 1.000001) return false;
+    rect = QRectF(x, y, w, h);
+    return true;
+}
+QString figureName(int index) { return QStringLiteral("figure-%1.png").arg(index + 1); }
 struct ExportSettings {
     int first = 1;
     int last = 1;
@@ -220,12 +234,60 @@ void writeTable(QXmlStreamWriter &xml, const QJsonArray &rows, int contentWidth)
     }
     xml.writeEndElement();
 }
-bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const ExportSettings &settings) {
+void writeDocxFigure(QXmlStreamWriter &xml, int index, const ExportFigure &figure, const ExportSettings &settings) {
+    const double mm = qMin(settings.paperMm.width() - 2 * settings.margin,
+        qMin(figure.pixels.width() * 25.4 / 150.0,
+             (settings.paperMm.height() - 2 * settings.margin - 12) * figure.pixels.width() / figure.pixels.height()));
+    const QString cx = QString::number(qRound64(mm * 36000.0));
+    const QString cy = QString::number(qRound64(mm * 36000.0 * figure.pixels.height() / figure.pixels.width()));
+    const QString id = QString::number(index + 1), name = figureName(index);
+    xml.writeStartElement(QStringLiteral("w:p"));
+    xml.writeStartElement(QStringLiteral("w:r"));
+    xml.writeStartElement(QStringLiteral("w:drawing"));
+    xml.writeStartElement(QStringLiteral("wp:inline"));
+    xml.writeEmptyElement(QStringLiteral("wp:extent"));
+    xml.writeAttribute(QStringLiteral("cx"), cx); xml.writeAttribute(QStringLiteral("cy"), cy);
+    xml.writeEmptyElement(QStringLiteral("wp:docPr"));
+    xml.writeAttribute(QStringLiteral("id"), id); xml.writeAttribute(QStringLiteral("name"), name);
+    xml.writeStartElement(QStringLiteral("a:graphic"));
+    xml.writeStartElement(QStringLiteral("a:graphicData"));
+    xml.writeAttribute(QStringLiteral("uri"), QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/picture"));
+    xml.writeStartElement(QStringLiteral("pic:pic"));
+    xml.writeStartElement(QStringLiteral("pic:nvPicPr"));
+    xml.writeEmptyElement(QStringLiteral("pic:cNvPr"));
+    xml.writeAttribute(QStringLiteral("id"), id); xml.writeAttribute(QStringLiteral("name"), name);
+    xml.writeEmptyElement(QStringLiteral("pic:cNvPicPr"));
+    xml.writeEndElement();
+    xml.writeStartElement(QStringLiteral("pic:blipFill"));
+    xml.writeEmptyElement(QStringLiteral("a:blip"));
+    xml.writeAttribute(QStringLiteral("r:embed"), QStringLiteral("rId") + id);
+    xml.writeStartElement(QStringLiteral("a:stretch"));
+    xml.writeEmptyElement(QStringLiteral("a:fillRect"));
+    xml.writeEndElement(); xml.writeEndElement();
+    xml.writeStartElement(QStringLiteral("pic:spPr"));
+    xml.writeStartElement(QStringLiteral("a:xfrm"));
+    xml.writeEmptyElement(QStringLiteral("a:off"));
+    xml.writeAttribute(QStringLiteral("x"), QStringLiteral("0")); xml.writeAttribute(QStringLiteral("y"), QStringLiteral("0"));
+    xml.writeEmptyElement(QStringLiteral("a:ext"));
+    xml.writeAttribute(QStringLiteral("cx"), cx); xml.writeAttribute(QStringLiteral("cy"), cy);
+    xml.writeEndElement();
+    xml.writeStartElement(QStringLiteral("a:prstGeom"));
+    xml.writeAttribute(QStringLiteral("prst"), QStringLiteral("rect"));
+    xml.writeEmptyElement(QStringLiteral("a:avLst"));
+    xml.writeEndElement(); xml.writeEndElement();
+    xml.writeEndElement(); xml.writeEndElement(); xml.writeEndElement();
+    xml.writeEndElement(); xml.writeEndElement(); xml.writeEndElement(); xml.writeEndElement();
+}
+bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const ExportSettings &settings, const QList<ExportFigure> &figures) {
     QByteArray document;
     QXmlStreamWriter xml(&document);
     xml.writeStartDocument();
     xml.writeStartElement(QStringLiteral("w:document"));
     xml.writeNamespace(QStringLiteral("http://schemas.openxmlformats.org/wordprocessingml/2006/main"), QStringLiteral("w"));
+    xml.writeNamespace(QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"), QStringLiteral("wp"));
+    xml.writeNamespace(QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/main"), QStringLiteral("a"));
+    xml.writeNamespace(QStringLiteral("http://schemas.openxmlformats.org/drawingml/2006/picture"), QStringLiteral("pic"));
+    xml.writeNamespace(QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships"), QStringLiteral("r"));
     xml.writeStartElement(QStringLiteral("w:body"));
     for (qsizetype index = 0; index < pages.size(); ++index) {
         if (index) {
@@ -239,7 +301,10 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const Expo
         for (const QJsonValue &value : pages.at(index)) {
             const QJsonObject item = value.toObject();
             const QString type = item.value(QStringLiteral("type")).toString();
-            if (type == QStringLiteral("table"))
+            if (type == QStringLiteral("figure")) {
+                const int i = item.value(QStringLiteral("figureIndex")).toInt();
+                writeDocxFigure(xml, i, figures.at(i), settings);
+            } else if (type == QStringLiteral("table"))
                 writeTable(xml, item.value(QStringLiteral("rows")).toArray(), twips(settings.paperMm.width() - 2 * settings.margin));
             else
                 writeParagraph(xml, item.value(QStringLiteral("text")).toString(), effectiveStyle(item));
@@ -261,14 +326,33 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const Expo
     xml.writeEndDocument();
     if (xml.hasError()) return false;
     QVector<ZipEntry> entries{
-        {"[Content_Types].xml", R"(<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>)"},
+        {"[Content_Types].xml", R"(<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>)"},
         {"_rels/.rels", R"(<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>)"},
         {"word/document.xml", document}
     };
+    if (!figures.isEmpty()) {
+        QByteArray relationships;
+        QXmlStreamWriter rel(&relationships);
+        rel.writeStartDocument();
+        rel.writeStartElement(QStringLiteral("Relationships"));
+        rel.writeDefaultNamespace(QStringLiteral("http://schemas.openxmlformats.org/package/2006/relationships"));
+        for (int i = 0; i < figures.size(); ++i) {
+            const QString name = figureName(i);
+            rel.writeEmptyElement(QStringLiteral("Relationship"));
+            rel.writeAttribute(QStringLiteral("Id"), QStringLiteral("rId%1").arg(i + 1));
+            rel.writeAttribute(QStringLiteral("Type"), QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"));
+            rel.writeAttribute(QStringLiteral("Target"), QStringLiteral("media/") + name);
+            entries.append({(QStringLiteral("word/media/") + name).toUtf8(), figures.at(i).png});
+        }
+        rel.writeEndElement();
+        rel.writeEndDocument();
+        if (rel.hasError()) return false;
+        entries.append({"word/_rels/document.xml.rels", relationships});
+    }
     return writeStoredZip(output, entries);
 }
 
-QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub) {
+QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<ExportFigure> &figures) {
     QByteArray output;
     QXmlStreamWriter xml(&output);
     xml.writeStartDocument();
@@ -310,7 +394,14 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub) {
         for (const QJsonValue &value : pages.at(page)) {
             const QJsonObject item = value.toObject();
             const QString type = item.value(QStringLiteral("type")).toString();
-            if (type == QStringLiteral("table")) {
+            if (type == QStringLiteral("figure")) {
+                const int i = item.value(QStringLiteral("figureIndex")).toInt();
+                xml.writeEmptyElement(QStringLiteral("img"));
+                xml.writeAttribute(QStringLiteral("alt"), QStringLiteral("Source illustration"));
+                xml.writeAttribute(QStringLiteral("style"), QStringLiteral("max-width:100%;height:auto"));
+                xml.writeAttribute(QStringLiteral("src"), epub ? figureName(i) :
+                    QStringLiteral("data:image/png;base64,") + QString::fromLatin1(figures.at(i).png.toBase64()));
+            } else if (type == QStringLiteral("table")) {
                 xml.writeStartElement(QStringLiteral("table"));
                 xml.writeStartElement(QStringLiteral("tbody"));
                 for (const QJsonValue &row : item.value(QStringLiteral("rows")).toArray()) {
@@ -330,12 +421,11 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub) {
     xml.writeEndElement();
     xml.writeEndElement();
     xml.writeEndDocument();
-    Q_UNUSED(epub);
     if (xml.hasError() || output.size() > 128LL * 1024 * 1024) return {};
     return output;
 }
-bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QString &languageCodes) {
-    const QByteArray content = bookXhtml(pages, true);
+bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QString &languageCodes, const QList<ExportFigure> &figures) {
+    const QByteArray content = bookXhtml(pages, true, figures);
     if (content.isEmpty()) return false;
     const QString id = QStringLiteral("urn:uuid:") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     QByteArray opf;
@@ -371,6 +461,12 @@ bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QStr
     xml.writeAttribute(QStringLiteral("href"), QStringLiteral("nav.xhtml"));
     xml.writeAttribute(QStringLiteral("media-type"), QStringLiteral("application/xhtml+xml"));
     xml.writeAttribute(QStringLiteral("properties"), QStringLiteral("nav"));
+    for (int i = 0; i < figures.size(); ++i) {
+        xml.writeEmptyElement(QStringLiteral("item"));
+        xml.writeAttribute(QStringLiteral("id"), QStringLiteral("figure-%1").arg(i + 1));
+        xml.writeAttribute(QStringLiteral("href"), figureName(i));
+        xml.writeAttribute(QStringLiteral("media-type"), QStringLiteral("image/png"));
+    }
     xml.writeEndElement();
     xml.writeStartElement(QStringLiteral("spine"));
     xml.writeEmptyElement(QStringLiteral("itemref"));
@@ -408,13 +504,16 @@ bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QStr
     n.writeEndElement();
     n.writeEndDocument();
     if (n.hasError()) return false;
-    return writeStoredZip(output, {
+    QVector<ZipEntry> entries{
         {"mimetype", "application/epub+zip"},
         {"META-INF/container.xml", R"(<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>)"},
         {"OEBPS/package.opf", opf},
         {"OEBPS/book.xhtml", content},
         {"OEBPS/nav.xhtml", nav}
-    });
+    };
+    for (int i = 0; i < figures.size(); ++i)
+        entries.append({(QStringLiteral("OEBPS/") + figureName(i)).toUtf8(), figures.at(i).png});
+    return writeStoredZip(output, entries);
 }
 }
 
@@ -852,6 +951,31 @@ bool markReviewed(const QString &folder, int index, bool reviewed) {
     record.insert(QStringLiteral("reviewed"), reviewed);
     return writeObject(path, record);
 }
+bool addFigure(const QString &folder, int index, const QVariantList &rect) {
+    if (page(folder, index).isEmpty()) return false;
+    const QJsonArray values = QJsonArray::fromVariantList(rect);
+    QRectF validated;
+    if (!figureRect(values, validated)) return false;
+    const QString path = pagePath(folder, index, QStringLiteral("json"));
+    QJsonObject record = readObject(path);
+    QJsonArray figures = record.value(QStringLiteral("figures")).toArray();
+    if (figures.size() >= 16) return false;
+    figures.append(values);
+    record.insert(QStringLiteral("figures"), figures);
+    record.insert(QStringLiteral("reviewed"), false);
+    return writeObject(path, record);
+}
+bool removeLastFigure(const QString &folder, int index) {
+    if (page(folder, index).isEmpty()) return false;
+    const QString path = pagePath(folder, index, QStringLiteral("json"));
+    QJsonObject record = readObject(path);
+    QJsonArray figures = record.value(QStringLiteral("figures")).toArray();
+    if (figures.isEmpty()) return false;
+    figures.removeLast();
+    record.insert(QStringLiteral("figures"), figures);
+    record.insert(QStringLiteral("reviewed"), false);
+    return writeObject(path, record);
+}
 void rememberPrevious(QJsonObject &next, const QJsonObject &previous) {
     if (previous.isEmpty()) return;
     QJsonArray history = previous.value(QStringLiteral("history")).toArray();
@@ -1023,7 +1147,8 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     QStringList texts;
     QList<QJsonArray> structuredPages;
     const bool structured = format.startsWith(QStringLiteral("structured-"));
-    qint64 total = 0, structureBytes = 0;
+    qint64 total = 0, structureBytes = 0, figureBytes = 0, figurePixels = 0;
+    QList<ExportFigure> figures;
     for (int i = settings.first - 1; i < settings.last; ++i) {
         const QVariantMap record = page(folder, i);
         if (record.isEmpty()) return false;
@@ -1046,19 +1171,46 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                 selected.replace(j, region);
             }
         }
+        const QVariantList regions = record.value(QStringLiteral("figures")).toList();
+        if (regions.size() > 16) return false;
+        if (!regions.isEmpty() && format != QStringLiteral("txt")) {
+            QImageReader reader(pagePath(folder, i, QStringLiteral("png")));
+            const QSize size = reader.size();
+            if (!size.isValid() || qint64(size.width()) * size.height() > 16000000) return false;
+            const QImage source = reader.read();
+            if (source.isNull()) return false;
+            for (const QVariant &value : regions) {
+                QRectF rect;
+                if (!figureRect(QJsonArray::fromVariantList(value.toList()), rect)) return false;
+                const QRect crop = QRectF(rect.x()*size.width(), rect.y()*size.height(),
+                    rect.width()*size.width(), rect.height()*size.height()).toAlignedRect().intersected(source.rect());
+                if (crop.width() < 2 || crop.height() < 2 || figures.size() >= 1000) return false;
+                const QImage image = source.copy(crop);
+                figurePixels += qint64(image.width()) * image.height();
+                if (figurePixels > 16000000) return false;
+                QByteArray png;
+                QBuffer buffer(&png);
+                if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG")) return false;
+                figureBytes += png.size();
+                if (figureBytes > 32LL * 1024 * 1024) return false;
+                selected.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("figure")},
+                    {QStringLiteral("figureIndex"), int(figures.size())}});
+                figures.append({png, image.size()});
+            }
+        }
         structureBytes += QJsonDocument(selected).toJson(QJsonDocument::Compact).size();
         if (structureBytes > maxBookText) return false;
         structuredPages << selected;
     }
-    if (format.endsWith(QStringLiteral("docx"))) return writeDocx(output, structuredPages, settings);
+    if (format.endsWith(QStringLiteral("docx"))) return writeDocx(output, structuredPages, settings, figures);
     if (format == QStringLiteral("txt"))
         return writeBytes(output, texts.join(QStringLiteral("\n\f\n")).toUtf8());
     if (format == QStringLiteral("html")) {
-        const QByteArray html = bookXhtml(structuredPages, false);
+        const QByteArray html = bookXhtml(structuredPages, false, figures);
         return !html.isEmpty() && writeBytes(output, html);
     }
     if (format == QStringLiteral("epub"))
-        return writeEpub(output, structuredPages, project.value(QStringLiteral("languages")).toString());
+        return writeEpub(output, structuredPages, project.value(QStringLiteral("languages")).toString(), figures);
     const bool odt = format == QStringLiteral("odt");
     if (!odt && !format.endsWith(QStringLiteral("pdf"))) return false;
     QSaveFile file(output);
@@ -1079,7 +1231,22 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                 const QString kind = item.value(QStringLiteral("type")).toString();
                 if (!first) cursor.insertBlock(QTextBlockFormat(), QTextCharFormat());
                 first = false;
-                if (kind == QStringLiteral("table")) {
+                if (kind == QStringLiteral("figure")) {
+                    const int number = item.value(QStringLiteral("figureIndex")).toInt();
+                    const ExportFigure &figure = figures.at(number);
+                    const QImage image = QImage::fromData(figure.png, "PNG");
+                    if (image.isNull()) return false;
+                    const QString name = QStringLiteral("maenpdf:/") + figureName(number);
+                    doc.addResource(QTextDocument::ImageResource, QUrl(name), image);
+                    const double maxWidth = (settings.paperMm.width() - 2 * settings.margin) * 96.0 / 25.4;
+                    const double maxHeight = (settings.paperMm.height() - 2 * settings.margin - 12) * 96.0 / 25.4;
+                    const double scale = qMin(96.0/150.0, qMin(maxWidth/image.width(), maxHeight/image.height()));
+                    QTextImageFormat imageFormat;
+                    imageFormat.setName(name);
+                    imageFormat.setWidth(image.width() * scale);
+                    imageFormat.setHeight(image.height() * scale);
+                    cursor.insertImage(imageFormat);
+                } else if (kind == QStringLiteral("table")) {
                     const QJsonArray rows = item.value(QStringLiteral("rows")).toArray();
                     QTextTableFormat tableFormat;
                     tableFormat.setBorder(0.7);

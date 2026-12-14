@@ -556,5 +556,11 @@
   "book.enhance_binary": "Adaptive black and white",
   "book.enhance_note": "Optional grayscale filters may remove fine detail. Review the processed preview; the source remains unchanged.",
   "book.similar_photo": "Possibly similar photo",
-  "book.filename_gap": "Filename number gap: %1"
+  "book.filename_gap": "Filename number gap: %1",
+  "book.figures": "Preserve illustrations",
+  "book.figure_note": "Click opposite corners of a picture, formula or other complex region in the source scan. Added crops appear after this page's editable text in document exports; TXT remains text-only. Green outlines show saved regions. This does not recognize equations or reconstruct the original layout.",
+  "book.figure_count": "Saved image regions: %1",
+  "book.figure_add": "Save region",
+  "book.figure_remove": "Remove last region",
+  "book.error.figure": "Could not save the image region. Check the selection and project limits."
 }

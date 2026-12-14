@@ -513,6 +513,16 @@ int main(int argc, char *argv[])
         QVariantMap invalid = selection;
         invalid.insert(QStringLiteral("last"), 9999);
         if (tools.exportBook(folder, selectedPdf, QStringLiteral("pdf"), invalid)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_FIGURES"));
+        if (!BookProject::addFigure(folder, 0, {0.1,0.1,0.35,0.35}) ||
+            BookProject::addFigure(folder, 0, {0.9,0.9,0.3,0.3}) ||
+            tools.bookPage(folder,0).value(QStringLiteral("figures")).toList().size() != 1) return EXIT_FAILURE;
+        for (const QString &format : {QStringLiteral("docx"), QStringLiteral("html"), QStringLiteral("epub"),
+                                     QStringLiteral("odt"), QStringLiteral("pdf")})
+            if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("illustrated.") + format), format))
+                return EXIT_FAILURE;
+        if (!BookProject::removeLastFigure(folder,0) ||
+            !tools.bookPage(folder,0).value(QStringLiteral("figures")).toList().isEmpty()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_REVIEW_QUEUE"));
         const QString reviewPath = BookProject::pagePath(folder, 0, QStringLiteral("json"));
         QJsonObject reviewRecord = BookProject::readObject(reviewPath);

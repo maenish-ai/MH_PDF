@@ -1399,6 +1399,104 @@ ApplicationWindow {
         onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format, bookExportSettings)
     }
     Dialog {
+        id: bookFigureDlg
+        property var corners: []
+        title: tx("book.figures")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 60, 780)
+        height: Math.min(win.height - 60, 680)
+        standardButtons: Dialog.NoButton
+        onOpened: corners = []
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.figure_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.figure_count", [(bookEditorDlg.pageData.figures || []).length]) }
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Image {
+                    id: figureImage
+                    anchors.fill: parent
+                    source: bookFigureDlg.visible ? bookEditorDlg.pageData.preview || "" : ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                }
+                Canvas {
+                    id: figureOverlay
+                    anchors.fill: parent
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        var w = figureImage.paintedWidth, h = figureImage.paintedHeight
+                        var dx = (width-w)/2, dy = (height-h)/2
+                        ctx.lineWidth = 2
+                        ctx.strokeStyle = "#16803c"
+                        var saved = bookEditorDlg.pageData.figures || []
+                        for (var i = 0; i < saved.length; ++i) {
+                            var r = saved[i]
+                            ctx.strokeRect(dx+r[0]*w, dy+r[1]*h, r[2]*w, r[3]*h)
+                        }
+                        var p = bookFigureDlg.corners
+                        ctx.strokeStyle = "#2563eb"
+                        if (p.length === 2) ctx.strokeRect(dx+p[0]*w-3,dy+p[1]*h-3,6,6)
+                        if (p.length === 4) ctx.strokeRect(dx+Math.min(p[0],p[2])*w,dy+Math.min(p[1],p[3])*h,
+                            Math.abs(p[0]-p[2])*w,Math.abs(p[1]-p[3])*h)
+                    }
+                    Connections {
+                        target: bookFigureDlg
+                        function onCornersChanged() { figureOverlay.requestPaint() }
+                    }
+                    Connections {
+                        target: bookEditorDlg
+                        function onPageDataChanged() { figureOverlay.requestPaint() }
+                    }
+                    Connections {
+                        target: figureImage
+                        function onPaintedWidthChanged() { figureOverlay.requestPaint() }
+                        function onPaintedHeightChanged() { figureOverlay.requestPaint() }
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: figureImage.status === Image.Ready
+                    onClicked: function(mouse) {
+                        var w = figureImage.paintedWidth, h = figureImage.paintedHeight
+                        if (w <= 0 || h <= 0) return
+                        var x = (mouse.x-(width-w)/2)/w, y = (mouse.y-(height-h)/2)/h
+                        if (x < 0 || y < 0 || x > 1 || y > 1) return
+                        bookFigureDlg.corners = bookFigureDlg.corners.length === 2 ?
+                            bookFigureDlg.corners.concat([x,y]) : [x,y]
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.figure_add")
+                enabled: bookFigureDlg.corners.length === 4 && !pdfTools.busy
+                onClicked: {
+                    var p = bookFigureDlg.corners
+                    var rect = [Math.min(p[0],p[2]),Math.min(p[1],p[3]),Math.abs(p[0]-p[2]),Math.abs(p[1]-p[3])]
+                    if (pdfTools.addBookFigure(bookEditorDlg.folder, bookEditorDlg.index, rect)) {
+                        bookFigureDlg.corners = []
+                        bookEditorDlg.loadPage(bookEditorDlg.index)
+                    }
+                }
+            }
+            Button {
+                text: tx("book.figure_remove")
+                enabled: (bookEditorDlg.pageData.figures || []).length > 0 && !pdfTools.busy
+                onClicked: {
+                    if (pdfTools.removeLastBookFigure(bookEditorDlg.folder, bookEditorDlg.index))
+                        bookEditorDlg.loadPage(bookEditorDlg.index)
+                }
+            }
+            Button { text: tx("dialog.close"); onClicked: bookFigureDlg.close() }
+        }
+    }
+    Dialog {
         id: bookGeometryDlg
         property var points: []
         property bool noSuggestion: false
@@ -1902,6 +2000,11 @@ ApplicationWindow {
                 Button { text: tx("book.replace_all"); enabled: !pdfTools.busy; onClicked: bookReplaceDlg.open() }
                 Button { text: tx("book.rerun"); enabled: !pdfTools.busy; onClicked: bookRerunDlg.open() }
                 Button { text: tx("book.geometry"); enabled: !pdfTools.busy && !!bookEditorDlg.pageData.preview; onClicked: bookGeometryDlg.begin() }
+                Button {
+                    text: tx("book.figures")
+                    enabled: !pdfTools.busy && !!bookEditorDlg.pageData.preview
+                    onClicked: { if (bookEditorDlg.savePage()) bookFigureDlg.open() }
+                }
                 Button { text: tx("book.restore"); enabled: !!bookEditorDlg.pageData.history && bookEditorDlg.pageData.history.length > 0; onClicked: bookRestoreDlg.open() }
             }
             RowLayout {

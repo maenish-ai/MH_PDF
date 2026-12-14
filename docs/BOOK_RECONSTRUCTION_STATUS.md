@@ -137,6 +137,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - These are hints only; filenames do not establish missing book pages and similar layouts may produce false positives. Nothing is deleted automatically.
 - Native fixture uses separate files with slightly different brightness and a filename gap. Perceptual matching over an entire book and validation against real page content remain open.
 
+## Batch 19: preserve original illustration regions
+
+- Explicit rectangular region selection from the original page preview, persisted separately from OCR text and layout. Re-recognition retains these regions. Remove the last saved region without modifying the source.
+- Embed cropped PNGs as independent images at the end of the corresponding page's reconstructed text: DOCX DrawingML with media relationships, HTML inline data, EPUB manifest assets, and Qt PDF/ODT document images. TXT remains text-only.
+- Up to 16 regions per page, 1000 per export, 16 million aggregate cropped pixels and 32 MiB compressed image data. Fail rather than silently omit image content if limits are exceeded.
+- Native smoke and package parsing verify distinct images plus editable text. External application rendering and real photographed figures still require validation. No automatic figure detection or mathematical equation transcription claim.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

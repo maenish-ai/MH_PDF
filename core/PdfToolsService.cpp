@@ -712,6 +712,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 {QStringLiteral("originalText"), recognized}, {QStringLiteral("text"), recognized},
                 {QStringLiteral("lowConfidence"), low}, {QStringLiteral("words"), words},
                 {QStringLiteral("layout"), BookLayout::analyze(words, layoutImage)}};
+            record.insert(QStringLiteral("figures"), previous.value(QStringLiteral("figures")).toArray());
             record.insert(QStringLiteral("segmentation"), mode);
             record.insert(QStringLiteral("rotation"), selectedRotation);
             record.insert(QStringLiteral("enhancement"), selectedEnhancement);
@@ -999,6 +1000,18 @@ bool PdfToolsService::startBookReviewQueue(const QString &folder) {
         if (BookProject::manifest(path).isEmpty()) { fail(QStringLiteral("book.error.folder")); return; }
         emit bookReviewReady(BookProject::reviewQueue(path));
     });
+}
+bool PdfToolsService::addBookFigure(const QString &folder, int page, const QVariantList &rect) {
+    if (busy() || !BookProject::addFigure(normalizePath(folder), page, rect)) {
+        fail(QStringLiteral("book.error.figure")); return false;
+    }
+    return true;
+}
+bool PdfToolsService::removeLastBookFigure(const QString &folder, int page) {
+    if (busy() || !BookProject::removeLastFigure(normalizePath(folder), page)) {
+        fail(QStringLiteral("book.error.figure")); return false;
+    }
+    return true;
 }
 bool PdfToolsService::markBookReviewed(const QString &folder, int page, bool reviewed) {
     if (busy() || !BookProject::markReviewed(normalizePath(folder), page, reviewed)) {

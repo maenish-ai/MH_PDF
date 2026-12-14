@@ -22,6 +22,8 @@ bool writePreview(const QString &path, const QImage &image);
 QVariantMap page(const QString &folder, int index);
 QVariantList reviewQueue(const QString &folder);
 bool markReviewed(const QString &folder, int index, bool reviewed);
+bool addFigure(const QString &folder, int index, const QVariantList &rect);
+bool removeLastFigure(const QString &folder, int index);
 void rememberPrevious(QJsonObject &next, const QJsonObject &previous);
 bool edit(const QString &folder, int index, const QString &text);
 bool restorePrevious(const QString &folder, int index);
