@@ -627,6 +627,11 @@ QImage rectifyScan(const QImage &source, const QVariantList &corners) {
     if (!painter.end()) return {};
     return result;
 }
+QImage rotateScan(const QImage &source, int degrees) {
+    if (source.isNull() || (degrees != 0 && degrees != 90 && degrees != 180 && degrees != 270)) return {};
+    if (degrees == 0) return source;
+    return source.transformed(QTransform().rotate(degrees), Qt::FastTransformation);
+}
 QImage cleanScan(const QImage &source) {
     if (source.isNull()) return {};
     const QImage gray = source.convertToFormat(QImage::Format_Grayscale8);

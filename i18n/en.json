@@ -546,5 +546,7 @@
   "book.review_clear": "No flagged pages remain in this queue.",
   "book.review_empty": "Empty recognized text",
   "book.review_mark": "Mark reviewed",
-  "book.review_reopen": "Reopen review"
+  "book.review_reopen": "Reopen review",
+  "book.rotation": "Rotation after crop (clockwise)",
+  "book.reset_crop": "Reset manual perspective crop"
 }

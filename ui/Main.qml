@@ -1497,7 +1497,7 @@ ApplicationWindow {
                 enabled: bookGeometryDlg.points.length === 8 && !pdfTools.busy
                 onClicked: {
                     if (!bookEditorDlg.savePage() || !requireProvider("tesseract")) return
-                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points, 0)) {
+                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points, 0, -1, false)) {
                         bookGeometryDlg.close()
                         bookEditorDlg.close()
                     }
@@ -1553,12 +1553,24 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 model: [tx("book.ocr_keep"), tx("book.ocr_auto"), tx("book.ocr_block"), tx("book.ocr_sparse")]
             }
+            Label { text: tx("book.rotation") }
+            ComboBox {
+                id: bookRotation
+                Layout.fillWidth: true
+                model: [tx("book.ocr_keep"), "0°", "90°", "180°", "270°"]
+            }
+            CheckBox { id: bookResetCrop; text: tx("book.reset_crop"); Layout.fillWidth: true }
         }
-        onOpened: bookOcrMode.currentIndex = 0
+        onOpened: {
+            bookOcrMode.currentIndex = 0
+            bookRotation.currentIndex = 0
+            bookResetCrop.checked = false
+        }
         onAccepted: {
             var modes = [0, 3, 6, 11]
+            var rotations = [-1, 0, 90, 180, 270]
             if (bookEditorDlg.savePage() && requireProvider("tesseract") &&
-                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex]))
+                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked))
                 bookEditorDlg.close()
         }
     }

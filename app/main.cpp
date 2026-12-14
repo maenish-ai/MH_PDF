@@ -366,6 +366,14 @@ int main(int argc, char *argv[])
             qGray(rectified.pixel(rectified.width() / 2, rectified.height() / 2)) < 240 ||
             qGray(geometry.pixel(0, 0)) != 0 ||
             !BookProject::rectifyScan(geometry, {0.2, 0.2, 0.8, 0.8, 0.8, 0.2, 0.2, 0.8}).isNull()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_ROTATION"));
+        QImage direction(120, 80, QImage::Format_RGB32);
+        direction.fill(Qt::white);
+        direction.setPixelColor(0, 0, Qt::red);
+        const QImage rotated = BookProject::rotateScan(direction, 90);
+        if (rotated.size() != QSize(80, 120) || rotated.pixelColor(79, 0) != QColor(Qt::red) ||
+            direction.pixelColor(0, 0) != QColor(Qt::red) ||
+            !BookProject::rotateScan(direction, 13).isNull()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_PAGE_BOUNDARY"));
         QImage photographed(480, 640, QImage::Format_RGB32);
         photographed.fill(QColor(35, 35, 35));

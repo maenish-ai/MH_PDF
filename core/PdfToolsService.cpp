@@ -567,7 +567,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
 }
 
 bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
-                                    const QString &languages, int dpi, bool clean, int targetPage, const QVariantList &corners, int segmentation) {
+                                    const QString &languages, int dpi, bool clean, int targetPage, const QVariantList &corners, int segmentation, int rotation, bool resetCorners) {
     // Direct command-line tests are independent runs; the async wrapper already
     // owns cancellation state while busy.
     if (!busy()) m_cancelBook.store(false);
@@ -621,7 +621,9 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                existing.value(QStringLiteral("dpi")).toInt() != dpi || existing.value(QStringLiteral("clean")).toBool() != clean) {
         fail(QStringLiteral("book.error.mismatch")); return false;
     }
-    if ((segmentation != 0 && segmentation != 3 && segmentation != 6 && segmentation != 11) ||
+    if ((rotation != -1 && rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270) ||
+        (resetCorners && (!corners.isEmpty() || targetPage < 0)) ||
+        (segmentation != 0 && segmentation != 3 && segmentation != 6 && segmentation != 11) ||
         targetPage >= document.pageCount() || targetPage < -1 ||
         (!corners.isEmpty() && (corners.size() != 8 || targetPage < 0))) {
         fail(QStringLiteral("book.error.folder")); return false;
@@ -640,8 +642,11 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             const QJsonObject previous = BookProject::readObject(recordPath);
             const int savedMode = previous.value(QStringLiteral("segmentation")).toInt();
             const int mode = segmentation ? segmentation : (savedMode == 6 || savedMode == 11 ? savedMode : 3);
-            const QVariantList selectedCorners = !corners.isEmpty() ? corners :
-                previous.value(QStringLiteral("corners")).toArray().toVariantList();
+            const QVariantList selectedCorners = resetCorners ? QVariantList() : (!corners.isEmpty() ? corners :
+                previous.value(QStringLiteral("corners")).toArray().toVariantList());
+            const int savedRotation = previous.value(QStringLiteral("rotation")).toInt();
+            const int selectedRotation = rotation >= 0 ? rotation :
+                (savedRotation == 90 || savedRotation == 180 || savedRotation == 270 ? savedRotation : 0);
             const QImage image = document.render(page, renderSize(document, page, dpi));
             const QString preview = BookProject::pagePath(folder, page, QStringLiteral("png"));
             if (image.isNull() || !BookProject::writePreview(preview, image)) {
@@ -653,8 +658,9 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 layoutImage = BookProject::rectifyScan(layoutImage, selectedCorners);
                 if (layoutImage.isNull()) { fail(QStringLiteral("book.error.geometry")); return false; }
             }
+            if (selectedRotation) layoutImage = BookProject::rotateScan(layoutImage, selectedRotation);
             if (clean) layoutImage = BookProject::cleanScan(layoutImage);
-            const bool processed = clean || !selectedCorners.isEmpty();
+            const bool processed = clean || !selectedCorners.isEmpty() || selectedRotation != 0;
             QString processedFile;
             if (processed) {
                 recognitionImage = temporary.filePath(QStringLiteral("processed-%1.png").arg(page));
@@ -703,6 +709,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 {QStringLiteral("lowConfidence"), low}, {QStringLiteral("words"), words},
                 {QStringLiteral("layout"), BookLayout::analyze(words, layoutImage)}};
             record.insert(QStringLiteral("segmentation"), mode);
+            record.insert(QStringLiteral("rotation"), selectedRotation);
             record.insert(QStringLiteral("corners"), QJsonArray::fromVariantList(selectedCorners));
             record.insert(QStringLiteral("processedFile"), processedFile);
             if (targetPage == page) BookProject::rememberPrevious(record, previous);
@@ -874,7 +881,7 @@ QVariantList PdfToolsService::bookSuggestedCorners(const QString &folder, int pa
     reader.setScaledSize(size.scaled(640, 640, Qt::KeepAspectRatio));
     return BookProject::suggestPageCorners(reader.read());
 }
-bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners, int segmentation) {
+bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners, int segmentation, int rotation, bool resetCorners) {
     if (busy()) return false;
     const QString path = normalizePath(folder);
     const QJsonObject project = BookProject::manifest(path);
@@ -887,8 +894,8 @@ bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, co
     const int dpi = project.value(QStringLiteral("dpi")).toInt();
     const bool clean = project.value(QStringLiteral("clean")).toBool();
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, source, path, languages, dpi, clean, page, corners, segmentation] {
-        recognizeBook(source, path, languages, dpi, clean, page, corners, segmentation);
+    return beginAsync(QStringLiteral("bookOcr"), [this, source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners] {
+        recognizeBook(source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners);
     });
 }
 bool PdfToolsService::restoreBookRevision(const QString &folder, int page) {

@@ -114,6 +114,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - CI 49377811420 Android compilation linked both ABIs, but Gradle package dependency downloads failed with HTTP 429. Limit retries to this documented transient error (three attempts total); signing and all validation gates remain required.
 - Previous full CI 49375396904 passed. Repeated synthetic bilingual 200-page benchmark: CER 0.20, WER 0.25, OCR 81641 ms, import 2631 ms, export 40 ms, sampled app peak 46878720 bytes (excludes OCR child processes); preserved checkpoint edit. These are not real-book measurements.
 
+## Batch 16: non-destructive page rotation and crop reset
+
+- Individual page recognition can keep its previous orientation, or select a clockwise 0/90/180/270-degree rotation applied after the saved crop. Orientation persists in the page record.
+- Explicitly reset the manual perspective crop and re-recognize the original page. Source preview remains unchanged; existing text revision recovery continues to apply.
+- Native synthetic pixel-position test checks orientation and rejects unsupported angles. UI and OCR verification pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

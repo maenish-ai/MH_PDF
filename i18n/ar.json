@@ -546,5 +546,7 @@
   "book.review_clear": "لا توجد صفحات معلّمة في القائمة.",
   "book.review_empty": "النص المقروء فارغ",
   "book.review_mark": "تحديد كمراجعة",
-  "book.review_reopen": "إعادة فتح المراجعة"
+  "book.review_reopen": "إعادة فتح المراجعة",
+  "book.rotation": "تدوير بعد القص (مع عقارب الساعة)",
+  "book.reset_crop": "إلغاء تصحيح المنظور والقص اليدوي"
 }
