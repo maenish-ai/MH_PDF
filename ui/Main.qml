@@ -1737,6 +1737,7 @@ ApplicationWindow {
                     required property var modelData
                     width: bookReviewList.width
                     text: (modelData.index + 1) + " — " + (!modelData.processed ? tx("book.not_processed") :
+                          modelData.cropped ? tx("book.auto_crop_review") :
                           modelData.empty ? tx("book.review_empty") : tx("book.low", [modelData.low]))
                     onClicked: {
                         bookEditorDlg.loadPage(modelData.index)

@@ -195,8 +195,9 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 
 - Persist a project-wide automatic-crop setting, off by default, for PDF, photo, folder and archive import. Only newly recognized pages are eligible; use the existing conservative quadrilateral detector, and retain the full source when a safe correction cannot be proposed.
 - Persist the chosen corners and flag automatically cropped pages for review. Manual single-page correction and reset remain available; resume and interrupted-photo recovery retain the project setting.
-- The existing synthetic boundary detector fixture covers the underlying detector, but native verification of the integrated option and real-book validation remain pending.
+- Added an end-to-end native two-page fixture for clear and ambiguous page boundaries, plus review-queue inclusion even with no low-confidence words. Native verification and real-book validation remain pending.
 
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
+

@@ -1151,9 +1151,10 @@ QVariantList reviewQueue(const QString &folder) {
         const bool reviewed = processed && record.value(QStringLiteral("reviewed")).toBool();
         const int low = processed ? qMax(0, record.value(QStringLiteral("lowConfidence")).toInt()) : 0;
         const bool empty = processed && record.value(QStringLiteral("text")).toString().trimmed().isEmpty();
-        if (!processed || (!reviewed && (low > 0 || empty)))
+        const bool cropped = processed && record.value(QStringLiteral("autoCropApplied")).toBool();
+        if (!processed || (!reviewed && (low > 0 || empty || cropped)))
             result.append(QVariantMap{{QStringLiteral("index"), i}, {QStringLiteral("processed"), processed},
-                {QStringLiteral("low"), low}, {QStringLiteral("empty"), empty}});
+                {QStringLiteral("low"), low}, {QStringLiteral("empty"), empty}, {QStringLiteral("cropped"), cropped}});
     }
     return result;
 }

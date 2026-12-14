@@ -476,6 +476,46 @@ int main(int argc, char *argv[])
         QImage ambiguous(200, 300, QImage::Format_RGB32);
         ambiguous.fill(Qt::white);
         if (!BookProject::suggestPageCorners(ambiguous).isEmpty()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_AUTO_CROP"));
+        QTemporaryDir cropTest;
+        if (!cropTest.isValid()) return EXIT_FAILURE;
+        {
+            QPainter painter(&photographed);
+            painter.setPen(Qt::black);
+            QFont cropFont(QStringLiteral("Arial"));
+            cropFont.setPixelSize(24);
+            painter.setFont(cropFont);
+            painter.drawText(QPoint(155,150), QStringLiteral("Crop test"));
+        }
+        {
+            QPainter painter(&ambiguous);
+            painter.setPen(Qt::black);
+            painter.drawText(QPoint(30,100), QStringLiteral("No crop"));
+        }
+        const QString cropPhoto = cropTest.filePath(QStringLiteral("crop.png"));
+        const QString fullPhoto = cropTest.filePath(QStringLiteral("full.png"));
+        const QString cropSource = cropTest.filePath(QStringLiteral("source.pdf"));
+        const QString cropProject = cropTest.filePath(QStringLiteral("project"));
+        if (!photographed.save(cropPhoto,"PNG") || !ambiguous.save(fullPhoto,"PNG") ||
+            !QDir().mkpath(cropProject) || !tools.imagesToPdf({cropPhoto, fullPhoto}, cropSource, 0, true) ||
+            !tools.recognizeBook(cropSource, cropProject, QStringLiteral("eng"), 150, false,
+                -1, {}, 0, -1, false, -1, 999, true)) return EXIT_FAILURE;
+        const QVariantMap cropped = BookProject::page(cropProject,0);
+        const QVariantMap uncropped = BookProject::page(cropProject,1);
+        if (!cropped.value(QStringLiteral("autoCropApplied")).toBool() ||
+            cropped.value(QStringLiteral("corners")).toList().size() != 8 ||
+            uncropped.value(QStringLiteral("autoCropApplied")).toBool() ||
+            !uncropped.value(QStringLiteral("corners")).toList().isEmpty()) return EXIT_FAILURE;
+        const QString cropRecordPath = BookProject::pagePath(cropProject,0,QStringLiteral("json"));
+        QJsonObject cropRecord = BookProject::readObject(cropRecordPath);
+        cropRecord.insert(QStringLiteral("lowConfidence"),0);
+        cropRecord.insert(QStringLiteral("text"),QStringLiteral("Reviewed crop test"));
+        if (!BookProject::writeObject(cropRecordPath,cropRecord)) return EXIT_FAILURE;
+        bool cropFlagged = false;
+        for (const QVariant &value : BookProject::reviewQueue(cropProject))
+            if (value.toMap().value(QStringLiteral("index")).toInt() == 0 &&
+                value.toMap().value(QStringLiteral("cropped")).toBool()) cropFlagged = true;
+        if (!cropFlagged) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_LAYOUT"));
         QImage grid(400, 400, QImage::Format_RGB32);
         grid.fill(Qt::white);

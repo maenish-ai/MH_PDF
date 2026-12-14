@@ -679,6 +679,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             }
             QString recognitionImage = preview;
             QImage layoutImage = image;
+            bool correctedNow = false;
             bool autoCropApplied = !resetCorners && corners.isEmpty() &&
                 previous.value(QStringLiteral("autoCropApplied")).toBool();
             if (autoCrop && targetPage < 0 && previous.isEmpty() && selectedCorners.isEmpty()) {
@@ -689,10 +690,11 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                         selectedCorners = proposed;
                         layoutImage = candidate;
                         autoCropApplied = true;
+                        correctedNow = true;
                     }
                 }
             }
-            if (!selectedCorners.isEmpty() && layoutImage.cacheKey() == image.cacheKey()) {
+            if (!selectedCorners.isEmpty() && !correctedNow) {
                 layoutImage = BookProject::rectifyScan(layoutImage, selectedCorners);
                 if (layoutImage.isNull()) { fail(QStringLiteral("book.error.geometry")); return false; }
             }
