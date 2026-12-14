@@ -175,6 +175,10 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Bounded per-page undo and redo stacks for saved text and region formatting, up to ten snapshots and 4 MiB per stack. A new edit invalidates redo; oversized snapshots clear that stack rather than silently skipping an intermediate edit.
 - Native assertions verify redo, undo again and invalidation after a new edit. This is saved text/layout history, not an undo of OCR geometry, recognition metadata, or image-region selection. Native CI pending.
 
+## Batch 25: native compilation regression repair
+
+- CI 49389157907 passed source/localization gates but both native compilers rejected calling non-const QDir::rename on a const directory in retainPhotos. Make the local directory mutable; retain the same atomic rename and validation. No test removed. Combined native retest pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

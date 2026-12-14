@@ -572,7 +572,7 @@ bool retainSource(const QString &input, const QString &folder, const QString &di
 bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained) {
     retained.clear();
     if (inputs.isEmpty() || inputs.size() > 10000 || spreadOrder < 0 || spreadOrder > 2) return false;
-    const QDir project(folder);
+    QDir project(folder);
     const QString target = project.filePath(QStringLiteral("originals"));
     if (!QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink() ||
         QFileInfo(target).exists() || QFileInfo(target).isSymLink()) return false;
