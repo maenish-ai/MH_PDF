@@ -153,7 +153,7 @@ QVariantMap page(const QString &folder, int index) {
     const QJsonObject project = manifest(folder);
     if (index < 0 || index >= project.value(QStringLiteral("pageCount")).toInt()) return {};
     QJsonObject record = readObject(pagePath(folder, index, QStringLiteral("json")));
-    if (record.value(QStringLiteral("index")).toInt(-1) != index ||
+    if (!record.value(QStringLiteral("index")).isDouble() || record.value(QStringLiteral("index")).toInt() != index ||
         !record.value(QStringLiteral("text")).isString()) return {};
     const QString preview = pagePath(folder, index, QStringLiteral("png"));
     if (QFileInfo(preview).isSymLink() || !QFileInfo(preview).isFile()) return {};
