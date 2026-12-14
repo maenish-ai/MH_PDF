@@ -45,6 +45,19 @@ try {
     if ($batch.ExitCode -ne 0) {
         throw "200-image import/atomic failure smoke test failed with exit code $($batch.ExitCode)"
     }
+    $archives = Join-Path $fixtureDir 'archives'
+    python (Join-Path $PSScriptRoot '../tests/create_book_archive_fixtures.py') $archives
+    if ($LASTEXITCODE -ne 0) { throw 'Archive fixture generation failed' }
+    $archiveArgs = @('--book-archive-smoke')
+    foreach ($name in @('valid.zip', 'traversal.zip', 'bomb.zip', 'symlink.zip', 'badcrc.zip')) {
+        $archiveArgs += ('"{0}"' -f (Join-Path $archives $name))
+    }
+    $archiveTest = Start-Process -FilePath $InstalledExe -ArgumentList $archiveArgs -PassThru -WorkingDirectory $appDir
+    if (!$archiveTest.WaitForExit(120000)) {
+        Stop-Process -Id $archiveTest.Id -Force
+        throw 'Book archive smoke timed out'
+    }
+    if ($archiveTest.ExitCode -ne 0) { throw "Book archive smoke failed with exit code $($archiveTest.ExitCode)" }
     $bookFolder = Join-Path $fixtureDir 'book'
     New-Item -ItemType Directory -Path $bookFolder | Out-Null
     $book = Start-Process -FilePath $InstalledExe -ArgumentList @('--book-smoke', ('"{0}"' -f $inputPdf), ('"{0}"' -f $bookFolder)) -PassThru -WorkingDirectory $appDir

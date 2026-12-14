@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(MaenPDF VERSION 7.5.8 LANGUAGES CXX)
+project(MaenPDF VERSION 7.5.8 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 
@@ -10,6 +10,16 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Gui Quick Qml QuickControls2 Pdf Concurrent Network)
 qt_standard_project_setup(REQUIRES 6.11)
 
+add_library(maenpdf_miniz STATIC
+    third_party/miniz/miniz.c
+    third_party/miniz/miniz_tdef.c
+    third_party/miniz/miniz_tinfl.c
+    third_party/miniz/miniz_zip.c
+)
+set_target_properties(maenpdf_miniz PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 99)
+target_include_directories(maenpdf_miniz PUBLIC third_party/miniz)
+target_compile_definitions(maenpdf_miniz PUBLIC
+    MINIZ_NO_ZLIB_COMPATIBLE_NAMES MINIZ_NO_STDIO MINIZ_NO_DEFLATE_APIS MINIZ_NO_ARCHIVE_WRITING_APIS)
 qt_add_executable(MaenPDF
     app/main.cpp
     core/PdfDocument.cpp core/PdfDocument.h
@@ -26,6 +36,7 @@ qt_add_executable(MaenPDF
     core/PdfToolsService.cpp core/PdfToolsService.h
     core/BookProject.cpp core/BookProject.h
     core/BookLayout.cpp core/BookLayout.h
+    core/BookArchive.cpp core/BookArchive.h
     core/PrintService.cpp core/PrintService.h
     core/WebPdfImporter.cpp core/WebPdfImporter.h
     core/UpdateManager.cpp core/UpdateManager.h
@@ -45,10 +56,11 @@ qt_add_resources(MaenPDF maenpdf_i18n
     FILES
         i18n/en.json
         i18n/ar.json
+        third_party/miniz/LICENSE
 )
 
 target_link_libraries(MaenPDF PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Quick Qt6::Qml Qt6::QuickControls2 Qt6::Pdf Qt6::Concurrent Qt6::Network
+    Qt6::Core Qt6::Gui Qt6::Quick Qt6::Qml Qt6::QuickControls2 Qt6::Pdf Qt6::Concurrent Qt6::Network maenpdf_miniz
 )
 
 # Release hardening. MaenPDF is open source, so security must come from safe

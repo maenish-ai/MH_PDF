@@ -2,6 +2,7 @@
 #include "MemoryPolicy.h"
 #include "BookProject.h"
 #include "BookLayout.h"
+#include "BookArchive.h"
 #include <QJsonArray>
 
 #include <QCoreApplication>
@@ -322,9 +323,9 @@ bool PdfToolsService::imageToPdf(const QString &imagePath, const QString &output
     return imagesToPdf(QStringList{imagePath}, outputPath);
 }
 
-bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &outputPath) {
+bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &outputPath, int spreadOrder) {
     const QString normalizedOutput = outputPath.trimmed().isEmpty() ? QString() : normalizePath(outputPath);
-    if (imagePaths.isEmpty() || normalizedOutput.isEmpty()) {
+    if (imagePaths.isEmpty() || normalizedOutput.isEmpty() || spreadOrder < 0 || spreadOrder > 2) {
         fail(QStringLiteral("tools.error.path"));
         return false;
     }
@@ -358,6 +359,7 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
         fail(QStringLiteral("tools.error.write_pdf"));
         return false;
     }
+    int writtenPages = 0;
     {
         QPdfWriter writer(&destination);
         writer.setResolution(144);
@@ -372,17 +374,30 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
                 fail(QStringLiteral("tools.error.book_image_page"), {page + 1});
                 return false;
             }
-            const QSizeF points(image.width() * 72.0 / 144.0, image.height() * 72.0 / 144.0);
-            if (!writer.setPageSize(QPageSize(points, QPageSize::Point, QString(), QPageSize::ExactMatch)) ||
-                !writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point)) {
-                fail(QStringLiteral("tools.error.write_pdf"));
-                return false;
+            // Explicit opt-in: split only wide images at the center. The source
+            // images themselves are untouched; no automatic gutter claim.
+            const bool split = spreadOrder != 0 && image.width() >= 2 &&
+                qint64(image.width()) * 10 >= qint64(image.height()) * 11;
+            const int parts = split ? 2 : 1;
+            for (int part = 0; part < parts; ++part) {
+                QRect sourceRect = image.rect();
+                if (split) {
+                    const int middle = image.width() / 2;
+                    const bool right = spreadOrder == 2 ? part == 0 : part == 1;
+                    sourceRect = right ? QRect(middle, 0, image.width() - middle, image.height())
+                                       : QRect(0, 0, middle, image.height());
+                }
+                const QSizeF points(sourceRect.width() * 72.0 / 144.0, sourceRect.height() * 72.0 / 144.0);
+                if (!writer.setPageSize(QPageSize(points, QPageSize::Point, QString(), QPageSize::ExactMatch)) ||
+                    !writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point)) {
+                    fail(QStringLiteral("tools.error.write_pdf")); return false;
+                }
+                if (writtenPages == 0 ? !painter.begin(&writer) : !writer.newPage()) {
+                    fail(QStringLiteral("tools.error.write_pdf")); return false;
+                }
+                painter.drawImage(QRect(0, 0, writer.width(), writer.height()), image, sourceRect);
+                ++writtenPages;
             }
-            if (page == 0 ? !painter.begin(&writer) : !writer.newPage()) {
-                fail(QStringLiteral("tools.error.write_pdf"));
-                return false;
-            }
-            painter.drawImage(QRect(0, 0, writer.width(), writer.height()), image);
         }
         if (!painter.end()) {
             fail(QStringLiteral("tools.error.write_pdf"));
@@ -394,10 +409,10 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
         fail(QStringLiteral("tools.error.write_pdf"));
         return false;
     }
-    if (inputs.size() == 1)
+    if (writtenPages == 1)
         done(QStringLiteral("tools.done.image_pdf"));
     else
-        done(QStringLiteral("tools.done.book_images_pdf"), {inputs.size()});
+        done(QStringLiteral("tools.done.book_images_pdf"), {writtenPages});
     return true;
 }
 
@@ -676,7 +691,7 @@ bool PdfToolsService::startBookOcr(const QString &input, const QString &folder, 
         recognizeBook(input, folder, languages, dpi, clean);
     });
 }
-bool PdfToolsService::bookFromImages(const QStringList &images, const QString &folderPath, bool clean) {
+bool PdfToolsService::bookFromImages(const QStringList &images, const QString &folderPath, bool clean, int spreadOrder) {
     const QString folder = folderPath.trimmed().isEmpty() ? QString() : normalizePath(folderPath);
     const QDir dir(folder);
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
@@ -685,20 +700,20 @@ bool PdfToolsService::bookFromImages(const QStringList &images, const QString &f
         fail(QStringLiteral("book.error.folder")); return false;
     }
     const QString source = dir.filePath(QStringLiteral("source.pdf"));
-    if (!imagesToPdf(images, source)) return false;
+    if (!imagesToPdf(images, source, spreadOrder)) return false;
     return recognizeBook(source, folder, defaultOcrLanguages(), 300, clean);
 }
-bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean) {
+bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder) {
     if (busy()) return false;
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, images, folder, clean] {
-        bookFromImages(images, folder, clean);
+    return beginAsync(QStringLiteral("bookOcr"), [this, images, folder, clean, spreadOrder] {
+        bookFromImages(images, folder, clean, spreadOrder);
     });
 }
-bool PdfToolsService::startBookFromImageFolder(const QString &imagesFolder, const QString &folder, bool clean) {
+bool PdfToolsService::startBookFromImageFolder(const QString &imagesFolder, const QString &folder, bool clean, int spreadOrder) {
     if (busy()) return false;
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, imagesFolder, folder, clean] {
+    return beginAsync(QStringLiteral("bookOcr"), [this, imagesFolder, folder, clean, spreadOrder] {
         const QString path = normalizePath(imagesFolder);
         if (path.isEmpty() || !QFileInfo(path).isDir()) {
             fail(QStringLiteral("tools.error.path")); return;
@@ -712,7 +727,23 @@ bool PdfToolsService::startBookFromImageFolder(const QString &imagesFolder, cons
         if (images.isEmpty() || images.size() > 100000) {
             fail(QStringLiteral("tools.error.image_read")); return;
         }
-        bookFromImages(images, folder, clean);
+        bookFromImages(images, folder, clean, spreadOrder);
+    });
+}
+bool PdfToolsService::startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookOcr"), [this, archive, folder, clean, spreadOrder] {
+        if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return; }
+        const QString local = normalizePath(archive);
+        QTemporaryDir temporary;
+        if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return; }
+        QStringList images;
+        if (!BookArchive::extractImages(local, temporary.path(), images)) {
+            fail(QStringLiteral("book.error.archive")); return;
+        }
+        if (m_cancelBook.load()) { done(QStringLiteral("book.done.paused")); return; }
+        bookFromImages(images, folder, clean, spreadOrder);
     });
 }
 bool PdfToolsService::resumeBook(const QString &folder) {

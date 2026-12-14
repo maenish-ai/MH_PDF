@@ -40,6 +40,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Native smoke assertions for dictionary suggestions, replace and restore added.
 - The Windows/Android native compile error in the filename collator was fixed with brace initialization; the latest complete CI result remains pending.
 
+## Batch 6: safe archive import and two-page spreads
+
+- Local ZIP import using pinned MIT-licensed miniz 3.1.2. No shell, no external executable, no network. Generated temporary filenames only; reject unsafe names, duplicate names, symlinks and special entries, encrypted/unsupported images, excessive counts, decompressed sizes and ratios. Bound archive allocations to 64 MiB and total extracted image bytes to 4 GiB. Verify CRC and image decoder support before use.
+- Optional center split of wide photographs, with left-first or right-first reading order. Originals remain untouched. Off-center gutters, automatic detection and perspective correction are not implemented.
+- Native smoke inputs include a deflated archive with numeric names, traversal, high-compression data, symlink and bad CRC; a colored spread verifies right-first PDF output. Tests must pass on CI before acceptance.
+- Vendored license included in SBOM and Windows deployment and embedded as a resource.
+
 ## Not implemented yet
 
-Perspective/dewarping and page splitting, ZIP/camera image imports, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
+Perspective/dewarping and automatic gutter detection, camera/scanner imports, manual reorder and duplicate-content detection, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

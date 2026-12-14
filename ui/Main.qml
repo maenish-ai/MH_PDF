@@ -85,6 +85,7 @@ ApplicationWindow {
     property string bookProgressText: ""
     property var bookInputImages: []
     property string bookInputFolder: ""
+    property string bookInputArchive: ""
     property string bookInputMode: "pdf"
     property var providersState: pdfTools.providers
     property bool showSidebar: true
@@ -1125,6 +1126,13 @@ ApplicationWindow {
         ColumnLayout {
             CheckBox { id: bookClean; text: tx("book.clean"); checked: true }
             Label { text: tx("book.clean_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            ComboBox {
+                id: bookSpreadOrder
+                Layout.fillWidth: true
+                visible: bookInputMode !== "pdf"
+                model: [tx("book.spread_none"), tx("book.spread_ltr"), tx("book.spread_rtl")]
+            }
+            Label { text: tx("book.spread_note"); visible: bookInputMode !== "pdf"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
         }
         onAccepted: {
             if (bookInputMode === "pdf")
@@ -1147,6 +1155,16 @@ ApplicationWindow {
             bookOptionsDlg.open()
         }
     }
+    FileDialog {
+        id: bookArchiveDlg
+        title: tx("book.from_archive")
+        nameFilters: [tx("book.archive_filter")]
+        onAccepted: {
+            bookInputArchive = selectedFile.toString()
+            bookInputMode = "archive"
+            bookOptionsDlg.open()
+        }
+    }
     FolderDialog {
         id: bookImageSourceDlg
         title: tx("book.from_folder")
@@ -1162,11 +1180,14 @@ ApplicationWindow {
         onAccepted: {
             bookProgressText = ""
             if (bookInputMode === "folder")
-                pdfTools.startBookFromImageFolder(bookInputFolder, selectedFolder.toString(), bookClean.checked)
+                pdfTools.startBookFromImageFolder(bookInputFolder, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex)
+            else if (bookInputMode === "archive")
+                pdfTools.startBookFromZip(bookInputArchive, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex)
             else
-                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked)
+                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex)
             bookInputImages = []
             bookInputFolder = ""
+            bookInputArchive = ""
         }
     }
     FolderDialog {
@@ -2115,6 +2136,7 @@ ApplicationWindow {
             Action { text: tx("book.create"); enabled: pdfDocument.filePath !== "" && !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) { bookInputMode = "pdf"; bookOptionsDlg.open() } } }
             Action { text: tx("book.from_images"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookImagesDlg.open() } }
             Action { text: tx("book.from_folder"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookImageSourceDlg.open() } }
+            Action { text: tx("book.from_archive"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookArchiveDlg.open() } }
             Action { text: tx("book.open"); enabled: !pdfTools.busy; onTriggered: bookOpenDlg.open() }
             Action { text: tx("action.office_to_pdf"); onTriggered: { if (requireProvider("libreOffice")) officeInputDlg.open() } }
             Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }

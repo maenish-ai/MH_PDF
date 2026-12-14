@@ -16,6 +16,7 @@ if (!(Test-Path $exePath)) {
 
 New-Item -ItemType Directory -Force $distPath | Out-Null
 Copy-Item $exePath (Join-Path $distPath "MaenPDF.exe") -Force
+Copy-Item (Join-Path $PWD "third_party/miniz/LICENSE") (Join-Path $distPath "miniz-LICENSE.txt") -Force
 
 $windeployqt = Join-Path $QtRootDir "bin\windeployqt.exe"
 if (!(Test-Path $windeployqt)) {

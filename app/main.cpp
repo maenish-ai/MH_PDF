@@ -46,6 +46,7 @@
 #include "../core/PdfToolsService.h"
 #include "../core/BookProject.h"
 #include "../core/BookLayout.h"
+#include "../core/BookArchive.h"
 #include <QJsonArray>
 #include <QPainter>
 #include "../core/PdfDocument.h"
@@ -168,6 +169,35 @@ int main(int argc, char *argv[])
                          .arg(imageAllocationLimitMB));
 
     const QStringList launchArguments = QCoreApplication::arguments();
+    if (launchArguments.value(1) == QStringLiteral("--book-archive-smoke")) {
+        if (launchArguments.size() != 7) return EXIT_FAILURE;
+        QTemporaryDir destination;
+        if (!destination.isValid()) return EXIT_FAILURE;
+        QStringList images;
+        if (!BookArchive::extractImages(launchArguments.at(2), destination.path(), images) || images.size() != 2)
+            return EXIT_FAILURE;
+        const QImage first(images.at(0)), second(images.at(1));
+        if (first.width() != 80 || second.width() != 120) return EXIT_FAILURE;
+        for (int i = 3; i < launchArguments.size(); ++i) {
+            QTemporaryDir invalid;
+            QStringList rejected;
+            if (!invalid.isValid() || BookArchive::extractImages(launchArguments.at(i), invalid.path(), rejected) ||
+                !rejected.isEmpty() || !QDir(invalid.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty())
+                return EXIT_FAILURE;
+        }
+        PdfToolsService tools;
+        const QString path = destination.filePath(QStringLiteral("spread.pdf"));
+        if (!tools.imagesToPdf(QStringList{images.at(1)}, path, 2)) return EXIT_FAILURE;
+        QPdfDocument pdf;
+        if (pdf.load(path) != QPdfDocument::Error::None || pdf.pageCount() != 2) return EXIT_FAILURE;
+        const QImage right = pdf.render(0, QSize(60, 40));
+        const QImage left = pdf.render(1, QSize(60, 40));
+        if (right.isNull() || left.isNull() || qBlue(right.pixel(30, 20)) < 180 ||
+            qRed(left.pixel(30, 20)) < 180 || qRed(right.pixel(30, 20)) > 80 || qBlue(left.pixel(30, 20)) > 80)
+            return EXIT_FAILURE;
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_SMOKE_PASS"));
+        return EXIT_SUCCESS;
+    }
     if (launchArguments.value(1) == QStringLiteral("--book-smoke")) {
         if (launchArguments.size() != 4) return EXIT_FAILURE;
         PdfToolsService tools;

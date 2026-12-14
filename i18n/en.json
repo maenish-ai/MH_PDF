@@ -476,5 +476,12 @@
   "book.apply_suggestion": "Apply suggestion",
   "book.dictionary_add": "Add selection to dictionary",
   "book.done.replace": "Replaced %1 matches on %2 pages.",
-  "book.error.replace_partial": "Replacement stopped after %1 matches on %2 pages; completed changes were saved."
+  "book.error.replace_partial": "Replacement stopped after %1 matches on %2 pages; completed changes were saved.",
+  "book.from_archive": "Create book from ZIP archive",
+  "book.archive_filter": "ZIP archive (*.zip)",
+  "book.error.archive": "The archive is unreadable, unsafe, unsupported or exceeds the extraction limits.",
+  "book.spread_none": "One image per page",
+  "book.spread_ltr": "Split wide photos — left page first",
+  "book.spread_rtl": "Split wide photos — right page first",
+  "book.spread_note": "Optional center split for wide photos only. Choose the correct reading direction; an off-center gutter is not corrected automatically."
 }
