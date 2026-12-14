@@ -190,6 +190,10 @@ jobs:
         shell: pwsh
         run: ./scripts/smoke_windows_ocr.ps1 -InstalledExe "dist/MaenPDF.exe"
 
+      - name: Benchmark 200-page editable OCR and checkpoint recovery
+        shell: pwsh
+        run: ./scripts/benchmark_book_windows.ps1 -InstalledExe "dist/MaenPDF.exe" -Pages 200 -Report "windows-diagnostics/book-benchmark.json"
+
       - name: Build Windows installer
         shell: pwsh
         run: |

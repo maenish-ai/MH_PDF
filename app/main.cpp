@@ -48,6 +48,9 @@
 #include "../core/BookLayout.h"
 #include "../core/BookArchive.h"
 #include <QJsonArray>
+#include <QVector>
+#include <QFont>
+#include <QDateTime>
 #include <QPainter>
 #include "../core/PdfDocument.h"
 #include "../core/PrintService.h"
@@ -85,37 +88,148 @@ bool runOcrSmoke(PdfToolsService &tools, const QString &input, const QString &ou
     return true;
 }
 
+// Normalize only Unicode representation, case and whitespace; retain
+// letters, digits and punctuation so OCR substitutions count as errors.
+QString normalizedOcrText(const QString &text)
+{
+    return text.normalized(QString::NormalizationForm_KC).toCaseFolded().simplified();
+}
+
+template<class Sequence>
+int editDistance(const Sequence &a, const Sequence &b)
+{
+    QVector<int> previous(b.size() + 1), current(b.size() + 1);
+    for (int j = 0; j <= b.size(); ++j) previous[j] = j;
+    for (int i = 1; i <= a.size(); ++i) {
+        current[0] = i;
+        for (int j = 1; j <= b.size(); ++j)
+            current[j] = qMin(qMin(previous[j] + 1, current[j - 1] + 1),
+                previous[j - 1] + int(a.at(i - 1) != b.at(j - 1)));
+        previous.swap(current);
+    }
+    return previous.last();
+}
+bool runBookBenchmark(PdfToolsService &tools, int pages, const QString &root)
+{
+    if (pages < 2 || pages > 1000 || !QFileInfo(root).isDir() ||
+        !QDir(root).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty())
+        return false;
+    const QString project = QDir(root).filePath(QStringLiteral("project"));
+    if (!QDir().mkpath(project)) return false;
+    const QString english = QStringLiteral("Invoice 123");
+    const QString arabic = QStringLiteral("مرحبا بالعالم");
+    const QString reference = normalizedOcrText(english + QLatin1Char('\n') + arabic);
+    const QStringList referenceWords = reference.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QString photo = QDir(root).filePath(QStringLiteral("synthetic.png"));
+    QImage image(1000, 600, QImage::Format_RGB32);
+    if (image.isNull()) return false;
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        painter.setPen(Qt::black);
+        QFont font(QStringLiteral("Arial"));
+        font.setPixelSize(72);
+        painter.setFont(font);
+        painter.drawText(QRect(80, 100, 840, 125), Qt::AlignHCenter | Qt::AlignVCenter, english);
+        painter.drawText(QRect(80, 300, 840, 125), Qt::AlignHCenter | Qt::AlignVCenter, arabic);
+    }
+    if (!image.save(photo, "PNG")) return false;
+    image = QImage();
+    QStringList inputs;
+    for (int i = 0; i < pages; ++i) inputs.append(photo);
+    const QString source = QDir(project).filePath(QStringLiteral("source.pdf"));
+    QElapsedTimer timer;
+    timer.start();
+    if (!tools.imagesToPdf(inputs, source, 0, true)) return false;
+    const qint64 importMs = timer.elapsed();
+    const int pauseAfter = qMin(10, pages / 2);
+    const auto connection = QObject::connect(&tools, &PdfToolsService::bookProgress, &tools,
+        [&](int completed, int) {
+            if (completed == pauseAfter) tools.cancelBookOcr();
+        });
+    timer.restart();
+    const bool partial = tools.recognizeBook(source, project, QStringLiteral("eng+ara"), 150);
+    QObject::disconnect(connection);
+    if (!partial) return false;
+    for (int i = 0; i < pages; ++i)
+        if (BookProject::page(project, i).isEmpty() != (i >= pauseAfter)) return false;
+    const QString marker = QStringLiteral("MaenPDF checkpoint");
+    if (!tools.saveBookPage(project, 0, marker)) return false;
+    if (!tools.recognizeBook(source, project, QStringLiteral("eng+ara"), 150)) return false;
+    const qint64 ocrMs = timer.elapsed();
+    if (BookProject::page(project, 0).value(QStringLiteral("text")).toString() != marker) return false;
+    qint64 characterErrors = 0, wordErrors = 0;
+    int bilingualPages = 0, completed = 0;
+    const QRegularExpression arabicPattern(QStringLiteral("[\\x{0621}-\\x{064A}]{3,}"));
+    for (int i = 0; i < pages; ++i) {
+        const QVariantMap page = BookProject::page(project, i);
+        if (page.isEmpty()) return false;
+        const QString text = normalizedOcrText(page.value(QStringLiteral("originalText")).toString());
+        if (text.isEmpty() || text.size() > 4096) return false;
+        ++completed;
+        if (text.contains(QStringLiteral("invoice")) && arabicPattern.match(text).hasMatch()) ++bilingualPages;
+        characterErrors += editDistance(reference, text);
+        wordErrors += editDistance(referenceWords, text.split(QLatin1Char(' '), Qt::SkipEmptyParts));
+    }
+    const double cer = double(characterErrors) / (double(reference.size()) * pages);
+    const double wer = double(wordErrors) / (double(referenceWords.size()) * pages);
+    timer.restart();
+    const QString output = QDir(root).filePath(QStringLiteral("editable.docx"));
+    if (!tools.exportBook(project, output, QStringLiteral("docx"))) return false;
+    const qint64 exportMs = timer.elapsed();
+    const bool passed = completed == pages && bilingualPages == pages && cer <= 0.30 && wer <= 0.50;
+    const QJsonObject report{
+        {QStringLiteral("fixture"), QStringLiteral("repeated synthetic bilingual photograph")},
+        {QStringLiteral("requestedPages"), pages},
+        {QStringLiteral("recognizedPages"), completed},
+        {QStringLiteral("bilingualPages"), bilingualPages},
+        {QStringLiteral("checkpointPages"), pauseAfter},
+        {QStringLiteral("checkpointEditPreserved"), true},
+        {QStringLiteral("characterErrorRate"), cer},
+        {QStringLiteral("wordErrorRate"), wer},
+        {QStringLiteral("importMs"), double(importMs)},
+        {QStringLiteral("ocrMs"), double(ocrMs)},
+        {QStringLiteral("exportMs"), double(exportMs)},
+        {QStringLiteral("passed"), passed},
+        {QStringLiteral("completedAtUtc"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}
+    };
+    if (!BookProject::writeObject(QDir(root).filePath(QStringLiteral("benchmark.json")), report)) return false;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_BENCHMARK pages=%1 CER=%2 WER=%3 OCR_ms=%4")
+        .arg(pages).arg(cer, 0, 'f', 4).arg(wer, 0, 'f', 4).arg(ocrMs));
+    return passed;
+}
+
 bool runBatchImagesSmoke(PdfToolsService &tools)
 {
     QTemporaryDir dir;
     if (!dir.isValid()) return false;
     QStringList images;
-    // Reverse input order intentionally; numeric sorting must restore page 1..200.
-    for (int i = 200; i >= 1; --i) {
+    // Reverse input order intentionally; numeric sorting must restore page 1..1000.
+    for (int i = 1000; i >= 1; --i) {
         const QString path = dir.filePath(QStringLiteral("page-%1.png").arg(i));
         QImage image(100 + i * 2, 200, QImage::Format_RGB32);
         image.fill(Qt::white);
         if (!image.save(path, "PNG")) return false;
         images << path;
     }
-    const QString output = dir.filePath(QStringLiteral("book.pdf"));
-    if (!tools.imagesToPdf(images, output)) return false;
-    QPdfDocument pdf;
-    if (pdf.load(output) != QPdfDocument::Error::None || pdf.pageCount() != 200)
-        return false;
-    for (int i = 0; i < 200; ++i) {
-        if (qAbs(pdf.pagePointSize(i).width() - (51 + i)) > 1.0)
-            return false;
+    for (int count : {200, 500, 1000}) {
+        const QString path = dir.filePath(QStringLiteral("book-%1.pdf").arg(count));
+        if (!tools.imagesToPdf(images.mid(images.size() - count), path)) return false;
+        QPdfDocument pdf;
+        if (pdf.load(path) != QPdfDocument::Error::None || pdf.pageCount() != count) return false;
+        for (int i = 0; i < count; ++i)
+            if (qAbs(pdf.pagePointSize(i).width() - (51 + i)) > 1.0) return false;
+        pdf.close();
     }
-    pdf.close();
+    const QString output = dir.filePath(QStringLiteral("book-200.pdf"));
     const QString manual = dir.filePath(QStringLiteral("manual.pdf"));
     if (!tools.imagesToPdf({images.first(), images.last()}, manual, 0, true)) return false;
     QPdfDocument reordered;
     if (reordered.load(manual) != QPdfDocument::Error::None || reordered.pageCount() != 2 ||
-        qAbs(reordered.pagePointSize(0).width() - 250.0) > 1.0 ||
+        qAbs(reordered.pagePointSize(0).width() - 1050.0) > 1.0 ||
         qAbs(reordered.pagePointSize(1).width() - 51.0) > 1.0) return false;
     reordered.close();
-    const QString duplicate = dir.filePath(QStringLiteral("page-202.png"));
+    const QString duplicate = dir.filePath(QStringLiteral("page-1002.png"));
     if (!QFile::copy(images.last(), duplicate)) return false;
     const QVariantList inspected = tools.inspectBookImages({images.first(), duplicate, images.last()});
     if (inspected.size() != 3 ||
@@ -127,7 +241,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     if (!original.open(QIODevice::ReadOnly)) return false;
     const QByteArray bytes = original.readAll();
     original.close();
-    QFile corrupt(dir.filePath(QStringLiteral("page-201.png")));
+    QFile corrupt(dir.filePath(QStringLiteral("page-1001.png")));
     if (!corrupt.open(QIODevice::WriteOnly) || corrupt.write("not an image") != 12)
         return false;
     corrupt.close();
@@ -184,6 +298,15 @@ int main(int argc, char *argv[])
                          .arg(imageAllocationLimitMB));
 
     const QStringList launchArguments = QCoreApplication::arguments();
+    if (launchArguments.value(1) == QStringLiteral("--book-benchmark")) {
+        if (launchArguments.size() != 4) return EXIT_FAILURE;
+        bool valid = false;
+        const int pages = launchArguments.at(2).toInt(&valid);
+        PdfToolsService tools;
+        QObject::connect(&tools, &PdfToolsService::operationFailed, &app,
+            [](const QString &key, const QVariantList &) { AppLogger::write(QStringLiteral("ERROR"), key); });
+        return valid && runBookBenchmark(tools, pages, launchArguments.at(3)) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
     if (launchArguments.value(1) == QStringLiteral("--book-archive-smoke")) {
         if (launchArguments.size() != 7) return EXIT_FAILURE;
         QTemporaryDir destination;

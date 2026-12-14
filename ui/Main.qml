@@ -405,8 +405,8 @@ ApplicationWindow {
         function onReportReady(report) { toolReport = report; reportDlg.open() }
         function onBookProgress(completed, total) { bookProgressText = tx("book.progress", [completed, total]) }
         function onBookImagesReady(images) {
-            bookOrderDlg.images = images
             bookOrderDlg.selected = 0
+            bookOrderDlg.images = images
             bookOrderDlg.open()
         }
         function onBookReady(folder, total) {

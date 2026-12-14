@@ -568,6 +568,9 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
 
 bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
                                     const QString &languages, int dpi, bool clean, int targetPage, const QVariantList &corners) {
+    // Direct command-line tests are independent runs; the async wrapper already
+    // owns cancellation state while busy.
+    if (!busy()) m_cancelBook.store(false);
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
     if (!languagePattern.match(languages).hasMatch() || languages.size() > 100) {

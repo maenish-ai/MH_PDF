@@ -73,6 +73,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Added synthetic geometry assertions; native UI interaction and photographed-book accuracy must still be tested. This is manual planar perspective/crop, not automatic border finding or curved-page dewarping.
 - ODT output is buffered before the atomic destination write.
 
+## Batch 10: large-book acceptance harness
+
+- Expand native numeric-order and atomic output coverage to 200, 500 and 1000 generated images, with manual-order and duplicate detection assertions retained.
+- Add Windows 200-page OCR benchmark using a repeated, synthetic bilingual image with known reference text. Verify partial recognition, pause and resume, survival of a manual edit, nonempty bilingual OCR on every page, and editable DOCX creation.
+- Report measured normalized CER/WER, import/OCR/export durations and sampled application peak working set (excludes OCR child processes). Synthetic acceptance thresholds: CER <= 30%, WER <= 50%; not a claim of real-book accuracy.
+- The 200-page OCR benchmark is a CI gate; the command supports up to 1000 pages for explicit larger runs. Native results, 500/1000-page OCR, real photographed books and low-RAM hardware validation remain pending.
+
 ## Not implemented yet
 
 Automatic perspective/border detection, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
