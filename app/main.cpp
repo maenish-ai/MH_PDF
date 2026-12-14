@@ -411,6 +411,15 @@ int main(int argc, char *argv[])
         checkpoint(QStringLiteral("BOOK_SMOKE_RECOGNIZE"));
         const QString folder = launchArguments.at(3);
         if (!tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_RETAINED_SOURCE"));
+        const QJsonObject retainedProject = BookProject::manifest(folder);
+        const QString retainedSource = QDir(folder).filePath(QStringLiteral("source.pdf"));
+        if (!retainedProject.value(QStringLiteral("retainedSource")).toBool() ||
+            BookProject::projectSource(folder, retainedProject) != retainedSource ||
+            BookProject::sourceDigest(retainedSource) != BookProject::sourceDigest(launchArguments.at(2))) return EXIT_FAILURE;
+        QTemporaryDir moved;
+        if (!moved.isValid() || !QFile::copy(retainedSource, moved.filePath(QStringLiteral("source.pdf"))) ||
+            BookProject::projectSource(moved.path(), retainedProject) != moved.filePath(QStringLiteral("source.pdf"))) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_VERIFY_OCR"));
         const QVariantMap first = tools.bookPage(folder, 0);
         if (!first.value(QStringLiteral("text")).toString().contains(QStringLiteral("Invoice"), Qt::CaseInsensitive) ||

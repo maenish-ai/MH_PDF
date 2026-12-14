@@ -446,6 +446,36 @@ QString sourceDigest(const QString &path) {
     if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) return {};
     return QString::fromLatin1(hash.result().toHex());
 }
+bool retainSource(const QString &input, const QString &folder, const QString &digest) {
+    const QFileInfo target(QDir(folder).filePath(QStringLiteral("source.pdf")));
+    if (target.isSymLink() || digest.isEmpty()) return false;
+    // A previous interrupted initialization may have saved the exact source.
+    // Never overwrite an existing retained source with different content.
+    if (target.exists()) return target.isFile() && sourceDigest(target.absoluteFilePath()) == digest;
+    QFile source(input);
+    if (!source.open(QIODevice::ReadOnly) || source.size() <= 0 || source.size() > 8LL * 1024 * 1024 * 1024) return false;
+    QSaveFile output(target.absoluteFilePath());
+    output.setDirectWriteFallback(false);
+    if (!output.open(QIODevice::WriteOnly)) return false;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    QByteArray chunk(1024 * 1024, '\0');
+    while (!source.atEnd()) {
+        const qint64 n = source.read(chunk.data(), chunk.size());
+        if (n <= 0 || output.write(chunk.constData(), n) != n) return false;
+        hash.addData(QByteArrayView(chunk.constData(), n));
+    }
+    if (QString::fromLatin1(hash.result().toHex()) != digest) return false;
+    return output.commit();
+}
+QString projectSource(const QString &folder, const QJsonObject &project) {
+    const QFileInfo retained(QDir(folder).filePath(QStringLiteral("source.pdf")));
+    // Prefer the retained copy, even when the previous external path still exists.
+    // recognizeBook independently verifies its recorded digest.
+    if (retained.isFile() && !retained.isSymLink()) return retained.absoluteFilePath();
+    if (project.value(QStringLiteral("retainedSource")).toBool()) return {};
+    // Older PDF projects may have only an external source.
+    return project.value(QStringLiteral("source")).toString();
+}
 QVariantList suggestPageCorners(const QImage &source) {
     if (source.isNull()) return {};
     const QImage sample = source.scaled(640, 640, Qt::KeepAspectRatio, Qt::SmoothTransformation)

@@ -106,6 +106,14 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Added native review-queue assertions for flags, explicit review and later edits. All new behavior requires native CI verification.
 - Confidence flags are review aids, not proof of accuracy.
 
+## Batch 15: portable source and dependency retry
+
+- New PDF-based projects retain a verified source.pdf copy atomically, using streaming SHA-256 and a bounded 8 GiB input size. Existing retained files are never replaced with mismatched content.
+- Resume and single-page recognition prefer the retained local source even when the original external file still exists. Older external-only projects remain supported.
+- Native smoke assertions check retained content identity and path resolution after a simulated relocation. Actual folder relocation and crash-injection tests remain outstanding.
+- CI 49377811420 Android compilation linked both ABIs, but Gradle package dependency downloads failed with HTTP 429. Limit retries to this documented transient error (three attempts total); signing and all validation gates remain required.
+- Previous full CI 49375396904 passed. Repeated synthetic bilingual 200-page benchmark: CER 0.20, WER 0.25, OCR 81641 ms, import 2631 ms, export 40 ms, sampled app peak 46878720 bytes (excludes OCR child processes); preserved checkpoint edit. These are not real-book measurements.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

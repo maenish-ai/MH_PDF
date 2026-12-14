@@ -387,7 +387,22 @@ jobs:
           QT_ANDROID_KEYSTORE_ALIAS: maenpdf-ci-test
           QT_ANDROID_KEYSTORE_STORE_PASS: maenpdf-ci-test
           QT_ANDROID_KEYSTORE_KEY_PASS: maenpdf-ci-test
-        run: cmake --build build-android --target apk --parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/android-build-$attempt.log"
+            if cmake --build build-android --target apk --parallel 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            # Retry only a recognized temporary dependency-download limit.
+            # Compile, signing and other failures must still fail CI immediately.
+            if [ "$attempt" -eq 3 ] || ! grep -q 'Received status code 429' "$log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
+          exit 1
 
       - name: Verify and preserve installable CI APK
         shell: bash

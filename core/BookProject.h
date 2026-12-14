@@ -11,6 +11,8 @@ bool writeObject(const QString &path, const QJsonObject &object);
 QString pagePath(const QString &folder, int page, const QString &extension);
 QJsonObject manifest(const QString &folder);
 QString sourceDigest(const QString &path);
+bool retainSource(const QString &input, const QString &folder, const QString &digest);
+QString projectSource(const QString &folder, const QJsonObject &project);
 QImage cleanScan(const QImage &source);
 QVariantList suggestPageCorners(const QImage &source);
 QImage rectifyScan(const QImage &source, const QVariantList &corners);

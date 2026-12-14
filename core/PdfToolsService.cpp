@@ -595,13 +595,22 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
     const QJsonObject existing = BookProject::manifest(folder);
     if (existing.isEmpty()) {
         const QStringList contents = dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
-        const bool onlySource = contents.size() == 1 && contents.first() == QStringLiteral("source.pdf") &&
-            QFileInfo(dir.filePath(QStringLiteral("source.pdf"))).canonicalFilePath() == QFileInfo(input).canonicalFilePath();
+        const bool onlySource = contents.size() == 1 && contents.first() == QStringLiteral("source.pdf");
         if (!contents.isEmpty() && !onlySource) {
             fail(QStringLiteral("book.error.folder")); return false;
         }
+        if (!BookProject::retainSource(input, folder, digest)) {
+            fail(QStringLiteral("book.error.save")); return false;
+        }
+        const QString retained = dir.filePath(QStringLiteral("source.pdf"));
+        document.close();
+        if (!loadPdf(document, retained, QString(), &errorKey) ||
+            document.pageCount() < 1 || document.pageCount() > 100000) {
+            fail(QStringLiteral("tools.error.invalid_pdf")); return false;
+        }
         const QJsonObject project{
             {QStringLiteral("schema"), 1}, {QStringLiteral("source"), input},
+            {QStringLiteral("retainedSource"), true},
             {QStringLiteral("sha256"), digest}, {QStringLiteral("pageCount"), document.pageCount()},
             {QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}, {QStringLiteral("clean"), clean}
         };
@@ -849,11 +858,8 @@ bool PdfToolsService::startBookFromZip(const QString &archive, const QString &fo
 bool PdfToolsService::resumeBook(const QString &folder) {
     const QJsonObject project = BookProject::manifest(normalizePath(folder));
     if (project.isEmpty()) { fail(QStringLiteral("book.error.folder")); return false; }
-    QString source = project.value(QStringLiteral("source")).toString();
-    // Direct photo imports retain a project-local source, so a moved folder
-    // remains resumable if its retained PDF matches the recorded digest.
-    const QString retained = QDir(normalizePath(folder)).filePath(QStringLiteral("source.pdf"));
-    if (!QFileInfo(source).isFile() && QFileInfo(retained).isFile()) source = retained;
+    const QString source = BookProject::projectSource(normalizePath(folder), project);
+    if (source.isEmpty()) { fail(QStringLiteral("tools.error.input_missing")); return false; }
     return startBookOcr(source, folder, project.value(QStringLiteral("languages")).toString(),
         project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool());
 }
@@ -875,9 +881,8 @@ bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, co
     if (project.isEmpty() || page < 0 || page >= project.value(QStringLiteral("pageCount")).toInt()) {
         fail(QStringLiteral("book.error.folder")); return false;
     }
-    QString source = project.value(QStringLiteral("source")).toString();
-    const QString retained = QDir(path).filePath(QStringLiteral("source.pdf"));
-    if (!QFileInfo(source).isFile() && QFileInfo(retained).isFile()) source = retained;
+    const QString source = BookProject::projectSource(path, project);
+    if (source.isEmpty()) { fail(QStringLiteral("tools.error.input_missing")); return false; }
     const QString languages = project.value(QStringLiteral("languages")).toString();
     const int dpi = project.value(QStringLiteral("dpi")).toInt();
     const bool clean = project.value(QStringLiteral("clean")).toBool();
