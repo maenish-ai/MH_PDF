@@ -2235,6 +2235,11 @@ bool PdfToolsService::startRepairPdf(const QString &input, const QString &output
 bool PdfToolsService::startDecryptPdf(const QString &input, const QString &output, const QString &password) {
     return beginAsync(QStringLiteral("decrypt"), [this, input, output, password] { decryptPdf(input, output, password); });
 }
+QVariantList PdfToolsService::previewPdfPagePlan(const QString &selection,int pageCount) const {
+    QVariantList result;
+    for (int page:PdfPagePlan::parse(selection,pageCount)) result.append(page);
+    return result;
+}
 bool PdfToolsService::startSelectPdfPages(const QString &input,const QString &output,const QString &selection) {
     if (busy()) return false;
     m_cancelBook.store(false);
