@@ -204,6 +204,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Native smoke asserts page count doubles, new pages recognized, old editable record byte-equivalent as JSON, initial source digest unchanged and source overwrite rejected. Native verification pending.
 - Requires local qpdf and Tesseract; appending raw photos directly to an existing project, insertion/reordering at arbitrary page positions and full crash injection are not yet implemented.
 
+## Batch 30: per-page OCR language selection
+
+- Single-page re-recognition can keep the stored language, use the project language, or explicitly select Arabic, English or bilingual recognition. Store the effective language with the page, not the project.
+- Validate local language arguments and reject overrides for whole-book recognition. Other saved page records remain unchanged.
+- Native fixture re-recognizes one page with bilingual data, resets it to the project language and checks that another page record did not change. Native CI and comparative accuracy are pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

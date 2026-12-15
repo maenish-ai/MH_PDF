@@ -506,6 +506,16 @@ int main(int argc, char *argv[])
             cropped.value(QStringLiteral("corners")).toList().size() != 8 ||
             uncropped.value(QStringLiteral("autoCropApplied")).toBool() ||
             !uncropped.value(QStringLiteral("corners")).toList().isEmpty()) return EXIT_FAILURE;
+        const QJsonObject untouchedCropPage = BookProject::readObject(BookProject::pagePath(cropProject,0,QStringLiteral("json")));
+        if (!tools.recognizeBook(cropSource, cropProject, QStringLiteral("eng"), 150, false,
+                1, {}, 6, -1, false, -1, 999, true, QStringLiteral("eng+ara")) ||
+            BookProject::page(cropProject,1).value(QStringLiteral("ocrLanguage")).toString() != QStringLiteral("eng+ara") ||
+            BookProject::readObject(BookProject::pagePath(cropProject,0,QStringLiteral("json"))) != untouchedCropPage ||
+            !tools.recognizeBook(cropSource, cropProject, QStringLiteral("eng"), 150, false,
+                1, {}, 0, -1, false, -1, 999, true, QStringLiteral("project")) ||
+            BookProject::page(cropProject,1).value(QStringLiteral("ocrLanguage")).toString() != QStringLiteral("eng") ||
+            tools.recognizeBook(cropSource, cropProject, QStringLiteral("eng"), 150, false,
+                -1, {}, 0, -1, false, -1, 999, true, QStringLiteral("ara"))) return EXIT_FAILURE;
         const QString cropRecordPath = BookProject::pagePath(cropProject,0,QStringLiteral("json"));
         QJsonObject cropRecord = BookProject::readObject(cropRecordPath);
         cropRecord.insert(QStringLiteral("lowConfidence"),0);

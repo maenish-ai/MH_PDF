@@ -567,13 +567,16 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
 }
 
 bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
-                                    const QString &languages, int dpi, bool clean, int targetPage, const QVariantList &corners, int segmentation, int rotation, bool resetCorners, int enhancement, int bow, bool autoCrop) {
+                                    const QString &languages, int dpi, bool clean, int targetPage, const QVariantList &corners, int segmentation, int rotation, bool resetCorners, int enhancement, int bow, bool autoCrop, const QString &pageLanguage) {
     // Direct command-line tests are independent runs; the async wrapper already
     // owns cancellation state while busy.
     if (!busy()) m_cancelBook.store(false);
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
-    if (!languagePattern.match(languages).hasMatch() || languages.size() > 100) {
+    if (!languagePattern.match(languages).hasMatch() || languages.size() > 100 ||
+        (!pageLanguage.isEmpty() && (targetPage < 0 ||
+            (pageLanguage != QStringLiteral("project") &&
+             (!languagePattern.match(pageLanguage).hasMatch() || pageLanguage.size() > 100))))) {
         fail(QStringLiteral("tools.error.ocr_language")); return false;
     }
     const QString input = normalizePath(inputPath);
@@ -662,6 +665,10 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             pageClock.start();
             const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
             const QJsonObject previous = BookProject::readObject(recordPath);
+            const QString storedLanguage = previous.value(QStringLiteral("ocrLanguage")).toString();
+            const QString selectedLanguage = pageLanguage == QStringLiteral("project") ? languages :
+                (!pageLanguage.isEmpty() ? pageLanguage :
+                 (storedLanguage.size() <= 100 && languagePattern.match(storedLanguage).hasMatch() ? storedLanguage : languages));
             const int savedMode = previous.value(QStringLiteral("segmentation")).toInt();
             const int mode = segmentation ? segmentation : (savedMode == 6 || savedMode == 11 ? savedMode : 3);
             QVariantList selectedCorners = resetCorners ? QVariantList() : (!corners.isEmpty() ? corners :
@@ -713,7 +720,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                     .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)))).fileName();
             }
             const QString out = temporary.filePath(QStringLiteral("ocr-%1").arg(page));
-            if (!runProcess(m_tesseract, {recognitionImage, out, QStringLiteral("-l"), languages,
+            if (!runProcess(m_tesseract, {recognitionImage, out, QStringLiteral("-l"), selectedLanguage,
                     QStringLiteral("--dpi"), QString::number(dpi), QStringLiteral("--psm"), QString::number(mode),
                     QStringLiteral("-c"), QStringLiteral("tessedit_create_txt=1"),
                     QStringLiteral("-c"), QStringLiteral("tessedit_create_tsv=1")}, 240000)) {
@@ -751,6 +758,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 {QStringLiteral("lowConfidence"), low}, {QStringLiteral("words"), words},
                 {QStringLiteral("layout"), BookLayout::analyze(words, layoutImage)}};
             record.insert(QStringLiteral("figures"), previous.value(QStringLiteral("figures")).toArray());
+            record.insert(QStringLiteral("ocrLanguage"), selectedLanguage);
             record.insert(QStringLiteral("segmentation"), mode);
             record.insert(QStringLiteral("rotation"), selectedRotation);
             record.insert(QStringLiteral("enhancement"), selectedEnhancement);
@@ -1112,7 +1120,7 @@ QVariantList PdfToolsService::bookSuggestedCorners(const QString &folder, int pa
     reader.setScaledSize(size.scaled(640, 640, Qt::KeepAspectRatio));
     return BookProject::suggestPageCorners(reader.read());
 }
-bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners, int segmentation, int rotation, bool resetCorners, int enhancement, int bow) {
+bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners, int segmentation, int rotation, bool resetCorners, int enhancement, int bow, const QString &pageLanguage) {
     if (busy()) return false;
     const QString path = normalizePath(folder);
     const QJsonObject project = BookProject::manifest(path);
@@ -1126,8 +1134,8 @@ bool PdfToolsService::recognizeBookPageAgain(const QString &folder, int page, co
     const bool clean = project.value(QStringLiteral("clean")).toBool();
     const bool autoCrop = project.value(QStringLiteral("autoCrop")).toBool();
     m_cancelBook.store(false);
-    return beginAsync(QStringLiteral("bookOcr"), [this, source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners, enhancement, bow, autoCrop] {
-        recognizeBook(source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners, enhancement, bow, autoCrop);
+    return beginAsync(QStringLiteral("bookOcr"), [this, source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners, enhancement, bow, autoCrop, pageLanguage] {
+        recognizeBook(source, path, languages, dpi, clean, page, corners, segmentation, rotation, resetCorners, enhancement, bow, autoCrop, pageLanguage);
     });
 }
 bool PdfToolsService::restoreBookRevision(const QString &folder, int page) {

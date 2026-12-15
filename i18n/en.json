@@ -582,5 +582,7 @@
   "book.auto_crop_note": "Optional. Uncertain boundaries are left unchanged. Inspect every automatically cropped page before accepting it.",
   "book.auto_crop_review": "Automatically cropped page — review the source and processed image.",
   "book.append": "Append pages from PDF",
-  "book.error.append": "Could not append the selected pages safely. Existing saved pages were not replaced."
+  "book.error.append": "Could not append the selected pages safely. Existing saved pages were not replaced.",
+  "book.page_language": "Page recognition language",
+  "book.project_language": "Use project language"
 }

@@ -1649,7 +1649,7 @@ ApplicationWindow {
                 enabled: bookGeometryDlg.points.length === 8 && !pdfTools.busy
                 onClicked: {
                     if (!bookEditorDlg.savePage() || !requireProvider("tesseract")) return
-                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points, 0, -1, false, -1, 999)) {
+                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points, 0, -1, false, -1, 999, "")) {
                         bookGeometryDlg.close()
                         bookEditorDlg.close()
                     }
@@ -1766,6 +1766,20 @@ ApplicationWindow {
         standardButtons: Dialog.Ok | Dialog.Cancel
         ColumnLayout {
             Label { text: tx("book.rerun_warning"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.page_language") }
+            ComboBox {
+                id: bookPageLanguage
+                Layout.fillWidth: true
+                textRole: "label"
+                valueRole: "code"
+                model: [
+                    {label: tx("book.ocr_keep"), code: ""},
+                    {label: tx("book.project_language"), code: "project"},
+                    {label: tx("book.lang_both"), code: "eng+ara"},
+                    {label: tx("book.lang_ar"), code: "ara"},
+                    {label: tx("book.lang_en"), code: "eng"}
+                ]
+            }
             Label { text: tx("book.ocr_mode") }
             ComboBox {
                 id: bookOcrMode
@@ -1793,6 +1807,7 @@ ApplicationWindow {
             CheckBox { id: bookResetCrop; text: tx("book.reset_crop"); Layout.fillWidth: true }
         }
         onOpened: {
+            bookPageLanguage.currentIndex = 0
             bookOcrMode.currentIndex = 0
             bookRotation.currentIndex = 0
             bookResetCrop.checked = false
@@ -1804,7 +1819,7 @@ ApplicationWindow {
             var modes = [0, 3, 6, 11]
             var rotations = [-1, 0, 90, 180, 270]
             if (bookEditorDlg.savePage() && requireProvider("tesseract") &&
-                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1, keepBookBow.checked ? 999 : bookBow.value))
+                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1, keepBookBow.checked ? 999 : bookBow.value, bookPageLanguage.currentValue))
                 bookEditorDlg.close()
         }
     }
