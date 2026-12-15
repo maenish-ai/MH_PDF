@@ -574,6 +574,22 @@ int main(int argc, char *argv[])
         QImage ambiguous(200, 300, QImage::Format_RGB32);
         ambiguous.fill(Qt::white);
         if (!BookProject::suggestPageCorners(ambiguous).isEmpty()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_SCAN_PROFILE"));
+        if (!BookProject::validScanProfile({}) ||
+            !BookProject::validScanProfile(QJsonObject{{QStringLiteral("defaultEnhancement"),5},{QStringLiteral("defaultSegmentation"),11},{QStringLiteral("autoBow"),true},{QStringLiteral("qualityReview"),true}}) ||
+            BookProject::validScanProfile(QJsonObject{{QStringLiteral("defaultEnhancement"),6}}) ||
+            BookProject::validScanProfile(QJsonObject{{QStringLiteral("defaultSegmentation"),3.5}}) ||
+            BookProject::validScanProfile(QJsonObject{{QStringLiteral("autoBow"),1}})) return EXIT_FAILURE;
+        QImage qualityFixture(320,320,QImage::Format_RGB32);
+        qualityFixture.fill(Qt::white);
+        const QJsonObject blankQuality=BookProject::scanQuality(qualityFixture);
+        qualityFixture.fill(Qt::black);
+        const QJsonObject darkQuality=BookProject::scanQuality(qualityFixture);
+        if (!blankQuality.value(QStringLiteral("mostlyWhite")).toBool() ||
+            !blankQuality.value(QStringLiteral("lowContrast")).toBool() ||
+            !darkQuality.value(QStringLiteral("mostlyDark")).toBool() ||
+            !darkQuality.value(QStringLiteral("darkEdges")).toBool() ||
+            !BookProject::scanQuality(QImage()).isEmpty()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_AUTO_CROP"));
         QTemporaryDir cropTest;
         if (!cropTest.isValid()) return EXIT_FAILURE;
@@ -597,10 +613,15 @@ int main(int argc, char *argv[])
         if (!photographed.save(cropPhoto,"PNG") || !ambiguous.save(fullPhoto,"PNG") ||
             !QDir().mkpath(cropProject) || !tools.imagesToPdf({cropPhoto, fullPhoto}, cropSource, 0, true) ||
             !tools.recognizeBook(cropSource, cropProject, QStringLiteral("eng"), 150, false,
-                -1, {}, 0, -1, false, -1, 999, true)) return EXIT_FAILURE;
+                -1, {}, 0, -1, false, -1, 999, true,{},false,
+                {{QStringLiteral("defaultEnhancement"),4},{QStringLiteral("defaultSegmentation"),6},{QStringLiteral("qualityReview"),true}})) return EXIT_FAILURE;
         const QVariantMap cropped = BookProject::page(cropProject,0);
         const QVariantMap uncropped = BookProject::page(cropProject,1);
-        if (!cropped.value(QStringLiteral("autoCropApplied")).toBool() ||
+        if (cropped.value(QStringLiteral("enhancement")).toInt()!=4 ||
+            uncropped.value(QStringLiteral("segmentation")).toInt()!=6 ||
+            cropped.value(QStringLiteral("scanQuality")).toMap().isEmpty() ||
+            BookProject::manifest(cropProject).value(QStringLiteral("defaultEnhancement")).toInt()!=4 ||
+            !cropped.value(QStringLiteral("autoCropApplied")).toBool() ||
             cropped.value(QStringLiteral("corners")).toList().size() != 8 ||
             uncropped.value(QStringLiteral("autoCropApplied")).toBool() ||
             !uncropped.value(QStringLiteral("corners")).toList().isEmpty()) return EXIT_FAILURE;

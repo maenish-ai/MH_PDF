@@ -27,6 +27,9 @@ bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &se
 bool verifyAppendedPhotoBatches(const QString &folder, const QJsonObject &project);
 QString projectSource(const QString &folder, const QJsonObject &project);
 QImage cleanScan(const QImage &source);
+bool validScanProfile(const QJsonObject &profile);
+// Descriptive image evidence, not an OCR accuracy score.
+QJsonObject scanQuality(const QImage &source);
 // Returns 0 for a single page; otherwise a safe split column. Modes 3/4 opt into gutter estimation.
 int spreadSplitColumn(const QImage &source, int spreadOrder);
 QVariantList suggestPageCorners(const QImage &source);

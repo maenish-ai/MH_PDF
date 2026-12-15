@@ -1098,6 +1098,58 @@ bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOr
     for (const QString &name : names) retained.append(QDir(target).filePath(name));
     return true;
 }
+bool validScanProfile(const QJsonObject &profile) {
+    for (const QString &key:{QStringLiteral("defaultEnhancement"),QStringLiteral("defaultSegmentation")}) {
+        if (!profile.contains(key)) continue;
+        const QJsonValue v=profile.value(key);
+        if (!v.isDouble() || v.toDouble()!=v.toInt()) return false;
+        const int n=v.toInt();
+        if (key==QStringLiteral("defaultEnhancement") && (n<0 || n>5)) return false;
+        if (key==QStringLiteral("defaultSegmentation") && n!=3 && n!=6 && n!=11) return false;
+    }
+    for (const QString &key:{QStringLiteral("autoBow"),QStringLiteral("qualityReview")})
+        if (profile.contains(key) && !profile.value(key).isBool()) return false;
+    return true;
+}
+QJsonObject scanQuality(const QImage &source) {
+    if (source.isNull() || source.width()<32 || source.height()<32) return {};
+    const QImage gray=source.scaled(320,320,Qt::KeepAspectRatio,Qt::SmoothTransformation)
+        .convertToFormat(QImage::Format_Grayscale8);
+    if (gray.isNull()) return {};
+    const int w=gray.width(),h=gray.height();
+    if (w<16 || h<16) return {};
+    int histogram[256]{};
+    qint64 count=0,dark=0,light=0,edgeInk=0,edgeCount=0;
+    for (int y=2;y<h-2;++y) {
+        const uchar *row=gray.constScanLine(y);
+        for (int x=2;x<w-2;++x) {
+            const int v=row[x];
+            ++histogram[v]; ++count;
+            if (v<80) ++dark;
+            if (v>245) ++light;
+            if (x<w/20 || x>=w-w/20 || y<h/20 || y>=h-h/20) {
+                ++edgeCount;
+                if (v<80) ++edgeInk;
+            }
+        }
+    }
+    if (!count) return {};
+    const auto percentile=[&](int p) {
+        qint64 sum=0;
+        for (int i=0;i<256;++i) {
+            sum+=histogram[i];
+            if (sum*100>=count*p) return i;
+        }
+        return 255;
+    };
+    const int contrast=percentile(95)-percentile(5);
+    const int inkPercent=int(dark*100/count),whitePercent=int(light*100/count);
+    const int edgePercent=edgeCount?int(edgeInk*100/edgeCount):0;
+    return {{QStringLiteral("contrast"),contrast},{QStringLiteral("darkPercent"),inkPercent},
+        {QStringLiteral("whitePercent"),whitePercent},{QStringLiteral("edgeDarkPercent"),edgePercent},
+        {QStringLiteral("lowContrast"),contrast<35},{QStringLiteral("mostlyDark"),inkPercent>60},
+        {QStringLiteral("mostlyWhite"),whitePercent>98},{QStringLiteral("darkEdges"),edgeCount>0 && edgePercent>35}};
+}
 QVariantMap pendingPhotoImport(const QString &folder) {
     const QDir dir(folder);
     if (!QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink() ||
@@ -1118,7 +1170,7 @@ QVariantMap pendingPhotoImport(const QString &folder) {
     if (index.value(QStringLiteral("schema")).toInt() != 1 || photos.isEmpty() || photos.size() > 10000 ||
         !QRegularExpression(QStringLiteral("^[A-Za-z0-9_+.-]{1,100}$")).match(languages).hasMatch() ||
         dpi < 100 || dpi > 300 || !index.value(QStringLiteral("spreadOrder")).isDouble() || order < 0 || order > 4 ||
-        !settings.value(QStringLiteral("clean")).isBool()) return {};
+        !settings.value(QStringLiteral("clean")).isBool() || !validScanProfile(settings)) return {};
     QVariantMap result = settings.toVariantMap();
     result.insert(QStringLiteral("spreadOrder"), order);
     result.insert(QStringLiteral("photoCount"), photos.size());
@@ -1879,15 +1931,16 @@ QVariantList reviewQueue(const QString &folder) {
         const bool cropped = processed && record.value(QStringLiteral("autoCropApplied")).toBool();
         const bool orientationReview=processed && record.value(QStringLiteral("orientationReview")).toBool();
         const bool bowReview=processed && record.value(QStringLiteral("bowReview")).toBool();
+        const bool qualityReview=processed && record.value(QStringLiteral("qualityReview")).toBool();
         bool inferredTable = false;
         if (processed)
             for (const QJsonValue &region : record.value(QStringLiteral("layout")).toArray())
                 if (region.toObject().value(QStringLiteral("inferred")).toBool()) inferredTable = true;
-        if (!processed || (!reviewed && (low > 0 || empty || cropped || inferredTable || orientationReview || bowReview)))
+        if (!processed || (!reviewed && (low > 0 || empty || cropped || inferredTable || orientationReview || bowReview || qualityReview)))
             result.append(QVariantMap{{QStringLiteral("index"), i}, {QStringLiteral("processed"), processed},
                 {QStringLiteral("low"), low}, {QStringLiteral("empty"), empty}, {QStringLiteral("cropped"), cropped},
                 {QStringLiteral("inferredTable"), inferredTable},{QStringLiteral("orientationReview"),orientationReview},
-                {QStringLiteral("bowReview"),bowReview}});
+                {QStringLiteral("bowReview"),bowReview},{QStringLiteral("qualityReview"),qualityReview}});
     }
     return result;
 }

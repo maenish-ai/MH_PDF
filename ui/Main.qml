@@ -1184,6 +1184,7 @@ ApplicationWindow {
             CheckBox { id: bookOrientationAuto; text: tx("book.orientation_auto"); checked: false }
             Label { text: tx("book.orientation_note"); visible: bookOrientationAuto.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             CheckBox { id: bookAutoCrop; text: tx("book.auto_crop"); checked: false }
+            Button { text: tx("book.scan_profile"); onClicked: bookScanProfileDlg.open() }
             Label { text: tx("book.auto_crop_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             ComboBox {
                 id: bookSpreadOrder
@@ -1346,9 +1347,9 @@ ApplicationWindow {
         onAccepted: {
             bookProgressText = ""
             if (bookInputMode === "archive")
-                pdfTools.startBookFromReviewedZip(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked)
+                pdfTools.startBookFromReviewedZip(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
             else
-                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked)
+                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
             bookInputImages = []
             bookInputArchive = ""
         }
@@ -1363,7 +1364,7 @@ ApplicationWindow {
         title: tx("book.create_folder")
         onAccepted: {
             bookProgressText = ""
-            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), bookLanguage.currentValue, bookDpi.value, bookClean.checked, bookAutoCrop.checked, bookOrientationAuto.checked)
+            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), bookLanguage.currentValue, bookDpi.value, bookClean.checked, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
         }
     }
     FolderDialog {
@@ -1492,6 +1493,43 @@ ApplicationWindow {
             }
             Button { text: tx("dialog.cancel"); onClicked: bookExportOptions.close() }
         }
+    }
+    Dialog {
+        id: bookScanProfileDlg
+        property var profile: ({})
+        title: tx("book.scan_profile")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            initialEnhancement.currentIndex = profile.defaultEnhancement || 0
+            initialSegmentation.currentIndex = Math.max(0, [3,6,11].indexOf(profile.defaultSegmentation || 3))
+            initialBow.checked = !!profile.autoBow
+            initialQuality.checked = !!profile.qualityReview
+        }
+        ColumnLayout {
+            Label { text: tx("book.scan_profile_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.enhancement") }
+            ComboBox {
+                id: initialEnhancement
+                Layout.fillWidth: true
+                model: [tx("book.enhance_none"),tx("book.enhance_denoise"),tx("book.enhance_sharp"),
+                    tx("book.enhance_binary"),tx("book.enhance_contrast"),tx("book.enhance_color_sharp")]
+            }
+            Label { text: tx("book.enhance_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.ocr_mode") }
+            ComboBox {
+                id: initialSegmentation
+                Layout.fillWidth: true
+                model: [tx("book.profile_auto"),tx("book.profile_block"),tx("book.profile_sparse")]
+            }
+            CheckBox { id: initialBow; text: tx("book.bow_auto") }
+            CheckBox { id: initialQuality; text: tx("book.quality_check") }
+            Label { text: tx("book.quality_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+        }
+        onAccepted: profile = {defaultEnhancement:initialEnhancement.currentIndex,
+            defaultSegmentation:[3,6,11][initialSegmentation.currentIndex],autoBow:initialBow.checked,
+            qualityReview:initialQuality.checked}
     }
     Dialog {
         id: bookPublicationDlg
@@ -2189,6 +2227,7 @@ ApplicationWindow {
                     text: (modelData.index + 1) + " — " + (!modelData.processed ? tx("book.not_processed") :
                           modelData.orientationReview ? tx("book.orientation_review") :
                           modelData.bowReview ? tx("book.bow_review") :
+                          modelData.qualityReview ? tx("book.quality_flag") :
                           modelData.cropped ? tx("book.auto_crop_review") :
                           modelData.empty ? tx("book.review_empty") :
                           modelData.inferredTable ? tx("book.review_inferred_table") : tx("book.low", [modelData.low]))
@@ -2750,6 +2789,20 @@ ApplicationWindow {
             Label { text: tx("book.auto_crop_review"); visible: !!bookEditorDlg.pageData.autoCropApplied && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.orientation_review"); visible: !!bookEditorDlg.pageData.orientationReview && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.bow_review"); visible: !!bookEditorDlg.pageData.bowReview && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label {
+                visible: !!bookEditorDlg.pageData.qualityReview && !bookEditorDlg.pageData.reviewed
+                text: tx("book.quality_flag")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookEditorDlg.pageData.scanQuality && bookEditorDlg.pageData.scanQuality.contrast !== undefined
+                text: visible ? tx("book.quality_metrics",[bookEditorDlg.pageData.scanQuality.contrast,
+                    bookEditorDlg.pageData.scanQuality.darkPercent,bookEditorDlg.pageData.scanQuality.whitePercent,
+                    bookEditorDlg.pageData.scanQuality.edgeDarkPercent]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
             Label {
                 visible: bookEditorDlg.pageData.meanConfidence !== undefined
                 text: tx("book.ocr_stats", [Math.round(bookEditorDlg.pageData.meanConfidence || 0),
