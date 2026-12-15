@@ -605,3 +605,10 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Compare distinct OCR projects on the exact same human reference. Require matching recorded source SHA-256 and page count; this is not independent verification of source bytes or OCR engine identity. Report aggregate changes and improved, unchanged and regressed page counts without printing private text or paths.
 - Example: python tests/compare_book_ocr.py /local/baseline /local/candidate /local/reference.json --no-page-regressions. Exit 0 requires both complete samples and no aggregate CER/WER regression, optionally no page regression. Exit 1 means a failed comparison, 2 invalid input.
 - Synthetic paired English/Arabic tests pass locally, including missing pages, distinct identity and aggregate improvement masking individual-page regression; existing CI now runs them. No real engine benchmark or physical device acceptance claim.
+
+
+## Independent read-only local project checks
+
+- Add a standard-library Python diagnostic for retained PDF SHA-256, manifest page order, record identity, review counts and original/processed PNG header dimensions. Optionally check indexed backup file hashes with bounded streaming and relative-path validation. Reports counts and source page indices, not private text or paths.
+- Run python tests/audit_book_project.py /local/project [--backup]. Exit 0 means the limited checks passed, 1 issues detected, 2 invalid input. Intended for completed local projects; partial projects and external-only sources fail the completeness check. PNG header checks are not full decoding, page records are not full native layout validation, and indexed-file checks do not prove a complete backup inventory or authenticity. Use native audit and backup verification as well.
+- Two synthetic test methods passed locally; added to existing source CI. No native build or actual book acceptance claimed for this revision.

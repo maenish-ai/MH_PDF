@@ -1,0 +1,61 @@
+import hashlib
+import json
+import pathlib
+import struct
+import tempfile
+import unittest
+from audit_book_project import audit, backup, safe_file, digest_file
+
+
+class AuditTests(unittest.TestCase):
+    def test_project_and_backup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            def write(name, data):
+                (root / name).write_text(json.dumps(data), encoding='utf-8')
+            (root / 'source.pdf').write_bytes(b'synthetic source')
+            data = {'schema': 1, 'pageCount': 2, 'sha256': digest_file(root/'source.pdf')[0]}
+            write('book.json', data)
+            self.assertEqual(audit(root)['counts']['missing'], 2)
+            header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + struct.pack('>II', 20, 20)
+            for n in (1, 2):
+                prefix = f'page-{n:06d}'
+                write(prefix+'.json', {'index': n-1, 'text': 'private', 'reviewed': n==1})
+                for ext in ('.png', '.clean.png'):
+                    (root/(prefix+ext)).write_bytes(header)
+            self.assertTrue(audit(root)['passed'])
+            self.assertEqual(audit(root)['counts']['reviewed'], 1)
+            self.assertNotIn('private', json.dumps(audit(root)))
+            data['exportPageOrder'] = [1, 1]
+            write('book.json', data)
+            with self.assertRaises(ValueError):
+                audit(root)
+            del data['exportPageOrder']
+            write('book.json', data)
+            files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}
+            write('backup-index.json', {'schema': 1, 'files': files, 'bytes': sum((root/n).stat().st_size for n in files)})
+            self.assertTrue(backup(root)['passed'])
+            (root/'page-000001.png').write_bytes(b'broken')
+            self.assertFalse(audit(root)['passed'])
+            self.assertFalse(backup(root)['passed'])
+            (root/'source.pdf').write_bytes(b'changed')
+            self.assertFalse(audit(root)['sourceDigestMatches'])
+            for name in ('../source.pdf', '/source.pdf', 'a\\b', 'a:source.pdf', 'source.pdf.'):
+                with self.assertRaises(ValueError):
+                    safe_file(root, name)
+            with self.assertRaises(ValueError):
+                digest_file(root/'source.pdf', 1)
+
+    def test_invalid_record_and_processed_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root/'book.json').write_text('{"schema":1,"pageCount":1}')
+            path = root/'page-000001.json'
+            path.write_text('{"index":true,"text":"x"}')
+            self.assertEqual(audit(root)['counts']['invalid'], 1)
+            path.write_text('{"index":0,"text":"x","processedFile":"../x"}')
+            self.assertEqual(audit(root)['counts']['missingProcessed'], 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

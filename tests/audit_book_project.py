@@ -1,0 +1,173 @@
+"""Read-only local checks for book source, page records and backup checksums."""
+import argparse
+import hashlib
+import json
+import pathlib
+import re
+import struct
+import sys
+
+from score_book_ocr import load
+
+MAX_FILE = 8 * 1024**3
+MAX_BACKUP = 32 * 1024**3
+DIGEST = re.compile(r'[a-f0-9]{64}')
+VERSION = re.compile(r'source-[a-f0-9-]{36}\.pdf')
+
+
+def safe_file(root, name):
+    parts = name.split('/')
+    if any(not p or p in ('.', '..') or p.endswith(('.', ' ')) or
+           any(ord(c) < 32 or c in '\\:< >|?*"'.replace(' ', '') for c in p) for p in parts):
+        raise ValueError('invalid relative path')
+    path = root
+    for index, part in enumerate(parts):
+        path = path / part
+        if path.is_symlink() or (index < len(parts)-1 and not path.is_dir()):
+            raise ValueError('invalid path component')
+    if not path.is_file():
+        raise ValueError('missing regular file')
+    return path
+
+
+def digest_file(path, limit=MAX_FILE):
+    size = path.stat().st_size
+    if not 0 < size <= limit:
+        raise ValueError('invalid file size')
+    digest = hashlib.sha256()
+    total = 0
+    with path.open('rb') as stream:
+        while chunk := stream.read(1024**2):
+            total += len(chunk)
+            if total > size:
+                raise ValueError('file grew during read')
+            digest.update(chunk)
+    if total != size:
+        raise ValueError('file size changed')
+    return digest.hexdigest(), total
+
+
+def manifest(root):
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError('invalid project folder')
+    data = load(safe_file(root, 'book.json'))
+    if not isinstance(data, dict) or type(data.get('schema')) is not int or data['schema'] != 1:
+        raise ValueError('invalid manifest')
+    count = data.get('pageCount')
+    if type(count) is not int or not 1 <= count <= 100000:
+        raise ValueError('invalid page count')
+    order = data.get('exportPageOrder', list(range(count)))
+    if (not isinstance(order, list) or not 1 <= len(order) <= count or
+            any(type(n) is not int or not 0 <= n < count for n in order) or len(set(order)) != len(order)):
+        raise ValueError('invalid export order')
+    return data, count, order
+
+
+def source_ok(root, data):
+    name = data.get('sourceVersion', 'source.pdf')
+    expected = data.get('sha256')
+    if (not isinstance(name, str) or (name != 'source.pdf' and not VERSION.fullmatch(name)) or
+            not isinstance(expected, str) or not DIGEST.fullmatch(expected)):
+        return False
+    try:
+        return digest_file(safe_file(root, name))[0] == expected
+    except (OSError, ValueError):
+        return False
+
+
+def png_header_ok(path):
+    with path.open('rb') as stream:
+        header = stream.read(24)
+    if len(header) != 24 or header[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR':
+        return False
+    width, height = struct.unpack('>II', header[16:24])
+    return 0 < width <= 64000000 and 0 < height and width * height <= 64000000
+
+
+def audit(root):
+    data, count, order = manifest(root)
+    counts = dict(missing=0, invalid=0, valid=0, reviewed=0, missingPreview=0, missingProcessed=0)
+    issues = []
+    def issue(page, kind):
+        counts[kind] += 1
+        if len(issues) < 500:
+            issues.append({'page': page, 'kind': kind})
+    for page in range(1, count+1):
+        prefix = f'page-{page:06d}'
+        record = root / (prefix + '.json')
+        if not record.exists() and not record.is_symlink():
+            issue(page, 'missing')
+            continue
+        try:
+            value = load(safe_file(root, prefix + '.json'))
+            if (not isinstance(value, dict) or type(value.get('index')) is not int or
+                    value['index'] != page-1 or not isinstance(value.get('text'), str)):
+                raise ValueError('invalid record')
+        except (OSError, ValueError, UnicodeError, RecursionError):
+            issue(page, 'invalid')
+            continue
+        counts['valid'] += 1
+        counts['reviewed'] += value.get('reviewed') is True
+        processed = value.get('processedFile', prefix + '.clean.png')
+        pattern = re.escape(prefix) + r'\.processed-[a-f0-9-]{36}\.png'
+        for name, kind in [(prefix + '.png', 'missingPreview'), (processed, 'missingProcessed')]:
+            try:
+                if not isinstance(name, str) or (kind == 'missingProcessed' and
+                        name != prefix + '.clean.png' and not re.fullmatch(pattern, name)):
+                    raise ValueError('invalid preview name')
+                if not png_header_ok(safe_file(root, name)):
+                    raise ValueError('invalid PNG header')
+            except (OSError, ValueError):
+                issue(page, kind)
+    source = source_ok(root, data)
+    return {'sourceDigestMatches': source, 'pages': count, 'exportPages': len(order),
+            'counts': counts, 'issues': issues, 'issuesTruncated': sum(counts[k] for k in
+                ('missing', 'invalid', 'missingPreview', 'missingProcessed')) > len(issues),
+            'passed': source and not any(counts[k] for k in ('missing', 'invalid', 'missingPreview', 'missingProcessed'))}
+
+
+def backup(root):
+    manifest(root)
+    index = load(safe_file(root, 'backup-index.json'))
+    if not isinstance(index, dict) or type(index.get('schema')) is not int or index['schema'] != 1:
+        raise ValueError('invalid backup index')
+    files, expected_bytes = index.get('files'), index.get('bytes')
+    if (not isinstance(files, dict) or not 1 <= len(files) <= 30000 or 'book.json' not in files or
+            type(expected_bytes) is not int or not 0 < expected_bytes <= MAX_BACKUP):
+        raise ValueError('invalid backup inventory')
+    total, bad = 0, 0
+    seen = set()
+    for name, expected in files.items():
+        key = name.casefold()
+        if key in seen or key == 'backup-index.json' or not isinstance(expected, str) or not DIGEST.fullmatch(expected):
+            raise ValueError('invalid backup entry')
+        seen.add(key)
+        try:
+            actual, size = digest_file(safe_file(root, name), min(MAX_FILE, expected_bytes-total))
+            total += size
+            bad += actual != expected
+        except (OSError, ValueError):
+            bad += 1
+    return {'indexedFiles': len(files), 'verifiedBytes': total, 'badFiles': bad,
+            'passed': bad == 0 and total == expected_bytes}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('project', type=pathlib.Path)
+    parser.add_argument('--backup', action='store_true')
+    args = parser.parse_args()
+    try:
+        result = audit(args.project)
+        if args.backup:
+            result['backup'] = backup(args.project)
+            result['passed'] = result['passed'] and result['backup']['passed']
+    except (OSError, ValueError, UnicodeError, RecursionError):
+        print('Invalid audit input or resource limit exceeded', file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2))
+    return 0 if result['passed'] else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
