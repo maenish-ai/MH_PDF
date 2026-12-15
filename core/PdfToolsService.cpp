@@ -815,6 +815,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
     qint64 totalBytes=0,retainedCharacters=0;
     QMap<int,QString> retainedText;
     QMap<int,QSizeF> retainedSize;
+    emit bookProgress(0,document.pageCount());
     for (int page = 0; page < document.pageCount(); ++page) {
         if (cancelled()) return paused();
         const QString imagePath = QDir(temporary.path()).filePath(QStringLiteral("ocr-%1.png").arg(page, 5, 10, QLatin1Char('0')));
@@ -865,6 +866,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
         totalBytes+=pageFile.size();
         pagePdfs<<pagePdf;
         if (!preserved && !QFile::remove(imagePath)) {fail(QStringLiteral("tools.error.process"));return false;}
+        emit bookProgress(page+1,document.pageCount());
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 8);
     }
     const QString candidate=temporary.filePath(QStringLiteral("searchable.pdf"));
@@ -892,7 +894,9 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
     if (!safeLocalPdfTarget(input,output) || !publishLocalPdf(candidate,output)) {
         fail(QStringLiteral("tools.error.write_pdf"));return false;
     }
-    done(QStringLiteral("tools.done.ocr"),{count});return true;
+    if (preserveExistingText) done(QStringLiteral("tools.done.ocr_hybrid"),{count,int(retainedText.size()),count-int(retainedText.size())});
+    else done(QStringLiteral("tools.done.ocr"),{count});
+    return true;
 }
 
 bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
