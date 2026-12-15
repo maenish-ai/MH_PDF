@@ -677,6 +677,34 @@ int main(int argc, char *argv[])
         const QJsonArray detected = BookLayout::analyze(words, grid);
         if (!BookLayout::valid(detected) || detected.size() != 1 ||
             detected.first().toObject().value(QStringLiteral("type")).toString() != QStringLiteral("table")) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_MULTIPLE_RULED_TABLES"));
+        QImage doubleGrid(400,720,QImage::Format_RGB32);
+        doubleGrid.fill(Qt::white);
+        {
+            QPainter painter(&doubleGrid);
+            painter.setPen(QPen(Qt::black,2));
+            for (int offset:{0,360}) for (int k=0;k<=2;++k) {
+                painter.drawLine(50,80+offset+k*80,350,80+offset+k*80);
+                painter.drawLine(50+k*150,80+offset,50+k*150,240+offset);
+            }
+        }
+        QJsonArray doubleWords=words;
+        doubleWords.append(QJsonObject{{QStringLiteral("word"),QStringLiteral("Between tables")},
+            {QStringLiteral("x"),70},{QStringLiteral("y"),310},
+            {QStringLiteral("width"),120},{QStringLiteral("height"),16},
+            {QStringLiteral("block"),2},{QStringLiteral("paragraph"),1},{QStringLiteral("line"),1}});
+        for (const QJsonValue &value:words) {
+            QJsonObject word=value.toObject();
+            word.insert(QStringLiteral("y"),word.value(QStringLiteral("y")).toInt()+360);
+            word.insert(QStringLiteral("block"),3);
+            doubleWords.append(word);
+        }
+        const QJsonArray ruled=BookLayout::analyze(doubleWords,doubleGrid);
+        if (!BookLayout::valid(ruled) || ruled.size()!=3 ||
+            ruled.at(0).toObject().value(QStringLiteral("rows"))!=detected.first().toObject().value(QStringLiteral("rows")) ||
+            ruled.at(2).toObject().value(QStringLiteral("rows"))!=detected.first().toObject().value(QStringLiteral("rows")) ||
+            ruled.at(1).toObject().value(QStringLiteral("text")).toString()!=QStringLiteral("Between tables"))
+            return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_BORDERLESS_TABLE"));
         QImage blankGrid(400,400,QImage::Format_RGB32);
         blankGrid.fill(Qt::white);

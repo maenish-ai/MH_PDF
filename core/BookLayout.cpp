@@ -73,21 +73,8 @@ struct Table {
     int firstOrder = -1;
     bool inferred = false;
 };
-Table findTable(const QImage &image, const QList<Word> &words) {
-    if (image.isNull() || words.size() < 4) return {};
-    const QImage gray = image.scaled(1200, 1200, Qt::KeepAspectRatio, Qt::SmoothTransformation)
-                            .convertToFormat(QImage::Format_Grayscale8);
-    if (gray.width() < 100 || gray.height() < 100) return {};
-    const QList<Line> all = horizontalLines(gray);
-    if (all.size() > 180) return {};
-    QList<Line> best;
-    for (const Line &seed : all) {
-        QList<Line> candidate;
-        for (const Line &line : all)
-            if (qAbs(line.start - seed.start) <= 8 && qAbs(line.end - seed.end) <= 8)
-                candidate.append(line);
-        if (candidate.size() > best.size()) best = candidate;
-    }
+Table findTable(const QImage &image, const QImage &gray, const QList<Line> &best, const QList<Word> &words) {
+    if (words.size() < 4) return {};
     if (best.size() < 3 || best.size() > 40 || best.last().axis - best.first().axis < 30) return {};
     for (qsizetype i = 1; i < best.size(); ++i)
         if (best.at(i).axis - best.at(i - 1).axis < 8) return {};
@@ -157,6 +144,62 @@ Table findTable(const QImage &image, const QList<Word> &words) {
     }
     if (populated < 3) return {};
     return table;
+}
+// Group compatible horizontal rules, then split whenever both outer
+// vertical edges do not connect adjacent rules. This prevents two
+// vertically separated tables with identical widths becoming one grid.
+QList<Table> findRuledTables(const QImage &image, const QList<Word> &words) {
+    if (image.isNull() || words.size()<4 || words.size()>20000) return {};
+    const QImage gray=image.scaled(1200,1200,Qt::KeepAspectRatio,Qt::SmoothTransformation)
+        .convertToFormat(QImage::Format_Grayscale8);
+    if (gray.width()<100 || gray.height()<100) return {};
+    const QList<Line> all=horizontalLines(gray);
+    if (all.size()>180) return {};
+    QList<Table> tables;
+    QSet<int> grouped, assigned;
+    auto connected=[&](const Line &a,const Line &b,int endpoint) {
+        if (b.axis-a.axis<8) return false;
+        const int edge=endpoint==0 ? a.start : a.end;
+        int best=0;
+        for (int x=qMax(0,edge-8);x<=qMin(gray.width()-1,edge+8);++x) {
+            int dark=0;
+            for (int y=a.axis;y<=b.axis;++y)
+                if (gray.constScanLine(y)[x]<100) ++dark;
+            best=qMax(best,dark);
+        }
+        return best*100 >= (b.axis-a.axis+1)*87;
+    };
+    auto accept=[&](const QList<Line> &run) {
+        if (run.size()<3 || run.size()>40 || tables.size()>=8) return;
+        Table table=findTable(image,gray,run,words);
+        if (table.firstOrder<0) return;
+        for (const Table &other:tables)
+            if (table.bounds.intersects(other.bounds)) return;
+        for (int order:table.wordOrders) if (assigned.contains(order)) return;
+        for (int order:table.wordOrders) assigned.insert(order);
+        tables.append(table);
+    };
+    for (int i=0;i<all.size() && tables.size()<8;++i) {
+        if (grouped.contains(i)) continue;
+        const Line seed=all.at(i);
+        QList<Line> run;
+        for (int j=i;j<all.size();++j) {
+            if (grouped.contains(j)) continue;
+            const Line line=all.at(j);
+            if (qAbs(line.start-seed.start)>8 || qAbs(line.end-seed.end)>8) continue;
+            grouped.insert(j);
+            if (!run.isEmpty() && (!connected(run.last(),line,0) || !connected(run.last(),line,1))) {
+                accept(run);
+                run.clear();
+            }
+            run.append(line);
+        }
+        accept(run);
+    }
+    std::stable_sort(tables.begin(),tables.end(),[](const Table &a,const Table &b){
+        return a.firstOrder<b.firstOrder;
+    });
+    return tables;
 }
 // Conservative candidate for a borderless numeric table: complete aligned
 // rows, at least two columns, at least three rows, one numeric column,
@@ -252,15 +295,18 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
     if (words.isEmpty()) return {};
     std::sort(heights.begin(), heights.end());
     const double median = heights.at(heights.size() / 2);
-    // Preserve independent table candidates without repeatedly scanning image pixels.
-    // Every accepted candidate consumes its original word identities only once.
-    QList<Table> tables;
+    // Scan rules once; reserve each accepted word identity before considering
+    // borderless candidates. Keep a common upper bound for all tables.
+    QList<Table> tables=findRuledTables(image,words);
     QSet<int> assigned;
-    QList<Word> remaining = words;
-    Table candidate = findTable(image, remaining);
-    for (int pass = 0; pass < 8; ++pass) {
-        if (candidate.firstOrder < 0) candidate = findBorderlessTable(remaining, image, median);
-        if (candidate.firstOrder < 0) break;
+    for (const Table &table:tables)
+        for (int order:table.wordOrders) assigned.insert(order);
+    QList<Word> remaining;
+    for (const Word &word:words)
+        if (!assigned.contains(word.order)) remaining.append(word);
+    while (tables.size()<8) {
+        const Table candidate=findBorderlessTable(remaining,image,median);
+        if (candidate.firstOrder<0) break;
         bool overlaps = false;
         for (const Table &previous : tables)
             if (previous.bounds.intersects(candidate.bounds)) overlaps = true;
@@ -272,7 +318,6 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
             if (!assigned.contains(word.order)) rest.append(word);
         if (rest.size() == remaining.size()) break;
         remaining = rest;
-        candidate = Table{};
     }
     QJsonArray result;
     QList<Word> group;
