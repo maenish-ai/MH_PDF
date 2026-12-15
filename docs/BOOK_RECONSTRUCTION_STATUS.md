@@ -296,3 +296,9 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 
 - Recognize an explicitly selected rectangle of the original page locally with Tesseract, bounded pixel/file sizes and the saved page language. Review editable result before explicitly inserting/replacing plain text; no automatic change to saved page or layout. Native smoke covers recognizable text, invalid bounds and unchanged JSON. Native verification pending.
 - Preserve the normal 200-page benchmark; run 500 and 1000 page synthetic benchmarks on main or when the explicit full_book_acceptance workflow input is selected for a final candidate. Scale timeout with page count. The new runs are not evidence of completed acceptance until executed; real varied book and low-memory device tests remain open.
+
+## Batch 46: output-order audit repair and editable figure selection
+
+- CI 49506608427 failed before native builds because compiler_guard_audit rejected QJsonValue::toInt(-1), although it is a valid QJsonValue overload. Validate finite numeric range first, then convert without a fallback argument; keep the guard unchanged.
+- Add atomic validation and replacement of a page's complete figure crop list, with explicit selection, highlighted crop, reordering, crop replacement and selected removal in the bilingual workspace. Source pixels and text remain unchanged. Exports use saved figure order. Figures are still appended to the page's reconstructed text, not freely positioned within paragraphs; native and external-viewer verification pending.
+- Native regression checks reorder, invalid crop rejection without modifying previous state, and restoration to one figure before export checks. Both localization files parse; native builds not yet verified.

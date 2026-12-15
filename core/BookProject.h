@@ -40,6 +40,7 @@ QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSe
 bool markReviewed(const QString &folder, int index, bool reviewed);
 bool addFigure(const QString &folder, int index, const QVariantList &rect);
 bool removeLastFigure(const QString &folder, int index);
+bool saveFigures(const QString &folder, int index, const QVariantList &figures);
 void rememberPrevious(QJsonObject &next, const QJsonObject &previous);
 bool edit(const QString &folder, int index, const QString &text);
 bool restorePrevious(const QString &folder, int index);

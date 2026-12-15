@@ -1397,6 +1397,12 @@ bool PdfToolsService::addBookFigure(const QString &folder, int page, const QVari
     }
     return true;
 }
+bool PdfToolsService::saveBookFigures(const QString &folder, int page, const QVariantList &figures) {
+    if (busy() || !BookProject::saveFigures(normalizePath(folder), page, figures)) {
+        fail(QStringLiteral("book.error.figure")); return false;
+    }
+    return true;
+}
 bool PdfToolsService::removeLastBookFigure(const QString &folder, int page) {
     if (busy() || !BookProject::removeLastFigure(normalizePath(folder), page)) {
         fail(QStringLiteral("book.error.figure")); return false;

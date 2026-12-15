@@ -745,6 +745,13 @@ int main(int argc, char *argv[])
         if (!BookProject::addFigure(folder, 0, {0.1,0.1,0.35,0.35}) ||
             BookProject::addFigure(folder, 0, {0.9,0.9,0.3,0.3}) ||
             tools.bookPage(folder,0).value(QStringLiteral("figures")).toList().size() != 1) return EXIT_FAILURE;
+        const QVariantList firstCrop{0.1,0.1,0.35,0.35}, secondCrop{0.45,0.1,0.25,0.25};
+        const QVariantList reordered{QVariant(secondCrop), QVariant(firstCrop)};
+        if (!tools.saveBookFigures(folder,0,reordered) ||
+            tools.bookPage(folder,0).value(QStringLiteral("figures")).toList() != reordered ||
+            tools.saveBookFigures(folder,0,{QVariant(QVariantList{0.9,0.9,0.5,0.5})}) ||
+            tools.bookPage(folder,0).value(QStringLiteral("figures")).toList() != reordered ||
+            !tools.saveBookFigures(folder,0,{QVariant(firstCrop)})) return EXIT_FAILURE;
         for (const QString &format : {QStringLiteral("docx"), QStringLiteral("html"), QStringLiteral("epub"),
                                      QStringLiteral("odt"), QStringLiteral("pdf")})
             if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("illustrated.") + format), format))

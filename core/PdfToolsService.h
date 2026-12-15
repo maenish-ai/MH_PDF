@@ -94,6 +94,7 @@ public:
     Q_INVOKABLE bool startBookReviewQueue(const QString &folder);
     Q_INVOKABLE bool addBookFigure(const QString &folder, int page, const QVariantList &rect);
     Q_INVOKABLE bool removeLastBookFigure(const QString &folder, int page);
+    Q_INVOKABLE bool saveBookFigures(const QString &folder, int page, const QVariantList &figures);
     Q_INVOKABLE bool markBookReviewed(const QString &folder, int page, bool reviewed);
     Q_INVOKABLE bool saveBookPage(const QString &folder, int page, const QString &text);
     Q_INVOKABLE bool saveBookLayout(const QString &folder, int page, const QVariantList &regions);

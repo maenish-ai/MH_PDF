@@ -627,8 +627,9 @@ QJsonArray exportPageOrder(const QJsonObject &project) {
     if (order.isEmpty() || order.size() > count) return {};
     QSet<int> seen;
     for (const QJsonValue &v : order) {
-        const int index = v.toInt(-1);
-        if (!v.isDouble() || v.toDouble() != index || index < 0 || index >= count || seen.contains(index)) return {};
+        if (!v.isDouble() || !std::isfinite(v.toDouble()) || v.toDouble() < 0 || v.toDouble() >= count) return {};
+        const int index = v.toInt();
+        if (v.toDouble() != index || seen.contains(index)) return {};
         seen.insert(index);
     }
     return order;
@@ -1421,6 +1422,19 @@ bool addFigure(const QString &folder, int index, const QVariantList &rect) {
     if (figures.size() >= 16) return false;
     figures.append(values);
     record.insert(QStringLiteral("figures"), figures);
+    record.insert(QStringLiteral("reviewed"), false);
+    return writeObject(path, record);
+}
+bool saveFigures(const QString &folder, int index, const QVariantList &figures) {
+    if (page(folder, index).isEmpty() || figures.size() > 16) return false;
+    const QJsonArray values = QJsonArray::fromVariantList(figures);
+    for (const QJsonValue &value : values) {
+        QRectF rect;
+        if (!value.isArray() || !figureRect(value.toArray(), rect)) return false;
+    }
+    const QString path = pagePath(folder, index, QStringLiteral("json"));
+    QJsonObject record = readObject(path);
+    record.insert(QStringLiteral("figures"), values);
     record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
 }

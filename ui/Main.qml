@@ -1568,17 +1568,53 @@ ApplicationWindow {
     Dialog {
         id: bookFigureDlg
         property var corners: []
+        property int selectedFigure: 0
+        property var savedFigures: bookEditorDlg.pageData.figures || []
+        function persist(items, selected) {
+            if (pdfTools.saveBookFigures(bookEditorDlg.folder, bookEditorDlg.index, items)) {
+                corners = []
+                bookEditorDlg.loadPage(bookEditorDlg.index)
+                selectedFigure = Math.max(0, Math.min(selected, items.length - 1))
+                figureOverlay.requestPaint()
+            }
+        }
+        function moveFigure(delta) {
+            var next = selectedFigure + delta
+            if (next < 0 || next >= savedFigures.length) return
+            var items = savedFigures.slice()
+            var item = items.splice(selectedFigure, 1)[0]
+            items.splice(next, 0, item)
+            persist(items,next)
+        }
+        function currentRect() {
+            var p = corners
+            return [Math.min(p[0],p[2]),Math.min(p[1],p[3]),Math.abs(p[0]-p[2]),Math.abs(p[1]-p[3])]
+        }
         title: tx("book.figure_or_region")
         modal: true
         anchors.centerIn: parent
         width: Math.min(win.width - 60, 780)
         height: Math.min(win.height - 60, 680)
         standardButtons: Dialog.NoButton
-        onOpened: corners = []
+        onOpened: { corners = []; selectedFigure = 0 }
+        onSelectedFigureChanged: figureOverlay.requestPaint()
         ColumnLayout {
             anchors.fill: parent
             Label { text: tx("book.figure_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
-            Label { text: tx("book.figure_count", [(bookEditorDlg.pageData.figures || []).length]) }
+            Label { text: tx("book.figure_count", [bookFigureDlg.savedFigures.length]) }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: tx("book.figure_selected") }
+                SpinBox {
+                    from: 1
+                    to: Math.max(1, bookFigureDlg.savedFigures.length)
+                    value: bookFigureDlg.selectedFigure + 1
+                    enabled: bookFigureDlg.savedFigures.length > 0
+                    onValueModified: bookFigureDlg.selectedFigure = value - 1
+                }
+                Button { text: tx("book.move_up"); enabled: !pdfTools.busy && bookFigureDlg.selectedFigure > 0; onClicked: bookFigureDlg.moveFigure(-1) }
+                Button { text: tx("book.move_down"); enabled: !pdfTools.busy && bookFigureDlg.selectedFigure + 1 < bookFigureDlg.savedFigures.length; onClicked: bookFigureDlg.moveFigure(1) }
+            }
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -1603,6 +1639,7 @@ ApplicationWindow {
                         var saved = bookEditorDlg.pageData.figures || []
                         for (var i = 0; i < saved.length; ++i) {
                             var r = saved[i]
+                            ctx.strokeStyle = i === bookFigureDlg.selectedFigure ? "#d97706" : "#16803c"
                             ctx.strokeRect(dx+r[0]*w, dy+r[1]*h, r[2]*w, r[3]*h)
                         }
                         var p = bookFigureDlg.corners
@@ -1663,11 +1700,21 @@ ApplicationWindow {
                 }
             }
             Button {
-                text: tx("book.figure_remove")
-                enabled: (bookEditorDlg.pageData.figures || []).length > 0 && !pdfTools.busy
+                text: tx("book.figure_replace_selected")
+                enabled: bookFigureDlg.corners.length === 4 && bookFigureDlg.savedFigures.length > 0 && !pdfTools.busy
                 onClicked: {
-                    if (pdfTools.removeLastBookFigure(bookEditorDlg.folder, bookEditorDlg.index))
-                        bookEditorDlg.loadPage(bookEditorDlg.index)
+                    var items = bookFigureDlg.savedFigures.slice()
+                    items[bookFigureDlg.selectedFigure] = bookFigureDlg.currentRect()
+                    bookFigureDlg.persist(items,bookFigureDlg.selectedFigure)
+                }
+            }
+            Button {
+                text: tx("book.figure_remove_selected")
+                enabled: bookFigureDlg.savedFigures.length > 0 && !pdfTools.busy
+                onClicked: {
+                    var items = bookFigureDlg.savedFigures.slice()
+                    items.splice(bookFigureDlg.selectedFigure,1)
+                    bookFigureDlg.persist(items,bookFigureDlg.selectedFigure)
                 }
             }
             Button { text: tx("dialog.close"); onClicked: bookFigureDlg.close() }
