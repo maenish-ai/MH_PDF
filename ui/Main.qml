@@ -1403,12 +1403,16 @@ ApplicationWindow {
         property int outputCount: 0
         property string format: "docx"
         property bool paged: format.endsWith("pdf") || format.endsWith("docx")
+        property bool word: format.endsWith("docx")
+        property bool webBook: format === "html" || format === "epub"
+        property var publication: ({})
         title: tx("book.export_options")
         modal: true
         anchors.centerIn: parent
         standardButtons: Dialog.NoButton
         function begin(kind) {
             format = kind
+            publication = ({})
             outputCount = pdfTools.bookExportOrder(bookEditorDlg.folder).length
             if (!outputCount) { bookOutputOrderDlg.begin(); return }
             rangeStart.value = 1
@@ -1426,6 +1430,7 @@ ApplicationWindow {
                 SpinBox { id: rangeEnd; from: 1; to: Math.max(1, bookExportOptions.outputCount); editable: true }
             }
             Button { text: tx("book.metadata"); visible: bookExportOptions.format !== "zip"; onClicked: bookMetadataDlg.open() }
+            Button { text: tx("book.publication_options"); visible: bookExportOptions.word || bookExportOptions.webBook; onClicked: bookPublicationDlg.open() }
             CheckBox { id: exportProcessedImages; text: tx("book.export_processed_images"); visible: bookExportOptions.format === "zip"; checked: false }
             Label { text: tx("book.export_images_note"); visible: bookExportOptions.format === "zip"; wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
             Label { text: tx("book.paper"); visible: bookExportOptions.paged }
@@ -1477,11 +1482,71 @@ ApplicationWindow {
                         cleanEdition: exportCleanEdition.visible && exportCleanEdition.checked,
                         processedImages: exportProcessedImages.visible && exportProcessedImages.checked
                     }
+                    var combined = bookExportDlg.bookExportSettings
+                    var extra = bookExportOptions.publication
+                    for (var key in extra) combined[key] = extra[key]
+                    bookExportDlg.bookExportSettings = combined
                     bookExportOptions.close()
                     bookExportDlg.open()
                 }
             }
             Button { text: tx("dialog.cancel"); onClicked: bookExportOptions.close() }
+        }
+    }
+    Dialog {
+        id: bookPublicationDlg
+        title: tx("book.publication_options")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            var p = bookExportOptions.publication
+            runningHeader.checked = !!p.runningHeader
+            runningHeaderText.text = p.headerText || ""
+            runningHeaderAlign.currentIndex = Math.max(0, ["center","left","right"].indexOf(p.headerAlign || "center"))
+            runningFooter.checked = !!p.pageNumbers
+            runningFooterAlign.currentIndex = Math.max(0, ["center","left","right"].indexOf(p.footerAlign || "center"))
+            runningStart.value = p.pageStart || 1
+            runningFormat.currentIndex = Math.max(0, ["decimal","lowerRoman","upperRoman"].indexOf(p.numberFormat || "decimal"))
+            htmlContents.checked = !!p.contents
+            sourceLabels.checked = !!p.sourceLabels
+            readingDirection.currentIndex = Math.max(0, ["auto","rtl","ltr"].indexOf(p.readingDirection || "auto"))
+            publicationLanguage.currentIndex = Math.max(0, ["auto","ar","en","und"].indexOf(p.documentLanguage || "auto"))
+        }
+        ColumnLayout {
+            CheckBox { id: runningHeader; text: tx("book.running_header"); visible: bookExportOptions.word }
+            TextField { id: runningHeaderText; placeholderText: tx("book.running_header_text"); maximumLength: 160; visible: runningHeader.visible && runningHeader.checked; Layout.fillWidth: true }
+            ComboBox { id: runningHeaderAlign; visible: runningHeaderText.visible; model: [tx("book.pub_center"),tx("book.pub_left"),tx("book.pub_right")]; Layout.fillWidth: true }
+            CheckBox { id: runningFooter; text: tx("book.running_footer"); visible: bookExportOptions.word }
+            RowLayout {
+                visible: runningFooter.visible && runningFooter.checked
+                Label { text: tx("book.number_start") }
+                SpinBox { id: runningStart; from: 1; to: 9999; value: 1; editable: true }
+                ComboBox { id: runningFormat; model: ["1, 2, 3","i, ii, iii","I, II, III"] }
+            }
+            ComboBox { id: runningFooterAlign; visible: runningFooter.visible && runningFooter.checked; model: [tx("book.pub_center"),tx("book.pub_left"),tx("book.pub_right")]; Layout.fillWidth: true }
+            Label { text: tx("book.running_note"); visible: bookExportOptions.word; wrapMode: Text.WordWrap; Layout.preferredWidth: 360 }
+            CheckBox { id: htmlContents; text: tx("book.html_contents"); visible: bookExportOptions.format === "html" }
+            CheckBox { id: sourceLabels; text: tx("book.source_labels"); visible: bookExportOptions.webBook }
+            Label { text: tx("book.reading_direction"); visible: bookExportOptions.webBook }
+            ComboBox { id: readingDirection; visible: bookExportOptions.webBook; model: [tx("book.ocr_keep"),tx("book.pub_rtl"),tx("book.pub_ltr")]; Layout.fillWidth: true }
+            Label { text: tx("book.publication_language"); visible: bookExportOptions.webBook }
+            ComboBox { id: publicationLanguage; visible: bookExportOptions.webBook; model: [tx("book.project_language"),tx("book.lang_ar"),tx("book.lang_en"),tx("book.script_unknown")]; Layout.fillWidth: true }
+        }
+        onAccepted: {
+            bookExportOptions.publication = {
+                runningHeader: bookExportOptions.word && runningHeader.checked,
+                headerText: runningHeaderText.text,
+                headerAlign: ["center","left","right"][runningHeaderAlign.currentIndex],
+                pageNumbers: bookExportOptions.word && runningFooter.checked,
+                footerAlign: ["center","left","right"][runningFooterAlign.currentIndex],
+                pageStart: runningStart.value,
+                numberFormat: ["decimal","lowerRoman","upperRoman"][runningFormat.currentIndex],
+                contents: bookExportOptions.format === "html" && htmlContents.checked,
+                sourceLabels: bookExportOptions.webBook && sourceLabels.checked,
+                readingDirection: ["auto","rtl","ltr"][readingDirection.currentIndex],
+                documentLanguage: ["auto","ar","en","und"][publicationLanguage.currentIndex]
+            }
         }
     }
     Dialog {

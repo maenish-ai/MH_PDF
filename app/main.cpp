@@ -980,6 +980,25 @@ int main(int argc, char *argv[])
         QVariantMap invalid = selection;
         invalid.insert(QStringLiteral("last"), 9999);
         if (tools.exportBook(folder, selectedPdf, QStringLiteral("pdf"), invalid)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_PUBLICATION"));
+        const QVariantMap wordPublication{{QStringLiteral("runningHeader"),true},{QStringLiteral("headerText"),QStringLiteral("Book & header")},
+            {QStringLiteral("headerAlign"),QStringLiteral("right")},{QStringLiteral("pageNumbers"),true},
+            {QStringLiteral("footerAlign"),QStringLiteral("left")},{QStringLiteral("pageStart"),7},
+            {QStringLiteral("numberFormat"),QStringLiteral("upperRoman")}};
+        if (!tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("publication.docx")),QStringLiteral("docx"),wordPublication))
+            return EXIT_FAILURE;
+        QVariantMap invalidPublication=wordPublication;
+        invalidPublication.insert(QStringLiteral("margin"),5);
+        if (tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("invalid-publication.docx")),QStringLiteral("docx"),invalidPublication))
+            return EXIT_FAILURE;
+        const QVariantMap webPublication{{QStringLiteral("contents"),true},{QStringLiteral("sourceLabels"),true},
+            {QStringLiteral("readingDirection"),QStringLiteral("rtl")},{QStringLiteral("documentLanguage"),QStringLiteral("ar")}};
+        if (!tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("publication.html")),QStringLiteral("html"),webPublication))
+            return EXIT_FAILURE;
+        QVariantMap epubPublication=webPublication;
+        epubPublication.remove(QStringLiteral("contents"));
+        if (!tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("publication.epub")),QStringLiteral("epub"),epubPublication))
+            return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_REGION_EDIT"));
         const QVariantList newRegions{
             QVariantMap{{QStringLiteral("type"), QStringLiteral("heading")}, {QStringLiteral("headingLevel"), 1}, {QStringLiteral("text"), QStringLiteral("Inserted paragraph")}},

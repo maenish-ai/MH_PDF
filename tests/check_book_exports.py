@@ -107,3 +107,36 @@ for archive in ("ordered-images.zip", "mono-images.zip"):
         assert z.namelist() == ["page-000001.png"]
         assert z.testzip() is None
         assert z.read("page-000001.png").startswith(b"\x89PNG\r\n\x1a\n")
+
+rels = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+ct = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+with zipfile.ZipFile(root / "publication.docx") as z:
+    assert z.testzip() is None
+    doc = ET.fromstring(z.read("word/document.xml"))
+    sect = doc.find(".//" + w + "sectPr")
+    assert sect.find(w + "headerReference") is not None and sect.find(w + "footerReference") is not None
+    num = sect.find(w + "pgNumType")
+    assert num.get(w + "start") == "7" and num.get(w + "fmt") == "upperRoman"
+    header = ET.fromstring(z.read("word/header1.xml"))
+    footer = ET.fromstring(z.read("word/footer1.xml"))
+    assert "Book & header" in "".join(header.itertext())
+    assert header.find(".//" + w + "jc").get(w + "val") == "right"
+    assert footer.find(".//" + w + "jc").get(w + "val") == "left"
+    assert footer.find(".//" + w + "fldSimple").get(w + "instr").strip() == "PAGE"
+    targets = {x.get("Target") for x in ET.fromstring(z.read("word/_rels/document.xml.rels")).iter(rels + "Relationship")}
+    assert {"header1.xml", "footer1.xml"} <= targets
+    parts = {x.get("PartName") for x in ET.fromstring(z.read("[Content_Types].xml")).iter(ct + "Override")}
+    assert {"/word/header1.xml", "/word/footer1.xml"} <= parts
+published = ET.parse(root / "publication.html").getroot()
+assert published.get("lang") == "ar" and published.get("dir") == "rtl"
+nav = published.find(".//" + xhtml + "nav")
+assert nav is not None and nav.get("id") == "contents"
+ids = {e.get("id") for e in published.iter() if e.get("id")}
+assert all(a.get("href")[1:] in ids for a in nav.iter(xhtml + "a"))
+assert any(p.get("class") == "source-page" for p in published.iter(xhtml + "p"))
+with zipfile.ZipFile(root / "publication.epub") as z:
+    package = ET.fromstring(z.read("OEBPS/package.opf"))
+    assert package.find(".//" + dc + "language").text == "ar"
+    assert package.find(".//{http://www.idpf.org/2007/opf}spine").get("page-progression-direction") == "rtl"
+    assert ET.fromstring(z.read("OEBPS/book.xhtml")).get("lang") == "ar"
+print("PASS publication headers, page fields, linked contents, source labels, language and direction")

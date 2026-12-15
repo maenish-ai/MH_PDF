@@ -407,3 +407,9 @@ Native smoke covers every invalid field and an all-options record; independent D
 
 - Scan bounded horizontal rules once, group compatible endpoints, split disconnected grids using outer vertical-edge continuity, and validate each candidate with the existing exact-cell geometry checks. Detect up to eight independent ruled and borderless tables combined, reject intersecting candidates and duplicate word assignments, and preserve text outside accepted tables. The detector remains conservative: arbitrary merged cells, side-by-side grids whose rules overlap vertically, irregular grids, and real-book accuracy are not established.
 - Add a native synthetic test for two vertically separated tables with identical widths, preserving an intervening paragraph and every cell. Native verification pending. CI 49519217955 has passed the source audit, Android build and Windows bilingual OCR smoke and reached the 200-page benchmark at the time of development; the complete run result must still be checked.
+
+
+## Coordinated publication features
+
+- Add optional DOCX running headers, custom header text, header alignment, dynamic PAGE footer fields, footer alignment, custom starting page number, decimal/Roman page-number formats, HTML linked contents, HTML/EPUB original-source page labels, and explicit HTML/EPUB reading direction and publication language. Existing defaults remain off; EPUB spine reflects explicit direction. Header/footer require at least 12 mm margins. These are publication features, not original PDF structural editing or verified external-reader pagination.
+- Bilingual options dialog, native export fixtures, independent package relationship/content-type/field and XHTML/EPUB assertions. Native/external reader verification pending. Previous commit cd9df2d passed all three CI jobs in 49520914025, including the 200-page synthetic benchmark and Android builds; physical-device and real-book acceptance remain open.
