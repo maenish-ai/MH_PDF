@@ -55,6 +55,7 @@ public:
     Q_INVOKABLE bool startLinearizePdf(const QString &input, const QString &output);
     Q_INVOKABLE bool startRepairPdf(const QString &input, const QString &output);
     Q_INVOKABLE bool startDecryptPdf(const QString &input, const QString &output, const QString &password);
+    Q_INVOKABLE bool startSelectPdfPages(const QString &input,const QString &output,const QString &selection);
     Q_INVOKABLE bool startSplitPdf(const QString &input, const QString &outputDirectory, int pagesPerFile = 1);
     Q_INVOKABLE bool startExportImages(const QString &input, const QString &outputDirectory, int dpi = 144, const QString &password = QString());
     Q_INVOKABLE bool startImageToPdf(const QString &image, const QString &output);

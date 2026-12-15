@@ -321,6 +321,10 @@ QString PdfToolsService::checkPdf(const QString &inputPath) {
 }
 
 bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &outputPath,const QString &selection) {
+    if (!busy()) m_cancelBook.store(false);
+    const auto cancelled=[this]{return m_cancelBook.load();};
+    const auto paused=[this]{done(QStringLiteral("book.done.paused"));return false;};
+    if (cancelled()) return paused();
     if (m_qpdf.isEmpty()) {fail(QStringLiteral("tools.error.qpdf_missing"));return false;}
     constexpr qint64 maxBytes=8LL*1024*1024*1024;
     QTemporaryDir inputStage;
@@ -329,7 +333,8 @@ bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &out
         QFile stream(inputPath);
         input=inputStage.filePath(QStringLiteral("source.pdf"));
         if (!inputStage.isValid() || !stream.open(QIODevice::ReadOnly) ||
-            !BookArchive::copyBounded(stream,input,maxBytes)) {
+            !BookArchive::copyBounded(stream,input,maxBytes,cancelled)) {
+            if (cancelled()) return paused();
             fail(QStringLiteral("error.content_read"));return false;
         }
     }
@@ -354,9 +359,10 @@ bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &out
     const QString candidate=stage.filePath(QStringLiteral("selected.pdf"));
     // Build a new document from page objects, not rasterized images.
     if (!runProcess(m_qpdf,{QStringLiteral("--empty"),QStringLiteral("--pages"),input,range,
-                            QStringLiteral("--"),candidate},240000) ||
+                            QStringLiteral("--"),candidate},240000,nullptr,nullptr,nullptr,true) ||
         QFileInfo(candidate).size()<=0 || QFileInfo(candidate).size()>maxBytes ||
-        !runProcess(m_qpdf,{QStringLiteral("--check"),candidate},240000)) {
+        !runProcess(m_qpdf,{QStringLiteral("--check"),candidate},240000,nullptr,nullptr,nullptr,true)) {
+        if (cancelled()) return paused();
         fail(QStringLiteral("tools.error.process"));return false;
     }
     QPdfDocument verified;
@@ -365,6 +371,7 @@ bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &out
     }
     qint64 verifiedCharacters=0;
     for (int i=0;i<pages.size();++i) {
+        if (cancelled()) return paused();
         const QSizeF sourceSize=original.pagePointSize(pages.at(i)-1);
         const QSizeF actualSize=verified.pagePointSize(i);
         const QString expected=original.getAllText(pages.at(i)-1).text().simplified();
@@ -378,6 +385,7 @@ bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &out
     }
     verified.close();
     original.close();
+    if (cancelled()) return paused();
     QFile file(candidate);
     if (external) {
         QFile target(outputPath);
@@ -2226,6 +2234,13 @@ bool PdfToolsService::startRepairPdf(const QString &input, const QString &output
 }
 bool PdfToolsService::startDecryptPdf(const QString &input, const QString &output, const QString &password) {
     return beginAsync(QStringLiteral("decrypt"), [this, input, output, password] { decryptPdf(input, output, password); });
+}
+bool PdfToolsService::startSelectPdfPages(const QString &input,const QString &output,const QString &selection) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("pageSelection"),[this,input,output,selection] {
+        selectPdfPages(input,output,selection);
+    });
 }
 bool PdfToolsService::startSplitPdf(const QString &input, const QString &outputDirectory, int pagesPerFile) {
     return beginAsync(QStringLiteral("split"), [this, input, outputDirectory, pagesPerFile] { splitPdf(input, outputDirectory, pagesPerFile); });
