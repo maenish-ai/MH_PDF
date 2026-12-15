@@ -1182,6 +1182,7 @@ ApplicationWindow {
     Dialog {
         id: bookOptionsDlg
         title: tx("book.options")
+        onOpened: bookLanguage.currentIndex=0
         modal: true
         anchors.centerIn: parent
         standardButtons: Dialog.Ok | Dialog.Cancel
@@ -1189,21 +1190,22 @@ ApplicationWindow {
             ComboBox {
                 id: bookLanguage
                 Layout.fillWidth: true
-                model: [
+                model: (providersState && providersState.tesseract ? [
                     {label: tx("book.lang_both"), code: "eng+ara"},
                     {label: tx("book.lang_ar"), code: "ara"},
                     {label: tx("book.lang_en"), code: "eng"},
                     {label: tx("book.lang_auto"), code: "auto"}
-                ]
+                ] : []).concat([{label:tx("book.lang_embedded"),code:"embedded"}])
                 textRole: "label"
                 valueRole: "code"
             }
             Label { text: tx("book.lang_auto_note"); visible: bookLanguage.currentValue === "auto"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.lang_embedded_note"); visible: bookLanguage.currentValue==="embedded"; wrapMode:Text.WordWrap; Layout.preferredWidth:380 }
             Label { text: tx("book.dpi") }
             SpinBox { id: bookDpi; from: 100; to: 300; stepSize: 50; value: 300; editable: true }
             CheckBox { id: bookClean; text: tx("book.clean"); checked: true }
             Label { text: tx("book.clean_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
-            CheckBox { id: bookOrientationAuto; text: tx("book.orientation_auto"); checked: false }
+            CheckBox { id: bookOrientationAuto; text: tx("book.orientation_auto"); checked: false; enabled:bookLanguage.currentValue!=="embedded" }
             Label { text: tx("book.orientation_note"); visible: bookOrientationAuto.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             CheckBox { id: bookAutoCrop; text: tx("book.auto_crop"); checked: false }
             Button { text: tx("book.scan_profile"); onClicked: bookScanProfileDlg.open() }
@@ -1218,7 +1220,20 @@ ApplicationWindow {
             Label { text: tx("book.spread_note"); visible: bookInputMode !== "pdf"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
         }
         onAccepted: {
-            if (bookInputMode === "pdf")
+            if (Qt.platform.os==="android") {
+                var local=pdfTools.createLocalBookFolder()
+                if (!local) {pdfTools.discardBookZipReview();bookInputImages=[];return}
+                if (bookInputMode==="pdf")
+                    pdfTools.startBookOcr(pdfDocument.filePath,local,bookLanguage.currentValue,bookDpi.value,bookClean.checked,bookAutoCrop.checked,bookOrientationAuto.checked,bookScanProfileDlg.profile)
+                else {
+                    var started=bookInputMode==="archive"
+                        ? pdfTools.startBookFromReviewedZip(bookInputImages,local,bookClean.checked,bookSpreadOrder.currentIndex,bookLanguage.currentValue,bookDpi.value,bookAutoCrop.checked,bookOrientationAuto.checked,bookScanProfileDlg.profile)
+                        : pdfTools.startBookFromImages(bookInputImages,local,bookClean.checked,bookSpreadOrder.currentIndex,bookLanguage.currentValue,bookDpi.value,bookAutoCrop.checked,bookOrientationAuto.checked,bookScanProfileDlg.profile)
+                    if (!started) pdfTools.discardBookZipReview()
+                }
+                bookInputImages=[]
+                bookInputArchive=""
+            } else if (bookInputMode === "pdf")
                 bookCreateDlg.open()
             else
                 bookImageDestinationDlg.open()
@@ -1516,6 +1531,47 @@ ApplicationWindow {
             Button { text:tx("dialog.close"); onClicked:bookBackupResultDlg.close() }
         }
     }
+    Dialog {
+        id: localBookProjectsDlg
+        title:tx("book.open")
+        modal:true
+        anchors.centerIn:parent
+        width:Math.min(win.width-40,600)
+        height:Math.min(win.height-40,500)
+        property var projects:[]
+        onOpened:projects=pdfTools.localBookProjects()
+        ColumnLayout {
+            anchors.fill:parent
+            Label { text:tx("book.local_projects_note"); wrapMode:Text.WordWrap; Layout.fillWidth:true }
+            ListView {
+                Layout.fillWidth:true
+                Layout.fillHeight:true
+                clip:true
+                model:localBookProjectsDlg.projects
+                delegate:ItemDelegate {
+                    required property var modelData
+                    width:ListView.view.width
+                    text:modelData.title+" · "+modelData.pages
+                    onClicked: {
+                        var folder=modelData.folder
+                        localBookProjectsDlg.close()
+                        if (modelData.pending) {
+                            bookRecoverDlg.folder=folder
+                            bookRecoverDlg.open()
+                        } else {
+                            bookEditorDlg.folder=folder
+                            bookEditorDlg.total=modelData.pages
+                            bookEditorDlg.loadPage(0)
+                            bookEditorDlg.open()
+                        }
+                    }
+                }
+            }
+        }
+        footer:DialogButtonBox {
+            Button {text:tx("dialog.close");onClicked:localBookProjectsDlg.close()}
+        }
+    }
     FolderDialog {
         id: bookOpenDlg
         title: tx("book.open")
@@ -1545,7 +1601,7 @@ ApplicationWindow {
         standardButtons: Dialog.Ok | Dialog.Cancel
         Label { text: tx("book.recover_photos_note"); wrapMode: Text.WordWrap; width: 380 }
         onAccepted: {
-            if (requireProvider("tesseract")) pdfTools.resumeBook(folder)
+            pdfTools.resumeBook(folder)
         }
     }
     Dialog {
@@ -3414,6 +3470,7 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill: parent
             Label { text: tx("book.note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text:tx("book.lang_embedded_note"); visible:bookEditorDlg.pageData.textSource==="embedded"; wrapMode:Text.WordWrap; Layout.fillWidth:true }
             Label { text: tx("book.auto_crop_review"); visible: !!bookEditorDlg.pageData.autoCropApplied && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.orientation_review"); visible: !!bookEditorDlg.pageData.orientationReview && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.bow_review"); visible: !!bookEditorDlg.pageData.bowReview && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -3678,7 +3735,6 @@ ApplicationWindow {
                 text: tx("book.resume")
                 onClicked: {
                     if (!bookEditorDlg.savePage()) return
-                    if (!requireProvider("tesseract")) return
                     if (pdfTools.resumeBook(bookEditorDlg.folder)) bookEditorDlg.close()
                 }
             }
@@ -4401,11 +4457,11 @@ ApplicationWindow {
             title: tx("menu.convert")
             Action { text: tx("action.export_images"); enabled: pdfDocument.filePath !== ""; onTriggered: exportImagesDlg.open() }
             Action { text: tx("action.image_to_pdf"); onTriggered: imageToPdfInputDlg.open() }
-            Action { text: tx("book.create"); enabled: pdfDocument.filePath !== "" && !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) { bookInputMode = "pdf"; bookOptionsDlg.open() } } }
-            Action { text: tx("book.from_images"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookImagesDlg.open() } }
-            Action { text: tx("book.from_folder"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookImageSourceDlg.open() } }
-            Action { text: tx("book.from_archive"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookArchiveDlg.open() } }
-            Action { text: tx("book.open"); enabled: !pdfTools.busy; onTriggered: bookOpenDlg.open() }
+            Action { text: tx("book.create"); enabled: pdfDocument.filePath !== "" && !pdfTools.busy; onTriggered: { bookInputMode = "pdf"; bookOptionsDlg.open() } }
+            Action { text: tx("book.from_images"); enabled: !pdfTools.busy; onTriggered: bookImagesDlg.open() }
+            Action { text: tx("book.from_folder"); enabled: !pdfTools.busy; onTriggered: bookImageSourceDlg.open() }
+            Action { text: tx("book.from_archive"); enabled: !pdfTools.busy; onTriggered: bookArchiveDlg.open() }
+            Action { text: tx("book.open"); enabled: !pdfTools.busy; onTriggered: { if (Qt.platform.os==="android") localBookProjectsDlg.open(); else bookOpenDlg.open() } }
             Action { text: tx("book.backup_verify"); enabled: !pdfTools.busy; onTriggered: bookBackupVerifyDlg.open() }
             Action { text: tx("action.office_to_pdf"); onTriggered: { if (requireProvider("libreOffice")) officeInputDlg.open() } }
             Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }

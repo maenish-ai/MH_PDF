@@ -12,6 +12,7 @@
 #include <QImage>
 #include <QTemporaryDir>
 #include <QPdfDocument>
+#include <QPdfWriter>
 #include <QPdfSelection>
 #include <QRegularExpression>
 #include <QQuickStyle>
@@ -250,6 +251,31 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             if (qAbs(pdf.pagePointSize(i).width() - (51 + i)) > 1.0) return false;
         pdf.close();
     }
+    // Provider-independent real PDF text extraction and image-only manual transcription.
+    const QString digitalSource=dir.filePath(QStringLiteral("embedded-input.pdf"));
+    {
+        QPdfWriter writer(digitalSource);
+        writer.setResolution(72);
+        QPainter painter(&writer);
+        if (!painter.isActive()) return false;
+        painter.drawText(QPoint(80,100),QStringLiteral("Embedded native text 123"));
+        painter.end();
+    }
+    QTemporaryDir embeddedProject,manualProject;
+    const QString manualSource=dir.filePath(QStringLiteral("manual-input.pdf"));
+    if (!embeddedProject.isValid() || !manualProject.isValid() ||
+        !tools.imagesToPdf({images.last()},manualSource) ||
+        !tools.recognizeBook(digitalSource,embeddedProject.path(),QStringLiteral("embedded"),100) ||
+        !tools.recognizeBook(manualSource,manualProject.path(),QStringLiteral("embedded"),100)) return false;
+    const QVariantMap embeddedPage=BookProject::page(embeddedProject.path(),0);
+    const QVariantMap manualPage=BookProject::page(manualProject.path(),0);
+    if (!embeddedPage.value(QStringLiteral("text")).toString().contains(QStringLiteral("Embedded native text 123")) ||
+        embeddedPage.value(QStringLiteral("textSource")).toString()!=QStringLiteral("embedded") ||
+        embeddedPage.contains(QStringLiteral("meanConfidence")) || manualPage.isEmpty() ||
+        !manualPage.value(QStringLiteral("text")).toString().isEmpty() ||
+        !tools.saveBookPage(manualProject.path(),0,QStringLiteral("Manual transcription")) ||
+        !tools.recognizeBook(manualSource,manualProject.path(),QStringLiteral("embedded"),100,false,0,{},0,90) ||
+        BookProject::page(manualProject.path(),0).value(QStringLiteral("text")).toString()!=QStringLiteral("Manual transcription")) return false;
     QTemporaryDir retainedProject;
     QStringList retainedPhotos;
     if (!retainedProject.isValid() ||

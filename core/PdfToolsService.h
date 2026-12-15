@@ -91,6 +91,8 @@ public:
     Q_INVOKABLE bool startBookReplacementPreview(const QString &folder, const QString &needle, const QString &replacement, const QVariantMap &options);
     Q_INVOKABLE bool startBookReplaceAll(const QString &folder, const QString &needle, const QString &replacement, const QVariantMap &options = QVariantMap());
     Q_INVOKABLE void cancelBookOcr();
+    Q_INVOKABLE QString createLocalBookFolder();
+    Q_INVOKABLE QVariantList localBookProjects() const;
     Q_INVOKABLE QVariantMap bookInfo(const QString &folder) const;
     Q_INVOKABLE QVariantMap bookPage(const QString &folder, int page) const;
     QVariantMap recognizeBookRegion(const QString &folder, int page, const QVariantList &rect);
