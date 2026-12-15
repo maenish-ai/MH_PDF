@@ -687,6 +687,8 @@
   "book.filter_preview_failed": "تعذر تجهيز معاينة الصورة الأصلية أو عرضها.",
   "book.filter_before": "الأصلية",
   "book.filter_after": "بعد المعالجة",
+  "book.filter_metrics": "التباين %1 · تباين النص القليل %2 · تفاوت الإضاءة %3",
+  "book.filter_unchanged": "لم يغيّر هذا المرشح المعاينة المصغرة.",
   "book.enhance_none": "بدون مرشح إضافي",
   "book.enhance_denoise": "تقليل البقع الصغيرة",
   "book.enhance_sharp": "زيادة حدة خفيفة",

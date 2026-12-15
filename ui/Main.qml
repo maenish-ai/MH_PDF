@@ -2867,6 +2867,12 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
+            Label {
+                visible: !!bookScanPreviewDlg.comparison.before && !bookScanPreviewDlg.comparison.changed
+                text: tx("book.filter_unchanged")
+                wrapMode:Text.WordWrap
+                Layout.fillWidth:true
+            }
             RowLayout {
                 Layout.fillWidth:true
                 Layout.fillHeight:true
@@ -2882,6 +2888,13 @@ ApplicationWindow {
                         fillMode:Image.PreserveAspectFit
                         source:bookScanPreviewDlg.comparison.before || ""
                     }
+                    Label {
+                        property var quality:bookScanPreviewDlg.comparison.beforeQuality || ({})
+                        visible:quality.contrast!==undefined
+                        text:visible?tx("book.filter_metrics",[quality.contrast,quality.sparseContrast,quality.illuminationSpread]):""
+                        wrapMode:Text.WordWrap
+                        Layout.fillWidth:true
+                    }
                 }
                 ColumnLayout {
                     Layout.fillWidth:true
@@ -2894,6 +2907,13 @@ ApplicationWindow {
                         cache:false
                         fillMode:Image.PreserveAspectFit
                         source:bookScanPreviewDlg.comparison.after || ""
+                    }
+                    Label {
+                        property var quality:bookScanPreviewDlg.comparison.afterQuality || ({})
+                        visible:quality.contrast!==undefined
+                        text:visible?tx("book.filter_metrics",[quality.contrast,quality.sparseContrast,quality.illuminationSpread]):""
+                        wrapMode:Text.WordWrap
+                        Layout.fillWidth:true
                     }
                 }
             }

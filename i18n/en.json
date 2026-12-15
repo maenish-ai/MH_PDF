@@ -687,6 +687,8 @@
   "book.filter_preview_failed": "The original preview could not be prepared or displayed.",
   "book.filter_before": "Original",
   "book.filter_after": "Filtered",
+  "book.filter_metrics": "Contrast %1 · sparse contrast %2 · illumination spread %3",
+  "book.filter_unchanged": "This filter did not change the reduced preview.",
   "book.enhance_none": "No extra filter",
   "book.enhance_denoise": "Reduce speckle",
   "book.enhance_sharp": "Mild sharpening",
