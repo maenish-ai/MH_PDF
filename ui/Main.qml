@@ -3013,17 +3013,21 @@ ApplicationWindow {
         function applyInline(key) {
             var a=Math.min(regionText.selectionStart,regionText.selectionEnd)
             var b=Math.max(regionText.selectionStart,regionText.selectionEnd)
-            if (a===b || inlineRuns.length>=256 || regionText.text.substring(a,b).indexOf("\n")>=0) return
+            if (a===b || regionText.text.substring(a,b).indexOf("\n")>=0) return
             var rows=JSON.parse(JSON.stringify(inlineRuns))
             for (var i=0;i<rows.length;++i) {
                 var end=rows[i].start+rows[i].length
                 if (a===rows[i].start && b===end) {
-                    rows[i][key]=true
+                    if (rows[i][key]) delete rows[i][key]
+                    else rows[i][key]=true
+                    if (!rows[i].bold && !rows[i].italic && !rows[i].underline && !rows[i].strike) rows.splice(i,1)
                     inlineRuns=rows
+                    inlineFeedback.text=""
                     return
                 }
                 if (a<end && b>rows[i].start) { inlineFeedback.text=tx("book.inline_overlap"); return }
             }
+            if (rows.length>=256) return
             var run={start:a,length:b-a}
             run[key]=true
             rows.push(run)
