@@ -783,8 +783,9 @@ bool PdfToolsService::mergePdfs(const QStringList &files, const QString &output,
 }
 
 bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString &outputPath,
-                                         const QString &languages, int dpi, const QString &password) {
-    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
+                                         const QString &languages, int dpi, const QString &password,bool preserveExistingText) {
+    if (!preserveExistingText && m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
+    if (preserveExistingText && !password.isEmpty()) {fail(QStringLiteral("tools.error.password"));return false;}
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
     static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
     if (!languagePattern.match(languages).hasMatch()) { fail(QStringLiteral("tools.error.ocr_language")); return false; }
@@ -811,14 +812,26 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
     for (int page = 0; page < document.pageCount(); ++page) {
         const QString imagePath = QDir(temporary.path()).filePath(QStringLiteral("ocr-%1.png").arg(page, 5, 10, QLatin1Char('0')));
         const QString base = QDir(temporary.path()).filePath(QStringLiteral("ocr-%1").arg(page, 5, 10, QLatin1Char('0')));
-        const QImage image = document.render(page, renderSize(document, page, qBound(100, dpi, 300)));
+        const QString pagePdf=base+QStringLiteral(".pdf");
+        const QString existingText=preserveExistingText?document.getAllText(page).text().simplified():QString();
+        const bool preserved=preserveExistingText && !existingText.isEmpty();
+        if (preserved) {
+            if (!runProcess(m_qpdf,{QStringLiteral("--empty"),QStringLiteral("--pages"),input,
+                    QString::number(page+1),QStringLiteral("--"),pagePdf},240000)) {
+                fail(QStringLiteral("tools.error.ocr_process"),{page+1});return false;
+            }
+        } else {
+        if (m_tesseract.isEmpty()) {fail(QStringLiteral("tools.error.tesseract_missing"));return false;}
+        const QSize pixels=renderSize(document,page,qBound(100,dpi,300));
+        if (!pixels.isValid()) {fail(QStringLiteral("tools.error.image_write"));return false;}
+        const QImage image = document.render(page, pixels);
         if (image.isNull() || !image.save(imagePath, "PNG")) { fail(QStringLiteral("tools.error.image_write")); return false; }
         if (!runProcess(m_tesseract, {imagePath, base, QStringLiteral("-l"), languages,
                                       QStringLiteral("--dpi"), QString::number(qBound(100, dpi, 300)), QStringLiteral("pdf")}, 240000)) {
             fail(QStringLiteral("tools.error.ocr_process"), {page + 1});
             return false;
         }
-        const QString pagePdf = base + QStringLiteral(".pdf");
+        }
         const QFileInfo pageFile(pagePdf);
         if (!pageFile.isFile() || pageFile.isSymLink() || pageFile.size()<=0 ||
             pageFile.size()>maxPdfToolBytes-totalBytes) {
@@ -831,7 +844,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
         recognized.close();
         totalBytes+=pageFile.size();
         pagePdfs<<pagePdf;
-        if (!QFile::remove(imagePath)) {fail(QStringLiteral("tools.error.process"));return false;}
+        if (!preserved && !QFile::remove(imagePath)) {fail(QStringLiteral("tools.error.process"));return false;}
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 8);
     }
     const QString candidate=temporary.filePath(QStringLiteral("searchable.pdf"));
@@ -2431,8 +2444,10 @@ bool PdfToolsService::startComparePdf(const QString &first, const QString &secon
         QMetaObject::invokeMethod(this, [guard, result] { if (guard) emit guard->compareReady(result); }, Qt::QueuedConnection);
     });
 }
-bool PdfToolsService::startOcrToSearchablePdf(const QString &input, const QString &output, const QString &languages, int dpi, const QString &password) {
-    return beginAsync(QStringLiteral("ocr"), [this, input, output, languages, dpi, password] { ocrToSearchablePdf(input, output, languages, dpi, password); });
+bool PdfToolsService::startOcrToSearchablePdf(const QString &input,const QString &output,const QString &languages,int dpi,const QString &password,bool preserveExistingText) {
+    return beginAsync(QStringLiteral("ocr"), [this,input,output,languages,dpi,password,preserveExistingText] {
+        ocrToSearchablePdf(input,output,languages,dpi,password,preserveExistingText);
+    });
 }
 bool PdfToolsService::startOfficeToPdf(const QString &input, const QString &outputDirectory) {
     return beginAsync(QStringLiteral("office"), [this, input, outputDirectory] { officeToPdf(input, outputDirectory); });

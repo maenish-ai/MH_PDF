@@ -47,7 +47,7 @@ public:
                                         const QString &secondPassword = QString());
     Q_INVOKABLE bool ocrToSearchablePdf(const QString &input, const QString &output,
                                         const QString &languages = QStringLiteral("eng+ara"), int dpi = 150,
-                                        const QString &password = QString());
+                                        const QString &password = QString(), bool preserveExistingText = false);
     Q_INVOKABLE bool officeToPdf(const QString &input, const QString &outputDirectory);
     Q_INVOKABLE QStringList ocrLanguages();
 
@@ -63,7 +63,7 @@ public:
     Q_INVOKABLE bool startImagesToPdf(const QStringList &images, const QString &output);
     Q_INVOKABLE bool startSafeFlattenPdf(const QString &input, const QString &output, int dpi = 150, const QString &password = QString());
     Q_INVOKABLE bool startComparePdf(const QString &first, const QString &second, int maxPages = 0);
-    Q_INVOKABLE bool startOcrToSearchablePdf(const QString &input, const QString &output, const QString &languages = QStringLiteral("eng+ara"), int dpi = 150, const QString &password = QString());
+    Q_INVOKABLE bool startOcrToSearchablePdf(const QString &input, const QString &output, const QString &languages = QStringLiteral("eng+ara"), int dpi = 150, const QString &password = QString(), bool preserveExistingText = false);
     Q_INVOKABLE bool startOfficeToPdf(const QString &input, const QString &outputDirectory);
     Q_INVOKABLE bool startCheckPdf(const QString &input);
     bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false, int targetPage = -1, const QVariantList &corners = QVariantList(), int segmentation = 0, int rotation = -1, bool resetCorners = false, int enhancement = -1, int bow = 999, bool autoCrop = false, const QString &pageLanguage = QString(), bool autoOrientation = false, const QVariantMap &scanProfile = {});
