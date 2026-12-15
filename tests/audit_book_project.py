@@ -6,6 +6,7 @@ import pathlib
 import re
 import struct
 import sys
+import unicodedata
 import zlib
 
 from score_book_ocr import load
@@ -18,8 +19,11 @@ VERSION = re.compile(r'source-[a-f0-9-]{36}\.pdf')
 
 def safe_file(root, name):
     parts = name.split('/')
+    reserved = {'con', 'prn', 'aux', 'nul', *(f'com{n}' for n in range(1, 10)),
+                *(f'lpt{n}' for n in range(1, 10)), 'com¹', 'com²', 'com³', 'lpt¹', 'lpt²', 'lpt³'}
     if any(not p or p in ('.', '..') or p.endswith(('.', ' ')) or
-           any(ord(c) < 32 or c in '\\:< >|?*"'.replace(' ', '') for c in p) for p in parts):
+           p.split('.')[0].casefold() in reserved or
+           any(ord(c) < 32 or ord(c) == 127 or c in '\\:<>|?*"' for c in p) for p in parts):
         raise ValueError('invalid relative path')
     path = root
     for index, part in enumerate(parts):
@@ -186,7 +190,7 @@ def backup(root):
     total, bad = 0, 0
     seen = set()
     for name, expected in files.items():
-        key = name.casefold()
+        key = unicodedata.normalize('NFC', name).casefold()
         if key in seen or key == 'backup-index.json' or not isinstance(expected, str) or not DIGEST.fullmatch(expected):
             raise ValueError('invalid backup entry')
         seen.add(key)

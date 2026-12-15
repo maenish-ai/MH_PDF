@@ -65,7 +65,7 @@ class AuditTests(unittest.TestCase):
             self.assertFalse(backup(root)['passed'])
             (root/'source.pdf').write_bytes(b'changed')
             self.assertFalse(audit(root)['sourceDigestMatches'])
-            for name in ('../source.pdf', '/source.pdf', 'a\\b', 'a:source.pdf', 'source.pdf.'):
+            for name in ('../source.pdf', '/source.pdf', 'a\\b', 'a:source.pdf', 'source.pdf.', 'CON.txt', 'sub/LPT1.png', 'bad\x7f.png'):
                 with self.assertRaises(ValueError):
                     safe_file(root, name)
             with self.assertRaises(ValueError):
