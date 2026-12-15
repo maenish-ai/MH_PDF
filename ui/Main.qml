@@ -494,7 +494,7 @@ ApplicationWindow {
         Rectangle {
             anchors.centerIn: parent
             width: 300
-            height: (pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup") ? 175 : pdfTools.currentOperation === "pageSelection" ? 145 : 110
+            height: (pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "ocr") ? 175 : pdfTools.currentOperation === "pageSelection" ? 145 : 110
             radius: 14
             color: panelColor
             border.color: borderColor
@@ -507,11 +507,11 @@ ApplicationWindow {
                     Label { text: tx("status.processing"); font.bold: true; color: textColor }
                     Label { text: pdfTools.currentOperation; color: mutedColor; Layout.maximumWidth: 210; elide: Text.ElideRight }
                     Label { text: tx("status.ui_responsive"); color: mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.maximumWidth: 210 }
-                    Label { text: bookProgressText; visible: pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" }
-                    ProgressBar { from: 0; to: 1; value: bookProgressFraction; Layout.fillWidth: true; visible: pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" }
+                    Label { text: bookProgressText; visible: pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "ocr" }
+                    ProgressBar { from: 0; to: 1; value: bookProgressFraction; Layout.fillWidth: true; visible: pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "ocr" }
                     Label { text: bookTimingText; visible: pdfTools.currentOperation === "bookOcr"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     Button { text: tx("book.pause"); visible: pdfTools.currentOperation === "bookOcr"; onClicked: pdfTools.cancelBookOcr() }
-                    Button { text: tx("dialog.cancel"); visible: pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "pageSelection"; onClicked: pdfTools.cancelBookOcr() }
+                    Button { text: tx("dialog.cancel"); visible: pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "pageSelection" || pdfTools.currentOperation === "ocr"; onClicked: pdfTools.cancelBookOcr() }
                 }
             }
         }
