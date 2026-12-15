@@ -1250,8 +1250,19 @@ double localIllumination(const QVector<int> &levels,int x,int y,int w,int h) {
 }
 QJsonObject scanQuality(const QImage &source) {
     if (source.isNull() || source.width()<32 || source.height()<32) return {};
-    const QImage gray=source.scaled(320,320,Qt::KeepAspectRatio,Qt::SmoothTransformation)
-        .convertToFormat(QImage::Format_Grayscale8);
+    // Do not upscale tiny originals or treat transparent pixels as black ink.
+    const QImage sample=(source.width()>320 || source.height()>320)?
+        source.scaled(320,320,Qt::KeepAspectRatio,Qt::SmoothTransformation):source;
+    if (sample.isNull()) return {};
+    QImage opaque(sample.size(),QImage::Format_RGB32);
+    if (opaque.isNull()) return {};
+    opaque.fill(Qt::white);
+    {
+        QPainter painter(&opaque);
+        if (!painter.isActive()) return {};
+        painter.drawImage(0,0,sample);
+    }
+    const QImage gray=opaque.convertToFormat(QImage::Format_Grayscale8);
     if (gray.isNull()) return {};
     const int w=gray.width(),h=gray.height();
     if (w<16 || h<16) return {};
