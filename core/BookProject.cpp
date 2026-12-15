@@ -2437,7 +2437,8 @@ QVariantList reviewQueue(const QString &folder) {
     const int count = project.value(QStringLiteral("pageCount")).toInt();
     for (int i = 0; i < count; ++i) {
         const QJsonObject record = readObject(pagePath(folder, i, QStringLiteral("json")));
-        const bool processed = validPageRecord(record,i);
+        const QFileInfo preview(pagePath(folder,i,QStringLiteral("png")));
+        const bool processed = validPageRecord(record,i) && preview.isFile() && !preview.isSymLink();
         const bool reviewed = processed && record.value(QStringLiteral("reviewed")).toBool();
         const int low = processed ? qMax(0, record.value(QStringLiteral("lowConfidence")).toInt()) : 0;
         const bool empty = processed && record.value(QStringLiteral("text")).toString().trimmed().isEmpty();
