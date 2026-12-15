@@ -3678,6 +3678,13 @@ ApplicationWindow {
                 Layout.fillWidth: true
             }
             Label {
+                property var quality:bookEditorDlg.pageData.scanQuality || ({})
+                visible:quality.sparseContrast!==undefined && quality.edgeStrength!==undefined
+                text:visible?tx("book.scan_detail_metrics",[quality.sparseContrast,quality.edgeStrength/100]):""
+                wrapMode:Text.WordWrap
+                Layout.fillWidth:true
+            }
+            Label {
                 visible: bookEditorDlg.pageData.meanConfidence !== undefined
                 text: tx("book.ocr_stats", [Math.round(bookEditorDlg.pageData.meanConfidence || 0),
                     bookEditorDlg.pageData.ocrWordCount || 0, bookEditorDlg.pageData.arabicWordCount || 0,

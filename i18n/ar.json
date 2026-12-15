@@ -689,6 +689,7 @@
   "book.filter_after": "بعد المعالجة",
   "book.filter_metrics": "التباين %1 · تباين النص القليل %2 · تفاوت الإضاءة %3",
   "book.filter_unchanged": "لم يغيّر هذا المرشح المعاينة المصغرة.",
+  "book.scan_detail_metrics": "تباين النص القليل %1 · متوسط فرق البكسلات المتجاورة %2 (مؤشرات للصورة وليست دقة التعرف).",
   "book.enhance_none": "بدون مرشح إضافي",
   "book.enhance_denoise": "تقليل البقع الصغيرة",
   "book.enhance_sharp": "زيادة حدة خفيفة",

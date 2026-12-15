@@ -689,6 +689,7 @@
   "book.filter_after": "Filtered",
   "book.filter_metrics": "Contrast %1 · sparse contrast %2 · illumination spread %3",
   "book.filter_unchanged": "This filter did not change the reduced preview.",
+  "book.scan_detail_metrics": "Sparse contrast %1 · mean adjacent-pixel difference %2 (image indicators, not recognition accuracy).",
   "book.enhance_none": "No extra filter",
   "book.enhance_denoise": "Reduce speckle",
   "book.enhance_sharp": "Mild sharpening",
