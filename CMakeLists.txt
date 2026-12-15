@@ -37,6 +37,7 @@ qt_add_executable(MaenPDF
     core/BookProject.cpp core/BookProject.h
     core/BookLayout.cpp core/BookLayout.h
     core/BookArchive.cpp core/BookArchive.h
+    core/PdfPagePlan.cpp core/PdfPagePlan.h
     core/PrintService.cpp core/PrintService.h
     core/WebPdfImporter.cpp core/WebPdfImporter.h
     core/UpdateManager.cpp core/UpdateManager.h
