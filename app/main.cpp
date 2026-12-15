@@ -880,6 +880,22 @@ int main(int argc, char *argv[])
             !darkQuality.value(QStringLiteral("mostlyDark")).toBool() ||
             !darkQuality.value(QStringLiteral("darkEdges")).toBool() ||
             !BookProject::scanQuality(QImage()).isEmpty()) return EXIT_FAILURE;
+        QImage transparentScan(64,64,QImage::Format_ARGB32);
+        transparentScan.fill(qRgba(0,0,0,0));
+        const QJsonObject transparentQuality=BookProject::scanQuality(transparentScan);
+        if (!transparentQuality.value(QStringLiteral("mostlyWhite")).toBool() ||
+            transparentQuality.value(QStringLiteral("mostlyDark")).toBool() ||
+            transparentQuality.value(QStringLiteral("edgeStrength")).toInt()!=0) return EXIT_FAILURE;
+        QImage sparseScan(320,320,QImage::Format_RGB32);
+        sparseScan.fill(Qt::white);
+        for (int y=145;y<157;++y)
+            for (int x=40;x<280;++x) sparseScan.setPixel(x,y,qRgb(0,0,0));
+        const QJsonObject sparseQuality=BookProject::scanQuality(sparseScan);
+        if (sparseQuality.value(QStringLiteral("contrast")).toInt()!=0 ||
+            sparseQuality.value(QStringLiteral("sparseContrast")).toInt()!=255 ||
+            sparseQuality.value(QStringLiteral("lowContrast")).toBool() ||
+            sparseQuality.value(QStringLiteral("edgeStrength")).toInt()<=0 ||
+            !BookProject::scanQuality(QImage(31,31,QImage::Format_RGB32)).isEmpty()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_AUTO_CROP"));
         QTemporaryDir cropTest;
         if (!cropTest.isValid()) return EXIT_FAILURE;
