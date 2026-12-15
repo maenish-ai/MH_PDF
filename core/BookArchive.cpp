@@ -64,10 +64,16 @@ size_t readArchive(void *opaque, mz_uint64 offset, void *buffer, size_t n) {
     const qint64 received = file->read(static_cast<char *>(buffer), qint64(n));
     return received < 0 ? 0 : size_t(received);
 }
-struct Writer { QFile *file; quint64 limit; quint64 written = 0; };
+struct Writer {
+    QFile *file;
+    quint64 limit;
+    const std::function<bool()> *cancelled;
+    quint64 written = 0;
+};
 size_t writeEntry(void *opaque, mz_uint64 offset, const void *buffer, size_t n) {
     Writer *writer = static_cast<Writer *>(opaque);
-    if (offset != writer->written || n > writer->limit - writer->written) return 0;
+    if ((*writer->cancelled && (*writer->cancelled)()) ||
+        offset != writer->written || n > writer->limit - writer->written) return 0;
     const qint64 result = writer->file->write(static_cast<const char *>(buffer), qint64(n));
     if (result < 0) return 0;
     writer->written += quint64(result);
@@ -107,8 +113,10 @@ bool safeName(const QString &name) {
 }
 
 namespace BookArchive {
-bool extractImages(const QString &archive, const QString &destination, QStringList &images) {
+bool extractImages(const QString &archive, const QString &destination, QStringList &images,
+                   const std::function<bool()> &cancelled) {
     images.clear();
+    if (cancelled && cancelled()) return false;
     const QDir dir(destination);
     if (!QFileInfo(destination).isDir() || QFileInfo(destination).isSymLink() ||
         !dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty())
@@ -132,6 +140,7 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
     QSet<QString> names;
     quint64 total = 0;
     for (unsigned index = 0; index < count; ++index) {
+        if (cancelled && cancelled()) return false;
         mz_zip_archive_file_stat stat{};
         if (!mz_zip_reader_file_stat(&reader.zip, index, &stat)) return false;
         const unsigned length = mz_zip_reader_get_filename(&reader.zip, index, nullptr, 0);
@@ -176,12 +185,13 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
         return false;
     };
     for (qsizetype i = 0; i < entries.size(); ++i) {
+        if (cancelled && cancelled()) return cleanup();
         const Entry &entry = entries.at(i);
         const QString path = dir.filePath(QStringLiteral("page-%1.%2").arg(i + 1, 6, 10, QLatin1Char('0')).arg(entry.extension));
         QFile output(path);
         if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly)) return cleanup();
         completed.append(path);
-        Writer writer{&output, entry.size};
+        Writer writer{&output, entry.size, &cancelled};
         const bool success = mz_zip_reader_extract_to_callback(&reader.zip, entry.index, writeEntry, &writer, 0) &&
             writer.written == entry.size && output.flush();
         output.close();
@@ -192,6 +202,7 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
         if (!probe.canRead() || size.isEmpty() ||
             qint64(size.width()) * size.height() > 64000000) return cleanup();
     }
+    if (cancelled && cancelled()) return cleanup();
     images = completed;
     return true;
 }

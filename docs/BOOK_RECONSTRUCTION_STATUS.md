@@ -243,3 +243,8 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
 
+
+## Batch 36: cancellable ZIP import and decoded-image size regression
+
+- ZIP extraction now observes the book cancellation flag during entry enumeration, between files and during streamed decompression. A cancelled operation removes its staged output, returns no partial image list and is reported as paused rather than corrupt input. Restarting ZIP import still starts extraction again; no resumable ZIP state is claimed.
+- Native smoke exercises cancellation after a staged output exists and rejects an oversized valid PNG after a normal page, with cleanup assertions. The 64-megapixel budget matches the photo importer. Native build and regression results remain pending.

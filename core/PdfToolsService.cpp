@@ -985,8 +985,11 @@ bool PdfToolsService::startBookFromZip(const QString &archive, const QString &fo
         QTemporaryDir temporary;
         if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return; }
         QStringList images;
-        if (!BookArchive::extractImages(local, temporary.path(), images)) {
-            fail(QStringLiteral("book.error.archive")); return;
+        if (!BookArchive::extractImages(local, temporary.path(), images,
+                                        [this] { return m_cancelBook.load(); })) {
+            if (m_cancelBook.load()) done(QStringLiteral("book.done.paused"));
+            else fail(QStringLiteral("book.error.archive"));
+            return;
         }
         if (m_cancelBook.load()) { done(QStringLiteral("book.done.paused")); return; }
         bookFromImages(images, folder, clean, spreadOrder, languages, dpi, autoCrop);

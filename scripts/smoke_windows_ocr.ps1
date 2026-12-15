@@ -60,7 +60,7 @@ try {
     python (Join-Path $PSScriptRoot '../tests/create_book_archive_fixtures.py') $archives
     if ($LASTEXITCODE -ne 0) { throw 'Archive fixture generation failed' }
     $archiveArgs = @('--book-archive-smoke')
-    foreach ($name in @('valid.zip', 'traversal.zip', 'bomb.zip', 'symlink.zip', 'badcrc.zip')) {
+    foreach ($name in @('valid.zip', 'traversal.zip', 'bomb.zip', 'symlink.zip', 'badcrc.zip', 'oversized.zip')) {
         $archiveArgs += ('"{0}"' -f (Join-Path $archives $name))
     }
     $archiveTest = Start-Process -FilePath $InstalledExe -ArgumentList $archiveArgs -PassThru -WorkingDirectory $appDir

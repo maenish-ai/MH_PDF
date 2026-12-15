@@ -33,6 +33,22 @@ def main(folder):
         link.create_system = 3
         link.external_attr = (stat.S_IFLNK | 0o777) << 16
         z.writestr(link, "../../target.png")
+    # A valid large-dimension PNG, generated in bounded memory. The ZIP stores
+    # it without compression so only the image pixel budget rejects it.
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff))
+    width, height = 8001, 8000
+    compressor = zlib.compressobj()
+    row = b"\x00" + b"\xff" * width * 3
+    parts = [compressor.compress(row) for _ in range(height)]
+    parts.append(compressor.flush())
+    large_png = (b"\x89PNG\r\n\x1a\n"
+                 + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                 + chunk(b"IDAT", b"".join(parts)) + chunk(b"IEND", b""))
+    with zipfile.ZipFile(folder / "oversized.zip", "w", zipfile.ZIP_STORED) as z:
+        z.writestr("page1.png", png(80, 80))
+        z.writestr("page2.png", large_png)
     path = folder / "badcrc.zip"
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
         z.writestr("page.png", png(80, 80))

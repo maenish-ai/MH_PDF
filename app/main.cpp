@@ -359,7 +359,7 @@ int main(int argc, char *argv[])
         return valid && runBookBenchmark(tools, pages, launchArguments.at(3)) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (launchArguments.value(1) == QStringLiteral("--book-archive-smoke")) {
-        if (launchArguments.size() != 7) return EXIT_FAILURE;
+        if (launchArguments.size() != 8) return EXIT_FAILURE;
         QTemporaryDir destination;
         if (!destination.isValid()) return EXIT_FAILURE;
         QStringList images;
@@ -374,6 +374,12 @@ int main(int argc, char *argv[])
                 !rejected.isEmpty() || !QDir(invalid.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty())
                 return EXIT_FAILURE;
         }
+        QTemporaryDir cancelled;
+        QStringList cancelledImages;
+        if (!cancelled.isValid() || BookArchive::extractImages(launchArguments.at(2), cancelled.path(), cancelledImages,
+            [&] { return !QDir(cancelled.path()).entryList(QDir::Files | QDir::Hidden).isEmpty(); }) ||
+            !cancelledImages.isEmpty() || !QDir(cancelled.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty())
+            return EXIT_FAILURE;
         PdfToolsService tools;
         const QString path = destination.filePath(QStringLiteral("spread.pdf"));
         if (!tools.imagesToPdf(QStringList{images.at(1)}, path, 2)) return EXIT_FAILURE;
