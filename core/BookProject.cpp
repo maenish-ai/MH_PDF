@@ -1291,17 +1291,30 @@ QJsonObject scanQuality(const QImage &source) {
         return 255;
     };
     const int contrast=percentile(95)-percentile(5);
+    // The wider percentile span gives sparse text a chance to contribute
+    // without letting an isolated black pixel define the entire scan.
+    const int sparseContrast=percentile(99)-percentile(1);
+    qint64 edgeSum=0,edgeSamples=0;
+    for (int y=1;y<h;++y) {
+        const uchar *row=gray.constScanLine(y),*above=gray.constScanLine(y-1);
+        for (int x=1;x<w;++x) {
+            edgeSum+=qAbs(int(row[x])-int(row[x-1]))+qAbs(int(row[x])-int(above[x]));
+            edgeSamples+=2;
+        }
+    }
+    const int edgeStrength=edgeSamples?int((edgeSum*100+edgeSamples/2)/edgeSamples):0;
     const int inkPercent=int(dark*100/count),whitePercent=int(light*100/count);
     const int edgePercent=edgeCount?int(edgeInk*100/edgeCount):0;
     QVector<int> levels=illuminationLevels(gray);
     std::sort(levels.begin(),levels.end());
     const int illuminationSpread=levels.size()==illuminationGrid*illuminationGrid?
         levels.at(56)-levels.at(7):0;
-    return {{QStringLiteral("contrast"),contrast},{QStringLiteral("darkPercent"),inkPercent},
+    return {{QStringLiteral("contrast"),contrast},{QStringLiteral("sparseContrast"),sparseContrast},
+        {QStringLiteral("edgeStrength"),edgeStrength},{QStringLiteral("darkPercent"),inkPercent},
         {QStringLiteral("illuminationSpread"),illuminationSpread},
         {QStringLiteral("unevenIllumination"),illuminationSpread>=50},
         {QStringLiteral("whitePercent"),whitePercent},{QStringLiteral("edgeDarkPercent"),edgePercent},
-        {QStringLiteral("lowContrast"),contrast<35},{QStringLiteral("mostlyDark"),inkPercent>60},
+        {QStringLiteral("lowContrast"),contrast<35 && sparseContrast<35},{QStringLiteral("mostlyDark"),inkPercent>60},
         {QStringLiteral("mostlyWhite"),whitePercent>98},{QStringLiteral("darkEdges"),edgeCount>0 && edgePercent>35}};
 }
 QVariantMap pendingPhotoImport(const QString &folder) {
