@@ -49,6 +49,7 @@ jobs:
           python tests/open_source_audit.py
           python tests/test_score_book_ocr.py
           python tests/test_score_book_ocr_extended.py
+          python tests/test_compare_book_ocr.py
           python -m compileall -q tests
 
   windows-modern:

@@ -598,3 +598,10 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Report explicit reference coverage and per-page error rates, worst-page CER/WER and individual pass/fail checks. Optional minimum sample size/coverage and maximum individual-page error rates prevent a good micro average from masking inadequate samples or outliers. Error rates may exceed 1 due to insertions; thresholds must be finite and nonnegative.
 - Example: python tests/score_book_ocr.py /local/project /local/reference.json --min-reference-pages 30 --min-reference-coverage 0.15 --max-cer 0.15 --max-wer 0.25 --max-page-cer 0.35. Example thresholds are illustrative, not production acceptance claims.
 - Three new extended synthetic test methods pass locally (including 961 exact-distance comparisons and CLI gates); added to the existing source CI step. Real-book transcription, native Windows/Android tests and physical-device acceptance remain outstanding.
+
+
+## Paired local OCR quality regression evaluation
+
+- Compare distinct OCR projects on the exact same human reference. Require matching recorded source SHA-256 and page count; this is not independent verification of source bytes or OCR engine identity. Report aggregate changes and improved, unchanged and regressed page counts without printing private text or paths.
+- Example: python tests/compare_book_ocr.py /local/baseline /local/candidate /local/reference.json --no-page-regressions. Exit 0 requires both complete samples and no aggregate CER/WER regression, optionally no page regression. Exit 1 means a failed comparison, 2 invalid input.
+- Synthetic paired English/Arabic tests pass locally, including missing pages, distinct identity and aggregate improvement masking individual-page regression; existing CI now runs them. No real engine benchmark or physical device acceptance claim.
