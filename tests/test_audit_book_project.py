@@ -4,10 +4,28 @@ import pathlib
 import struct
 import tempfile
 import unittest
-from audit_book_project import audit, backup, safe_file, digest_file
+import zlib
+from audit_book_project import audit, backup, safe_file, digest_file, png_header_ok
+
+
+def fixture_png():
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00')) + chunk(b'IEND', b''))
 
 
 class AuditTests(unittest.TestCase):
+    def test_png_container(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / 'page.png'
+            data = fixture_png()
+            path.write_bytes(data)
+            self.assertTrue(png_header_ok(path))
+            for bad in (data[:-1], data + b'x', data[:45] + bytes([data[45] ^ 1]) + data[46:]):
+                path.write_bytes(bad)
+                self.assertFalse(png_header_ok(path))
+
     def test_project_and_backup(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
@@ -17,7 +35,7 @@ class AuditTests(unittest.TestCase):
             data = {'schema': 1, 'pageCount': 2, 'sha256': digest_file(root/'source.pdf')[0]}
             write('book.json', data)
             self.assertEqual(audit(root)['counts']['missing'], 2)
-            header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + struct.pack('>II', 20, 20)
+            header = fixture_png()
             for n in (1, 2):
                 prefix = f'page-{n:06d}'
                 write(prefix+'.json', {'index': n-1, 'text': 'private', 'reviewed': n==1})

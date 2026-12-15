@@ -6,6 +6,7 @@ import pathlib
 import re
 import struct
 import sys
+import zlib
 
 from score_book_ocr import load
 
@@ -76,12 +77,52 @@ def source_ok(root, data):
 
 
 def png_header_ok(path):
-    with path.open('rb') as stream:
-        header = stream.read(24)
-    if len(header) != 24 or header[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR':
+    # Validate bounded PNG container integrity, not decoded pixel content.
+    if not 45 <= path.stat().st_size <= 256 * 1024**2:
         return False
-    width, height = struct.unpack('>II', header[16:24])
-    return 0 < width <= 64000000 and 0 < height and width * height <= 64000000
+    with path.open('rb') as stream:
+        if stream.read(8) != b'\x89PNG\r\n\x1a\n':
+            return False
+        remaining = path.stat().st_size - 8
+        first, image_data = True, False
+        chunks = 0
+        while remaining >= 12 and chunks < 100000:
+            header = stream.read(8)
+            if len(header) != 8:
+                return False
+            length, kind = struct.unpack('>I4s', header)
+            if length > remaining - 12 or (first and (kind != b'IHDR' or length != 13)):
+                return False
+            if not first and kind == b'IHDR':
+                return False
+            crc = zlib.crc32(kind)
+            if first:
+                data = stream.read(length)
+                if len(data) != 13:
+                    return False
+                width, height = struct.unpack('>II', data[:8])
+                if not (width and height and width * height <= 64000000):
+                    return False
+                crc = zlib.crc32(data, crc)
+            else:
+                left = length
+                while left:
+                    data = stream.read(min(left, 1024**2))
+                    if not data:
+                        return False
+                    left -= len(data)
+                    crc = zlib.crc32(data, crc)
+            saved = stream.read(4)
+            if len(saved) != 4 or struct.unpack('>I', saved)[0] != crc:
+                return False
+            remaining -= length + 12
+            chunks += 1
+            first = False
+            if kind == b'IDAT' and length:
+                image_data = True
+            if kind == b'IEND':
+                return length == 0 and image_data and remaining == 0 and not stream.read(1)
+    return False
 
 
 def audit(root):
@@ -123,7 +164,7 @@ def audit(root):
                         name != prefix + '.clean.png' and not re.fullmatch(pattern, name)):
                     raise ValueError('invalid preview name')
                 if not png_header_ok(safe_file(root, name)):
-                    raise ValueError('invalid PNG header')
+                    raise ValueError('invalid PNG container')
             except (OSError, ValueError):
                 issue(page, kind)
     source = source_ok(root, data)

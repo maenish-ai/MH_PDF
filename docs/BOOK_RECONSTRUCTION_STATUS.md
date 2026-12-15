@@ -614,3 +614,5 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Two synthetic test methods passed locally; added to existing source CI. No native build or actual book acceptance claimed for this revision.
 
 - Correct diagnostic compatibility with empty processedFile and absent legacy clean preview; reject invalid explicit sourceVersion. Two local tests passed.
+
+- Upgrade independent preview check to bounded chunk CRC, dimension and termination checks, not full pixel decoding. Three local tests passed.
