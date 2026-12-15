@@ -1943,7 +1943,9 @@ ApplicationWindow {
                     alignment: regionAlign.currentValue,
                     bold: regionBold.checked,
                     italic: regionItalic.checked,
-                    underline: regionUnderline.checked
+                    underline: regionUnderline.checked,
+                    linePercent: regionLineSpacing.value,
+                    afterPt: regionAfterSpacing.value
                 }
             } else {
                 var rows = regionText.text.split("\n")
@@ -1974,6 +1976,8 @@ ApplicationWindow {
                 regionBold.checked = style.bold === undefined ? region.type === "heading" : style.bold
                 regionItalic.checked = !!style.italic
                 regionUnderline.checked = !!style.underline
+                regionLineSpacing.value = style.linePercent === undefined ? 100 : style.linePercent
+                regionAfterSpacing.value = style.afterPt === undefined ? 0 : style.afterPt
                 regionColor.currentIndex = Math.max(0, regionColor.indexOfValue(style.color || "#000000"))
                 regionAlign.currentIndex = Math.max(0, regionAlign.indexOfValue(style.alignment || "auto"))
             }
@@ -2107,6 +2111,13 @@ ApplicationWindow {
                     ]
                 }
                 Label { text: tx("book.style_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            }
+            RowLayout {
+                visible: kindBox.currentIndex !== 3
+                Label { text: tx("book.line_spacing") }
+                SpinBox { id: regionLineSpacing; from: 100; to: 200; stepSize: 10; value: 100; editable: true }
+                Label { text: tx("book.after_spacing") }
+                SpinBox { id: regionAfterSpacing; from: 0; to: 36; value: 0; editable: true }
             }
             Label { text: tx("book.table_hint"); visible: kindBox.currentIndex === 3; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             ScrollView {

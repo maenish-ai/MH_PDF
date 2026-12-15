@@ -259,6 +259,13 @@ bool valid(const QJsonArray &regions) {
                 const QJsonValue size = style.value(QStringLiteral("size"));
                 if (!size.isDouble() || size.toDouble() < 8 || size.toDouble() > 48) return false;
             }
+            for (const QString &key : {QStringLiteral("linePercent"), QStringLiteral("afterPt")}) {
+                if (!style.contains(key)) continue;
+                const QJsonValue v = style.value(key);
+                const int low = key == QStringLiteral("linePercent") ? 100 : 0;
+                const int high = key == QStringLiteral("linePercent") ? 200 : 36;
+                if (!v.isDouble() || v.toDouble() < low || v.toDouble() > high || v.toDouble() != v.toInt()) return false;
+            }
             for (const QString &key : {QStringLiteral("bold"), QStringLiteral("italic"), QStringLiteral("underline")})
                 if (style.contains(key) && !style.value(key).isBool()) return false;
         }

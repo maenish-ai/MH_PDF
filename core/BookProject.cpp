@@ -170,6 +170,15 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
         xml.writeAttribute(QStringLiteral("w:val"), QStringLiteral("Heading%1").arg(level));
     }
     if (text.isRightToLeft()) xml.writeEmptyElement(QStringLiteral("w:bidi"));
+    if (style.contains(QStringLiteral("linePercent")) || style.contains(QStringLiteral("afterPt"))) {
+        xml.writeEmptyElement(QStringLiteral("w:spacing"));
+        if (style.contains(QStringLiteral("linePercent"))) {
+            xml.writeAttribute(QStringLiteral("w:line"), QString::number(qRound(style.value(QStringLiteral("linePercent")).toInt() * 2.4)));
+            xml.writeAttribute(QStringLiteral("w:lineRule"), QStringLiteral("auto"));
+        }
+        if (style.contains(QStringLiteral("afterPt")))
+            xml.writeAttribute(QStringLiteral("w:after"), QString::number(style.value(QStringLiteral("afterPt")).toInt() * 20));
+    }
     xml.writeEmptyElement(QStringLiteral("w:jc"));
     const QString alignment = styleAlignment(style, text);
     xml.writeAttribute(QStringLiteral("w:val"), alignment == QStringLiteral("justify") ? QStringLiteral("both") : alignment);
@@ -422,6 +431,10 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
         if (!style.isEmpty()) {
             QString css = QStringLiteral("font-size:%1pt;text-align:%2;")
                 .arg(style.value(QStringLiteral("size")).toDouble()).arg(styleAlignment(style, text));
+            if (style.contains(QStringLiteral("linePercent")))
+                css += QStringLiteral("line-height:%1%;").arg(style.value(QStringLiteral("linePercent")).toInt());
+            if (style.contains(QStringLiteral("afterPt")))
+                css += QStringLiteral("margin-bottom:%1pt;").arg(style.value(QStringLiteral("afterPt")).toInt());
             const QString family = style.value(QStringLiteral("family")).toString();
             if (!family.isEmpty()) css += QStringLiteral("font-family:'%1';").arg(family);
             const QString color = style.value(QStringLiteral("color")).toString();
@@ -1707,6 +1720,10 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                     const QString alignment = styleAlignment(settings, text);
                     QTextBlockFormat paragraph = cursor.blockFormat();
                     paragraph.setHeadingLevel(headingLevel(item));
+                    if (settings.contains(QStringLiteral("linePercent")))
+                        paragraph.setLineHeight(settings.value(QStringLiteral("linePercent")).toInt(), QTextBlockFormat::ProportionalHeight);
+                    if (settings.contains(QStringLiteral("afterPt")))
+                        paragraph.setBottomMargin(settings.value(QStringLiteral("afterPt")).toInt() * 96.0 / 72.0);
                     paragraph.setLayoutDirection(text.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight);
                     paragraph.setAlignment(alignment == QStringLiteral("center") ? Qt::AlignHCenter :
                         alignment == QStringLiteral("right") ? Qt::AlignRight :

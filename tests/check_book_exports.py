@@ -17,12 +17,17 @@ with zipfile.ZipFile(root / "editable.docx") as docx:
     assert paragraph.find(".//" + w + "sz").attrib[w + "val"] == "36"
     assert paragraph.find(".//" + w + "jc").attrib[w + "val"] == "center"
     assert paragraph.find(".//" + w + "color").attrib[w + "val"] == "174EA6"
+    spacing = paragraph.find(".//" + w + "spacing").attrib
+    assert spacing[w + "line"] == "360" and spacing[w + "lineRule"] == "auto"
+    assert spacing[w + "after"] == "240"
 html = ET.parse(root / "editable.html").getroot()
 assert edited in "".join(html.itertext())
 assert len(list(html.iter(xhtml + "td"))) == 4
 styled = next(p for p in html.iter(xhtml + "p") if edited in "".join(p.itertext()))
 assert "font-size:18pt" in styled.attrib["style"]
 assert "text-align:center" in styled.attrib["style"]
+assert "line-height:150%" in styled.attrib["style"]
+assert "margin-bottom:12pt" in styled.attrib["style"]
 with zipfile.ZipFile(root / "editable.epub") as epub:
     assert epub.testzip() is None
     assert epub.infolist()[0].filename == "mimetype"

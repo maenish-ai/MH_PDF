@@ -258,3 +258,8 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 
 - Add opt-in left-first and right-first modes for wide photo spreads. A bounded grayscale sample finds a single narrow, dark, vertically persistent binding shadow in the central third. Ambiguous or absent evidence falls back to the established center split; source pixels are retained without deletion. Existing modes 0–2 keep their behavior.
 - Photo retention and recovery accept the new persisted modes; Arabic and English controls explain the fallback. Synthetic regression covers off-center shadow, competing shadows and blank image. Native verification pending; not general curved or light-gutter detection.
+
+## Batch 39: editable line and paragraph spacing
+
+- Add per-text-region line spacing (100–200%) and after-paragraph spacing (0–36 pt) in the bilingual layout editor, validate persisted numeric values, and propagate to DOCX, HTML/EPUB and Qt document PDF/ODT export. Existing records without spacing preserve previous export behavior; tables are unchanged.
+- Extend native invalid-value checks and independent DOCX/HTML XML assertions. TXT intentionally has no rich styling. Native verification and external viewer comparison pending.

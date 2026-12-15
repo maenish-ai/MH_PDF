@@ -658,8 +658,16 @@ int main(int argc, char *argv[])
             {QStringLiteral("family"), QStringLiteral("Arial")}, {QStringLiteral("size"), 18},
             {QStringLiteral("bold"), true}, {QStringLiteral("italic"), true},
             {QStringLiteral("underline"), true}, {QStringLiteral("color"), QStringLiteral("#174EA6")},
-            {QStringLiteral("alignment"), QStringLiteral("center")}});
+            {QStringLiteral("alignment"), QStringLiteral("center")},
+            {QStringLiteral("linePercent"), 150}, {QStringLiteral("afterPt"), 12}});
         formatted.replace(0, paragraph);
+        QJsonArray invalidSpacing = formatted;
+        QJsonObject invalidParagraph = paragraph;
+        QJsonObject invalidStyle = invalidParagraph.value(QStringLiteral("style")).toObject();
+        invalidStyle.insert(QStringLiteral("linePercent"), 201);
+        invalidParagraph.insert(QStringLiteral("style"), invalidStyle);
+        invalidSpacing.replace(0, invalidParagraph);
+        if (BookLayout::valid(invalidSpacing)) return EXIT_FAILURE;
         if (!tools.saveBookLayout(folder, 0, formatted.toVariantList())) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_EXPORT"));
         if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.docx")), QStringLiteral("docx")) ||

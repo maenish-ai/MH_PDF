@@ -593,6 +593,8 @@
   "book.error.append_check": "The merged document failed the strict integrity check (provider exit %1).",
   "book.error.append_count": "The merged document has an unexpected page count or could not be opened.",
   "book.error.append_publish": "Could not publish the new source file. The existing project is unchanged.",
+  "book.line_spacing": "Line spacing (%)",
+  "book.after_spacing": "After paragraph (pt)",
   "book.heading_level": "Heading level",
   "book.audit": "Check project integrity",
   "book.audit_note": "Read-only check of the source checksum, saved page records and preview image headers. It does not verify recognition accuracy or repair files.",
