@@ -1113,6 +1113,11 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
         fail(errorKey); return false;
     }
     const int oldCount = project.value(QStringLiteral("pageCount")).toInt();
+    QJsonArray outputOrder;
+    if (project.contains(QStringLiteral("exportPageOrder"))) {
+        outputOrder = BookProject::exportPageOrder(project);
+        if (outputOrder.isEmpty()) { fail(QStringLiteral("book.error.export_order")); return false; }
+    }
     if (oldPdf.pageCount() != oldCount || newPdf.pageCount() < 1 ||
         newPdf.pageCount() > 100000 - oldCount) {
         fail(QStringLiteral("book.error.append")); return false;
@@ -1173,6 +1178,10 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
     project.insert(QStringLiteral("sourceVersion"), name);
     project.insert(QStringLiteral("retainedSource"), true);
     project.insert(QStringLiteral("pageCount"), newCount);
+    if (!outputOrder.isEmpty()) {
+        for (int i = oldCount; i < newCount; ++i) outputOrder.append(i);
+        project.insert(QStringLiteral("exportPageOrder"), outputOrder);
+    }
     project.insert(QStringLiteral("sha256"), digest);
     if (!BookProject::writeObject(QDir(folder).filePath(QStringLiteral("book.json")), project)) {
         QFile::remove(destination);
@@ -1351,6 +1360,15 @@ bool PdfToolsService::saveBookPage(const QString &folder, int page, const QStrin
 bool PdfToolsService::saveBookLayout(const QString &folder, int page, const QVariantList &regions) {
     if (busy() || !BookProject::editLayout(normalizePath(folder), page, regions)) {
         fail(QStringLiteral("book.error.save")); return false;
+    }
+    return true;
+}
+QVariantList PdfToolsService::bookExportOrder(const QString &folder) const {
+    return BookProject::exportPageOrder(BookProject::manifest(normalizePath(folder))).toVariantList();
+}
+bool PdfToolsService::saveBookExportOrder(const QString &folder, const QVariantList &order) {
+    if (busy() || !BookProject::saveExportPageOrder(normalizePath(folder), order)) {
+        fail(QStringLiteral("book.error.export_order")); return false;
     }
     return true;
 }

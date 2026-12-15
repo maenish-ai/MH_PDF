@@ -787,6 +787,18 @@ int main(int argc, char *argv[])
         QObject::disconnect(pauseSignal);
         if (!cancelOk || !cancelDelivered || !pauseReported || BookProject::readObject(cancelRecordPath) != beforeCancel)
             return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_OUTPUT_ORDER"));
+        const QVariantList originalOrder = tools.bookExportOrder(folder);
+        if (originalOrder.size() != 2 || tools.saveBookExportOrder(folder, {}) ||
+            tools.saveBookExportOrder(folder, {1, 1}) || tools.saveBookExportOrder(folder, {2}) ||
+            tools.saveBookExportOrder(folder, {0.5}) || tools.bookExportOrder(folder) != originalOrder ||
+            !tools.saveBookExportOrder(folder, {1})) return EXIT_FAILURE;
+        const QString orderedTxt = QDir(folder).filePath(QStringLiteral("ordered.txt"));
+        if (!tools.exportBook(folder, orderedTxt, QStringLiteral("txt"))) return EXIT_FAILURE;
+        QFile orderedFile(orderedTxt);
+        if (!orderedFile.open(QIODevice::ReadOnly) || QString::fromUtf8(orderedFile.readAll()) !=
+            BookProject::page(folder,1).value(QStringLiteral("text")).toString()) return EXIT_FAILURE;
+        orderedFile.close();
         checkpoint(QStringLiteral("BOOK_SMOKE_APPEND"));
         const QJsonObject beforeAppend = BookProject::manifest(folder);
         const int beforeCount = beforeAppend.value(QStringLiteral("pageCount")).toInt();
@@ -802,6 +814,8 @@ int main(int argc, char *argv[])
             BookProject::sourceDigest(retainedSource) != beforeAppend.value(QStringLiteral("sha256")).toString() ||
             tools.exportBook(folder, afterSource, QStringLiteral("pdf")) ||
             tools.appendBookPdf(folder,afterSource)) return EXIT_FAILURE;
+        if (tools.bookExportOrder(folder) != QVariantList{1, 2, 3} ||
+            !tools.saveBookExportOrder(folder, {0, 1, 2, 3})) return EXIT_FAILURE;
         const QVariantMap noBreaks{{QStringLiteral("pageBreaks"), false}};
         if (!tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("flow.docx")),QStringLiteral("docx"),noBreaks) ||
             !tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("flow.html")),QStringLiteral("html"),noBreaks) ||

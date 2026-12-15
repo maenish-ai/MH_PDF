@@ -1382,6 +1382,7 @@ ApplicationWindow {
     }
     Dialog {
         id: bookExportOptions
+        property int outputCount: 0
         property string format: "docx"
         property bool paged: format.endsWith("pdf") || format.endsWith("docx")
         title: tx("book.export_options")
@@ -1390,18 +1391,21 @@ ApplicationWindow {
         standardButtons: Dialog.NoButton
         function begin(kind) {
             format = kind
+            outputCount = pdfTools.bookExportOrder(bookEditorDlg.folder).length
+            if (!outputCount) { bookOutputOrderDlg.begin(); return }
             rangeStart.value = 1
-            rangeEnd.value = Math.max(1, bookEditorDlg.total)
+            rangeEnd.value = outputCount
             open()
         }
         ColumnLayout {
             anchors.fill: parent
-            Label { text: tx("book.range_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            Label { text: tx("book.output_range_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            Button { text: tx("book.output_order"); onClicked: { bookExportOptions.close(); bookOutputOrderDlg.begin() } }
             RowLayout {
                 Label { text: tx("book.first_page") }
-                SpinBox { id: rangeStart; from: 1; to: Math.max(1, bookEditorDlg.total); editable: true }
+                SpinBox { id: rangeStart; from: 1; to: Math.max(1, bookExportOptions.outputCount); editable: true }
                 Label { text: tx("book.last_page") }
-                SpinBox { id: rangeEnd; from: 1; to: Math.max(1, bookEditorDlg.total); editable: true }
+                SpinBox { id: rangeEnd; from: 1; to: Math.max(1, bookExportOptions.outputCount); editable: true }
             }
             Label { text: tx("book.paper"); visible: bookExportOptions.paged }
             ComboBox {
@@ -1446,6 +1450,90 @@ ApplicationWindow {
                 }
             }
             Button { text: tx("dialog.cancel"); onClicked: bookExportOptions.close() }
+        }
+    }
+    Dialog {
+        id: bookOutputOrderDlg
+        title: tx("book.output_order")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 640)
+        height: Math.min(win.height - 50, 600)
+        standardButtons: Dialog.NoButton
+        property var rows: []
+        property int selected: 0
+        function begin() {
+            var order = pdfTools.bookExportOrder(bookEditorDlg.folder)
+            var items = [], included = Object.create(null)
+            for (var i = 0; i < order.length; ++i) { items.push({page: order[i], include: true}); included[order[i]] = true }
+            for (var j = 0; j < bookEditorDlg.total; ++j) if (!included[j]) items.push({page: j, include: false})
+            rows = items
+            selected = 0
+            open()
+        }
+        function resetOrder() {
+            var items = []
+            for (var i = 0; i < bookEditorDlg.total; ++i) items.push({page: i, include: true})
+            rows = items
+            selected = 0
+        }
+        function move(delta) {
+            var next = selected + delta
+            if (next < 0 || next >= rows.length) return
+            var items = rows.slice()
+            var item = items.splice(selected, 1)[0]
+            items.splice(next, 0, item)
+            rows = items
+            selected = next
+            outputOrderList.positionViewAtIndex(next, ListView.Contain)
+        }
+        function toggle() {
+            if (!rows.length) return
+            var items = rows.slice(), old = items[selected]
+            items[selected] = {page: old.page, include: !old.include}
+            rows = items
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.output_order_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ListView {
+                id: outputOrderList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookOutputOrderDlg.rows
+                currentIndex: bookOutputOrderDlg.selected
+                delegate: ItemDelegate {
+                    required property var modelData
+                    required property int index
+                    width: outputOrderList.width
+                    highlighted: index === bookOutputOrderDlg.selected
+                    text: (index + 1) + ". " + tx("book.output_source_page", [modelData.page + 1]) +
+                          (modelData.include ? "" : " — " + tx("book.output_excluded"))
+                    onClicked: bookOutputOrderDlg.selected = index
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Button { text: tx("book.move_up"); enabled: bookOutputOrderDlg.selected > 0; onClicked: bookOutputOrderDlg.move(-1) }
+                Button { text: tx("book.move_down"); enabled: bookOutputOrderDlg.selected + 1 < bookOutputOrderDlg.rows.length; onClicked: bookOutputOrderDlg.move(1) }
+                Button { text: tx("book.output_toggle"); enabled: bookOutputOrderDlg.rows.length > 0; onClicked: bookOutputOrderDlg.toggle() }
+                Button { text: tx("book.output_reset"); onClicked: bookOutputOrderDlg.resetOrder() }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.save")
+                enabled: !pdfTools.busy && bookOutputOrderDlg.rows.some(function(row) { return row.include })
+                onClicked: {
+                    var order = []
+                    for (var i = 0; i < bookOutputOrderDlg.rows.length; ++i)
+                        if (bookOutputOrderDlg.rows[i].include) order.push(bookOutputOrderDlg.rows[i].page)
+                    if (pdfTools.saveBookExportOrder(bookEditorDlg.folder, order)) bookOutputOrderDlg.close()
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookOutputOrderDlg.close() }
         }
     }
     FileDialog {

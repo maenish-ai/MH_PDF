@@ -1,5 +1,6 @@
 #pragma once
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QString>
 #include <QVariantMap>
 #include <QStringList>
@@ -12,6 +13,9 @@ QJsonObject readObject(const QString &path);
 bool writeObject(const QString &path, const QJsonObject &object);
 QString pagePath(const QString &folder, int page, const QString &extension);
 QJsonObject manifest(const QString &folder);
+// Non-destructive output order; source indices remain stable for OCR and review.
+QJsonArray exportPageOrder(const QJsonObject &project);
+bool saveExportPageOrder(const QString &folder, const QVariantList &order);
 QString sourceDigest(const QString &path);
 bool retainSource(const QString &input, const QString &folder, const QString &digest);
 bool publishSourceVersion(const QString &input, const QString &folder, const QString &name, const QString &digest);

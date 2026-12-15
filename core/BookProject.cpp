@@ -613,6 +613,34 @@ QJsonObject manifest(const QString &folder) {
         return {};
     return result;
 }
+QJsonArray exportPageOrder(const QJsonObject &project) {
+    const int count = project.value(QStringLiteral("pageCount")).toInt();
+    if (count < 1 || count > 100000) return {};
+    QJsonArray order;
+    if (!project.contains(QStringLiteral("exportPageOrder"))) {
+        for (int i = 0; i < count; ++i) order.append(i);
+        return order;
+    }
+    const QJsonValue saved = project.value(QStringLiteral("exportPageOrder"));
+    if (!saved.isArray()) return {};
+    order = saved.toArray();
+    if (order.isEmpty() || order.size() > count) return {};
+    QSet<int> seen;
+    for (const QJsonValue &v : order) {
+        const int index = v.toInt(-1);
+        if (!v.isDouble() || v.toDouble() != index || index < 0 || index >= count || seen.contains(index)) return {};
+        seen.insert(index);
+    }
+    return order;
+}
+bool saveExportPageOrder(const QString &folder, const QVariantList &order) {
+    QJsonObject project = manifest(folder);
+    if (project.isEmpty() || QFileInfo(folder).isSymLink() || order.isEmpty() ||
+        order.size() > project.value(QStringLiteral("pageCount")).toInt()) return false;
+    project.insert(QStringLiteral("exportPageOrder"), QJsonArray::fromVariantList(order));
+    if (exportPageOrder(project).isEmpty()) return false;
+    return writeObject(QDir(folder).filePath(QStringLiteral("book.json")), project);
+}
 QString sourceDigest(const QString &path) {
     QFile file(path);
     QCryptographicHash hash(QCryptographicHash::Sha256);
@@ -1598,15 +1626,17 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     if (target.absoluteFilePath() == original.absoluteFilePath() ||
         (!target.canonicalFilePath().isEmpty() && target.canonicalFilePath() == original.canonicalFilePath()))
         return false;
-    const int count = project.value(QStringLiteral("pageCount")).toInt();
+    const QJsonArray order = exportPageOrder(project);
+    if (order.isEmpty()) return false;
     ExportSettings settings;
-    if (!parseExportSettings(options, count, settings)) return false;
+    if (!parseExportSettings(options, int(order.size()), settings)) return false;
     QStringList texts;
     QList<QJsonArray> structuredPages;
     const bool structured = format.startsWith(QStringLiteral("structured-"));
     qint64 total = 0, structureBytes = 0, figureBytes = 0, figurePixels = 0;
     QList<ExportFigure> figures;
-    for (int i = settings.first - 1; i < settings.last; ++i) {
+    for (int position = settings.first - 1; position < settings.last; ++position) {
+        const int i = order.at(position).toInt();
         const QVariantMap record = page(folder, i);
         if (record.isEmpty()) return false;
         const QString text = record.value(QStringLiteral("text")).toString();
