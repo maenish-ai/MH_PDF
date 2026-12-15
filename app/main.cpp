@@ -911,6 +911,40 @@ int main(int argc, char *argv[])
             ruled.at(2).toObject().value(QStringLiteral("rows"))!=detected.first().toObject().value(QStringLiteral("rows")) ||
             ruled.at(1).toObject().value(QStringLiteral("text")).toString()!=QStringLiteral("Between tables"))
             return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_SIDE_BY_SIDE_TABLES"));
+        QImage sideGrid(840,400,QImage::Format_RGB32);
+        sideGrid.fill(Qt::white);
+        {
+            QPainter painter(&sideGrid);
+            painter.setPen(QPen(Qt::black,2));
+            for (int offset:{0,440}) for (int k=0;k<=2;++k) {
+                painter.drawLine(50+offset,80+k*80,350+offset,80+k*80);
+                painter.drawLine(50+offset+k*150,80,50+offset+k*150,240);
+            }
+        }
+        QJsonArray sideWords=words;
+        for (const QJsonValue &value:words) {
+            QJsonObject word=value.toObject();
+            word.insert(QStringLiteral("x"),word.value(QStringLiteral("x")).toInt()+440);
+            word.insert(QStringLiteral("block"),2);
+            sideWords.append(word);
+        }
+        const QJsonArray sideTables=BookLayout::analyze(sideWords,sideGrid);
+        if (!BookLayout::valid(sideTables) || sideTables.size()!=2 ||
+            sideTables.at(0).toObject().value(QStringLiteral("rows"))!=detected.first().toObject().value(QStringLiteral("rows")) ||
+            sideTables.at(1).toObject().value(QStringLiteral("rows"))!=detected.first().toObject().value(QStringLiteral("rows")))
+            return EXIT_FAILURE;
+        // A missing outer rule must not be invented. Preserve the OCR words.
+        {
+            QPainter painter(&sideGrid);
+            painter.fillRect(QRect(487,78,8,165),Qt::white);
+        }
+        const QJsonArray damagedSide=BookLayout::analyze(sideWords,sideGrid);
+        int acceptedTables=0;
+        for (const QJsonValue &value:damagedSide)
+            if (value.toObject().value(QStringLiteral("type")).toString()==QStringLiteral("table")) ++acceptedTables;
+        if (!BookLayout::valid(damagedSide) || acceptedTables!=1 ||
+            BookLayout::toText(damagedSide).count(QStringLiteral("Cell "))!=8) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_BORDERLESS_TABLE"));
         QImage blankGrid(400,400,QImage::Format_RGB32);
         blankGrid.fill(Qt::white);

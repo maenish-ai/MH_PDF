@@ -492,3 +492,9 @@ Native smoke covers every invalid field and an all-options record; independent D
 
 - Reject symlink archive sources, non-roundtripping UTF-8 names, trailing-dot/space components, DEL controls and inconsistent file/directory metadata. Require detected image format to match the filename (known aliases allowed). Decode each bounded image before accepting it rather than trusting its header; the application image allocation limit still applies. This adds validation time and intentionally rejects mislabeled or damaged images. Reject duplicate or empty staged-path inventories.
 - Add eight synthetic negative ZIP fixtures covering mismatched format, truncation, case and Unicode collisions, ambiguous path components and rollback after a valid first page; verify rejected paths and provenance are cleared. Native verification pending.
+
+
+## Side-by-side ruled table reconstruction
+
+- Collect disjoint horizontal rules on each bounded scan row, merge thickness by matching endpoints, sort candidates by vertical position and retain the existing global rule/table budget. Lower minimum horizontal run width conservatively for independent narrow tables; existing grid connectivity, intersections and word ownership checks still apply. Side-by-side and vertically separated ruled grids can be proposed independently; irregular and merged cells remain unsupported.
+- Add native positive side-by-side grid fixture and damaged-edge negative fixture with preservation of all eight OCR words. Native verification pending. Archive validation now explicitly sniffs image content independent of the filename extension.

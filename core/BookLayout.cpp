@@ -43,27 +43,40 @@ QJsonObject region(const QString &kind, const QString &text, const QRect &box) {
 struct Line { int axis = 0, start = 0, end = 0; };
 QList<Line> horizontalLines(const QImage &gray) {
     QList<Line> lines;
-    const int minimum = qMax(50, gray.width() / 4);
+    const int minimum = qMax(50, gray.width() / 8);
+    // Retain disjoint long runs on the same scan row instead of only the
+    // longest run. Merge thickness per matching endpoint pair.
     for (int y = 0; y < gray.height(); ++y) {
         const uchar *row = gray.constScanLine(y);
-        int start = -1, last = -1, bestStart = -1, bestEnd = -1;
-        for (int x = 0; x < gray.width(); ++x) {
-            if (row[x] < 100) {
-                if (start < 0 || x - last > 3) start = x;
-                last = x;
-                if (last - start > bestEnd - bestStart) {
-                    bestStart = start; bestEnd = last;
+        int start = -1, last = -1;
+        auto finish = [&] {
+            if (start < 0 || last - start < minimum) return;
+            for (qsizetype i = lines.size(); i > 0; --i) {
+                Line &previous = lines[i-1];
+                if (y - previous.axis <= 3 && y > previous.axis &&
+                    qAbs(previous.start-start)<=6 && qAbs(previous.end-last)<=6) {
+                    previous.axis=y;
+                    return;
                 }
             }
+            lines.append({y,start,last});
+        };
+        for (int x = 0; x < gray.width(); ++x) {
+            if (row[x] >= 100) continue;
+            if (start < 0 || x - last > 3) {
+                finish();
+                start = x;
+            }
+            last = x;
         }
-        if (bestStart < 0 || bestEnd - bestStart < minimum) continue;
-        if (!lines.isEmpty() && y - lines.last().axis <= 3 &&
-            qAbs(lines.last().start - bestStart) <= 6 && qAbs(lines.last().end - bestEnd) <= 6) {
-            lines.last().axis = y;
-        } else {
-            lines.append({y, bestStart, bestEnd});
-        }
+        finish();
+        // Return an oversized list as a sentinel; the caller rejects it.
+        if (lines.size()>180) return lines;
     }
+    std::stable_sort(lines.begin(),lines.end(),[](const Line &a,const Line &b) {
+        if (a.axis!=b.axis) return a.axis<b.axis;
+        return a.start<b.start;
+    });
     return lines;
 }
 struct Table {

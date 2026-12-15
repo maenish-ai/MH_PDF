@@ -206,6 +206,7 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
         bool readable = false;
         {
             QImageReader probe(path);
+            probe.setDecideFormatFromContent(true);
             // Release the reader's file handle before cleanup (notably on Windows).
             const QSize size = probe.size();
             const QByteArray format = probe.format().toLower();
