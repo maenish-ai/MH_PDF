@@ -448,6 +448,8 @@ ApplicationWindow {
             bookOrderDlg.selected = 0
             bookOrderDlg.proceed = false
             bookOrderDlg.images = images
+            bookOrderDlg.originalImages = images.slice()
+            bookOrderDlg.history = []
             bookOrderDlg.open()
         }
         function onBookReady(folder, total) {
@@ -1216,11 +1218,16 @@ ApplicationWindow {
     Dialog {
         id: bookOrderDlg
         property var images: []
+        property var originalImages: []
+        property var history: []
+        property var currentPhoto: images[selected] || ({})
         property int selected: 0
         property bool proceed: false
         onClosed: {
             if (!proceed && bookInputMode === "archive") pdfTools.discardBookZipReview()
             images = []
+            originalImages = []
+            history = []
         }
         title: tx("book.order")
         modal: true
@@ -1228,9 +1235,37 @@ ApplicationWindow {
         width: Math.min(win.width - 60, 850)
         height: Math.min(win.height - 60, 630)
         standardButtons: Dialog.NoButton
+        function remember() {
+            var stack=history.slice()
+            stack.push({rows:images.slice(),index:selected})
+            if (stack.length>10) stack.shift()
+            history=stack
+        }
+        function undo() {
+            if (!history.length) return
+            var stack=history.slice()
+            var snapshot=stack.pop()
+            images=snapshot.rows
+            selected=snapshot.index
+            history=stack
+            photoList.positionViewAtIndex(selected,ListView.Contain)
+        }
+        function resetOrder() {
+            remember()
+            images=originalImages.slice()
+            selected=0
+            photoList.positionViewAtIndex(0,ListView.Contain)
+        }
+        function reverseOrder() {
+            remember()
+            images=images.slice().reverse()
+            selected=images.length-1-selected
+            photoList.positionViewAtIndex(selected,ListView.Contain)
+        }
         function move(delta) {
             var next = selected + delta
-            if (next < 0 || next >= images.length) return
+            if (next < 0 || next >= images.length || next===selected) return
+            remember()
             var rows = images.slice()
             var item = rows.splice(selected, 1)[0]
             rows.splice(next, 0, item)
@@ -1264,7 +1299,8 @@ ApplicationWindow {
                         text: (index + 1) + ". " + modelData.name +
                               (modelData.duplicate ? " — " + tx("book.duplicate") :
                                modelData.similar ? " — " + tx("book.similar_photo") : "") +
-                              (modelData.filenameGap > 0 ? " — " + tx("book.filename_gap", [modelData.filenameGap]) : "")
+                              (modelData.filenameGap > 0 ? " — " + tx("book.filename_gap", [modelData.filenameGap]) : "") +
+                              (modelData.numberCollision ? " — " + tx("book.number_collision") : "")
                         highlighted: index === bookOrderDlg.selected
                         onClicked: bookOrderDlg.selected = index
                     }
@@ -1272,13 +1308,49 @@ ApplicationWindow {
                 Image {
                     Layout.fillHeight: true
                     Layout.fillWidth: true
-                    source: bookOrderDlg.images.length ? bookOrderDlg.images[bookOrderDlg.selected].preview : ""
+                    source: bookOrderDlg.currentPhoto.preview || ""
                     sourceSize.width: 700
                     sourceSize.height: 700
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     cache: false
                 }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: bookOrderDlg.currentPhoto.width!==undefined
+                text: visible ? tx("book.photo_details",[bookOrderDlg.currentPhoto.width,bookOrderDlg.currentPhoto.height,
+                    (bookOrderDlg.currentPhoto.bytes/1048576).toFixed(2)]) : ""
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: bookOrderDlg.currentPhoto.filenameGap>0
+                text: visible ? tx("book.gap_range",[bookOrderDlg.currentPhoto.gapFirst,bookOrderDlg.currentPhoto.gapLast]) : ""
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: {
+                    var p=bookOrderDlg.currentPhoto
+                    var hints=[]
+                    if (p.lowContrast) hints.push(tx("book.photo_faint"))
+                    if (p.mostlyDark) hints.push(tx("book.photo_dark"))
+                    if (p.mostlyWhite) hints.push(tx("book.photo_white"))
+                    if (p.darkEdges) hints.push(tx("book.photo_edges"))
+                    return hints.join(" · ")
+                }
+                visible: text.length>0
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Button { text: tx("book.move_first"); enabled: bookOrderDlg.selected>0; onClicked: bookOrderDlg.move(-bookOrderDlg.selected) }
+                Button { text: tx("book.move_last"); enabled: bookOrderDlg.selected+1<bookOrderDlg.images.length; onClicked: bookOrderDlg.move(bookOrderDlg.images.length-1-bookOrderDlg.selected) }
+                Button { text: tx("book.reverse_order"); enabled: bookOrderDlg.images.length>1; onClicked: bookOrderDlg.reverseOrder() }
+                Button { text: tx("book.undo_order"); enabled: bookOrderDlg.history.length>0; onClicked: bookOrderDlg.undo() }
+                Button { text: tx("book.reset_order"); enabled: bookOrderDlg.history.length>0; onClicked: bookOrderDlg.resetOrder() }
             }
             RowLayout {
                 Button { text: tx("book.move_up"); enabled: bookOrderDlg.selected > 0; onClicked: bookOrderDlg.move(-1) }
@@ -1287,6 +1359,7 @@ ApplicationWindow {
                     text: tx("book.remove_image")
                     enabled: bookOrderDlg.images.length > 1
                     onClicked: {
+                        bookOrderDlg.remember()
                         var rows = bookOrderDlg.images.slice()
                         rows.splice(bookOrderDlg.selected, 1)
                         bookOrderDlg.selected = Math.min(bookOrderDlg.selected, rows.length - 1)
@@ -1294,7 +1367,7 @@ ApplicationWindow {
                     }
                 }
                 Item { Layout.fillWidth: true }
-                Label { text: tx("book.image_count", [bookOrderDlg.images.length]) }
+                Label { text: tx("book.selection_count",[bookOrderDlg.images.length,bookOrderDlg.originalImages.length]) }
             }
         }
         footer: DialogButtonBox {

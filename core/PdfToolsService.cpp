@@ -964,29 +964,48 @@ QVariantList PdfToolsService::inspectBookImages(const QStringList &images, const
         fail(QStringLiteral("book.error.image_selection")); return {};
     }
     QStringList paths;
+    QSet<QString> uniquePaths;
+    qint64 totalBytes=0;
     for (const QString &entry : images) {
+        if (cancelled && cancelled()) return {};
         const QString path = entry.trimmed().isEmpty() ? QString() : normalizePath(entry);
         const QFileInfo file(path);
         if (path.isEmpty() || !file.isFile() || !file.isReadable() || file.size() <= 0 ||
             file.size() > 256LL * 1024 * 1024) {
             fail(QStringLiteral("tools.error.image_read")); return {};
         }
+        const QString canonical=file.canonicalFilePath();
+        if (canonical.isEmpty() || uniquePaths.contains(canonical) ||
+            file.size()>4LL*1024*1024*1024-totalBytes) {
+            fail(QStringLiteral("book.error.image_selection")); return {};
+        }
+        uniquePaths.insert(canonical);
+        totalBytes+=file.size();
         paths.append(path);
     }
+    const auto normalizedName=[](QString name) {
+        for (qsizetype i=0;i<name.size();++i) {
+            const int digit=name.at(i).digitValue();
+            if (name.at(i).isDigit() && digit>=0 && digit<=9) name[i]=QChar(ushort('0'+digit));
+        }
+        return name.normalized(QString::NormalizationForm_C);
+    };
+    QHash<QString,QString> sortKeys;
+    for (const QString &path:paths)
+        sortKeys.insert(path,normalizedName(entryNames.value(path,QFileInfo(path).fileName())));
     QCollator collator{QLocale(QLocale::English)};
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::stable_sort(paths.begin(), paths.end(), [&collator](const QString &a, const QString &b) {
-        const int order = collator.compare(QFileInfo(a).fileName(), QFileInfo(b).fileName());
+    std::stable_sort(paths.begin(), paths.end(), [&collator,&sortKeys](const QString &a, const QString &b) {
+        const int order = collator.compare(sortKeys.value(a),sortKeys.value(b));
         return order == 0 ? a < b : order < 0;
     });
     QHash<QString, qsizetype> seen;
     QVariantList result;
     struct PhotoSignature { quint64 bits; double aspect; qsizetype index; };
     QList<PhotoSignature> nearby;
-    static const QRegularExpression numbered(QStringLiteral("^(.+?)(\\d{1,9})$"));
-    QString previousPrefix;
-    qint64 previousNumber = -1;
+    QHash<QString,qint64> lastNumbers;
+    QHash<QString,qsizetype> numberOwners;
     for (qsizetype i = 0; i < paths.size(); ++i) {
         if (cancelled && cancelled()) return {};
         const QString path = paths.at(i);
@@ -1008,20 +1027,37 @@ QVariantList PdfToolsService::inspectBookImages(const QStringList &images, const
             {QStringLiteral("path"), path},
             {QStringLiteral("name"), displayName},
             {QStringLiteral("preview"), QUrl::fromLocalFile(path)},
-            {QStringLiteral("duplicate"), previous >= 0}
+            {QStringLiteral("duplicate"), previous >= 0},
+            {QStringLiteral("duplicateGroup"),int(previous>=0?previous:i)+1},
+            {QStringLiteral("width"),dimensions.width()},
+            {QStringLiteral("height"),dimensions.height()},
+            {QStringLiteral("bytes"),QFileInfo(path).size()}
         };
-        // A gap is only a filename numbering hint, never proof of missing content.
-        const QRegularExpressionMatch match = numbered.match(QFileInfo(displayName).path() + QLatin1Char('/') + QFileInfo(displayName).completeBaseName());
-        if (match.hasMatch()) {
-            const QString prefix = match.captured(1).toCaseFolded();
-            const qint64 number = match.captured(2).toLongLong();
-            if (prefix == previousPrefix && previousNumber >= 0 && number > previousNumber + 1)
-                item.insert(QStringLiteral("filenameGap"), number - previousNumber - 1);
-            previousPrefix = prefix;
-            previousNumber = number;
-        } else {
-            previousPrefix.clear();
-            previousNumber = -1;
+        // Full trailing decimal run, grouped by folder and filename prefix.
+        const QString base=normalizedName(QFileInfo(displayName).completeBaseName());
+        qsizetype digitStart=base.size();
+        while (digitStart>0 && base.at(digitStart-1)>=QLatin1Char('0') && base.at(digitStart-1)<=QLatin1Char('9')) --digitStart;
+        const qsizetype digits=base.size()-digitStart;
+        if (digits>=1 && digits<=9) {
+            const QString prefix=normalizedName(QFileInfo(displayName).path()).toCaseFolded()+
+                QLatin1Char('/')+base.left(digitStart).toCaseFolded();
+            const qint64 number=base.mid(digitStart).toLongLong();
+            const qint64 previousNumber=lastNumbers.value(prefix,-1);
+            item.insert(QStringLiteral("filenameNumber"),number);
+            if (previousNumber>=0 && number>previousNumber+1) {
+                item.insert(QStringLiteral("filenameGap"),number-previousNumber-1);
+                item.insert(QStringLiteral("gapFirst"),previousNumber+1);
+                item.insert(QStringLiteral("gapLast"),number-1);
+            }
+            const QString key=prefix+QChar(0)+QString::number(number);
+            if (numberOwners.contains(key)) {
+                item.insert(QStringLiteral("numberCollision"),true);
+                const qsizetype first=numberOwners.value(key);
+                QVariantMap earlier=result.at(first).toMap();
+                earlier.insert(QStringLiteral("numberCollision"),true);
+                result[first]=earlier;
+            } else numberOwners.insert(key,i);
+            lastNumbers.insert(prefix,qMax(previousNumber,number));
         }
         // Bound perceptual comparisons to the previous 32 selected photos.
         // A small difference hash is only a candidate signal, particularly for
@@ -1029,7 +1065,14 @@ QVariantList PdfToolsService::inspectBookImages(const QStringList &images, const
         if (dimensions.isValid()) {
             reader.setAutoTransform(true);
             reader.setScaledSize(QSize(96, 96));
-            const QImage thumb = reader.read().scaled(9, 8, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+            const QImage sample=reader.read();
+            if (sample.isNull()) {
+                fail(QStringLiteral("tools.error.book_image_page"), {i+1}); return {};
+            }
+            const QJsonObject quality=BookProject::scanQuality(sample);
+            for (const QString &key:{QStringLiteral("lowContrast"),QStringLiteral("mostlyDark"),QStringLiteral("mostlyWhite"),QStringLiteral("darkEdges")})
+                item.insert(key,quality.value(key).toBool());
+            const QImage thumb=sample.scaled(9,8,Qt::IgnoreAspectRatio,Qt::SmoothTransformation)
                 .convertToFormat(QImage::Format_Grayscale8);
             if (!thumb.isNull()) {
                 int lo = 255, hi = 0, transitions = 0;

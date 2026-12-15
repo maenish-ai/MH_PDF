@@ -301,6 +301,29 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         !candidatePhotos.at(1).toMap().value(QStringLiteral("similar")).toBool() ||
         candidatePhotos.at(1).toMap().value(QStringLiteral("duplicate")).toBool() ||
         candidatePhotos.at(1).toMap().value(QStringLiteral("filenameGap")).toInt() != 1) return false;
+    const QString numberedA=dir.filePath(QStringLiteral("numbered-a.png"));
+    const QString numberedB=dir.filePath(QStringLiteral("numbered-b.png"));
+    const QString numberedC=dir.filePath(QStringLiteral("numbered-c.png"));
+    if (!QFile::copy(similar1,numberedA) || !QFile::copy(similar2,numberedB) ||
+        !QFile::copy(similar1,numberedC)) return false;
+    const QHash<QString,QString> displayNames{
+        {numberedA,QStringLiteral("volume/page-١.png")},
+        {numberedB,QStringLiteral("volume/page-٣.png")},
+        {numberedC,QStringLiteral("volume/page-3.jpg")}};
+    const QVariantList numberedPhotos=tools.inspectBookImages({numberedB,numberedC,numberedA},{},displayNames);
+    if (numberedPhotos.size()!=3 ||
+        numberedPhotos.first().toMap().value(QStringLiteral("filenameNumber")).toInt()!=1 ||
+        numberedPhotos.first().toMap().value(QStringLiteral("width")).toInt()!=180 ||
+        numberedPhotos.first().toMap().value(QStringLiteral("height")).toInt()!=160 ||
+        !numberedPhotos.at(1).toMap().value(QStringLiteral("numberCollision")).toBool() ||
+        !numberedPhotos.at(2).toMap().value(QStringLiteral("numberCollision")).toBool() ||
+        numberedPhotos.at(1).toMap().value(QStringLiteral("gapFirst")).toInt()!=2 ||
+        numberedPhotos.at(1).toMap().value(QStringLiteral("gapLast")).toInt()!=2 ||
+        (numberedPhotos.at(0).toMap().value(QStringLiteral("duplicateGroup")).toInt()!=
+            numberedPhotos.at(1).toMap().value(QStringLiteral("duplicateGroup")).toInt() &&
+         numberedPhotos.at(0).toMap().value(QStringLiteral("duplicateGroup")).toInt()!=
+            numberedPhotos.at(2).toMap().value(QStringLiteral("duplicateGroup")).toInt()) ||
+        !tools.inspectBookImages({numberedA,numberedA}).isEmpty()) return false;
     QFile original(output);
     if (!original.open(QIODevice::ReadOnly)) return false;
     const QByteArray bytes = original.readAll();
