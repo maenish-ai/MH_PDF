@@ -310,21 +310,15 @@ bool PdfToolsService::rewritePdfVerified(const QString &inputPath,const QString 
 }
 bool PdfToolsService::optimizePdf(const QString &inputPath, const QString &outputPath) {
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
-    const QString input = normalizePath(inputPath);
-    const QString output = ensurePdfSuffix(normalizePath(outputPath));
-    if (input.isEmpty() || output.isEmpty() || !ensureParent(output)) { fail(QStringLiteral("tools.error.path")); return false; }
-    const bool ok = runProcess(m_qpdf, {QStringLiteral("--object-streams=generate"), QStringLiteral("--compress-streams=y"),
-                                        QStringLiteral("--recompress-flate"), QStringLiteral("--linearize"), input, output}, 180000);
+    const bool ok=rewritePdfVerified(inputPath,outputPath,{QStringLiteral("--object-streams=generate"),
+        QStringLiteral("--compress-streams=y"),QStringLiteral("--recompress-flate"),QStringLiteral("--linearize")});
     if (ok) done(QStringLiteral("tools.done.optimize")); else fail(QStringLiteral("tools.error.process"));
     return ok;
 }
 
 bool PdfToolsService::linearizePdf(const QString &inputPath, const QString &outputPath) {
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
-    const QString input = normalizePath(inputPath);
-    const QString output = ensurePdfSuffix(normalizePath(outputPath));
-    if (input.isEmpty() || output.isEmpty() || !ensureParent(output)) { fail(QStringLiteral("tools.error.path")); return false; }
-    const bool ok = runProcess(m_qpdf, {QStringLiteral("--linearize"), input, output}, 180000);
+    const bool ok=rewritePdfVerified(inputPath,outputPath,{QStringLiteral("--linearize")});
     if (ok) done(QStringLiteral("tools.done.linearize")); else fail(QStringLiteral("tools.error.process"));
     return ok;
 }
