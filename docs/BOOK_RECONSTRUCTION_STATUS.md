@@ -210,6 +210,11 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Validate local language arguments and reject overrides for whole-book recognition. Other saved page records remain unchanged.
 - Native fixture re-recognizes one page with bilingual data, resets it to the project language and checks that another page record did not change. Native CI and comparative accuracy are pending.
 
+## Batch 31: continuous document reflow
+
+- Optional continuous text flow removes forced source-page breaks in reconstructed DOCX/PDF/ODT/HTML/EPUB/TXT. Default remains source-page-separated export. Paragraphs, tables and saved figures retain sequence; not an automatic cross-page sentence-joining algorithm.
+- Native synthetic PDF assertion checks two short original pages flow onto one output page, while default output remains two pages. Package assertions check DOCX page-break elements, HTML stylesheet and TXT separators. Native CI pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

@@ -1403,6 +1403,8 @@ ApplicationWindow {
                 SpinBox { id: exportMargin; from: 5; to: 40; value: 18; editable: true }
             }
             CheckBox { id: exportMono; text: tx("book.monochrome"); visible: bookExportOptions.format !== "txt" }
+            CheckBox { id: exportFlow; text: tx("book.continuous_flow"); checked: false }
+            Label { text: tx("book.flow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350; visible: exportFlow.checked }
         }
         footer: DialogButtonBox {
             Button {
@@ -1416,7 +1418,8 @@ ApplicationWindow {
                         paper: bookExportOptions.paged ? papers[exportPaper.currentIndex] : "A4",
                         width: exportWidth.value, height: exportHeight.value,
                         margin: bookExportOptions.paged ? exportMargin.value : 18,
-                        monochrome: exportMono.checked && bookExportOptions.format !== "txt"
+                        monochrome: exportMono.checked && bookExportOptions.format !== "txt",
+                        pageBreaks: !exportFlow.checked
                     }
                     bookExportOptions.close()
                     bookExportDlg.open()

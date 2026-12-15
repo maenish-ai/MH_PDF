@@ -526,6 +526,19 @@ int main(int argc, char *argv[])
             if (value.toMap().value(QStringLiteral("index")).toInt() == 0 &&
                 value.toMap().value(QStringLiteral("cropped")).toBool()) cropFlagged = true;
         if (!cropFlagged) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_CONTINUOUS_FLOW"));
+        if (!tools.saveBookPage(cropProject,0,QStringLiteral("First source page")) ||
+            !tools.saveBookPage(cropProject,1,QStringLiteral("Second source page"))) return EXIT_FAILURE;
+        const QVariantMap continuous{{QStringLiteral("pageBreaks"), false}};
+        const QString flowPdf = cropTest.filePath(QStringLiteral("flow.pdf"));
+        const QString splitPdf = cropTest.filePath(QStringLiteral("split.pdf"));
+        if (!tools.exportBook(cropProject,flowPdf,QStringLiteral("pdf"),continuous) ||
+            !tools.exportBook(cropProject,splitPdf,QStringLiteral("pdf"))) return EXIT_FAILURE;
+        QPdfDocument flowing, splitDoc;
+        if (flowing.load(flowPdf) != QPdfDocument::Error::None || flowing.pageCount() != 1 ||
+            !flowing.getAllText(0).text().contains(QStringLiteral("First source page")) ||
+            !flowing.getAllText(0).text().contains(QStringLiteral("Second source page")) ||
+            splitDoc.load(splitPdf) != QPdfDocument::Error::None || splitDoc.pageCount() != 2) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_LAYOUT"));
         QImage grid(400, 400, QImage::Format_RGB32);
         grid.fill(Qt::white);
@@ -678,6 +691,10 @@ int main(int argc, char *argv[])
             BookProject::sourceDigest(retainedSource) != beforeAppend.value(QStringLiteral("sha256")).toString() ||
             tools.exportBook(folder, afterSource, QStringLiteral("pdf")) ||
             tools.appendBookPdf(folder,afterSource)) return EXIT_FAILURE;
+        const QVariantMap noBreaks{{QStringLiteral("pageBreaks"), false}};
+        if (!tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("flow.docx")),QStringLiteral("docx"),noBreaks) ||
+            !tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("flow.html")),QStringLiteral("html"),noBreaks) ||
+            !tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("flow.txt")),QStringLiteral("txt"),noBreaks)) return EXIT_FAILURE;
         AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_SMOKE_PASS"));
         return EXIT_SUCCESS;
     }

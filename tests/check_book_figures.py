@@ -30,4 +30,11 @@ with zipfile.ZipFile(root / "illustrated.odt") as z:
     assert z.testzip() is None
     xml = ET.fromstring(z.read("content.xml"))
     assert list(xml.iter("{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}image"))
-print("PASS standalone figure packaging")
+with zipfile.ZipFile(root / "flow.docx") as z:
+    doc = ET.fromstring(z.read("word/document.xml"))
+    assert not any(b.get(w + "type") == "page" for b in doc.iter(w + "br"))
+    assert list(doc.iter(w + "t"))
+flow_html = ET.parse(root / "flow.html").getroot()
+assert "break-before:page" not in flow_html.find(".//" + xhtml + "style").text
+assert "\f" not in (root / "flow.txt").read_text(encoding="utf-8")
+print("PASS standalone figure packaging and continuous flow")

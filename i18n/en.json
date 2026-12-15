@@ -584,5 +584,7 @@
   "book.append": "Append pages from PDF",
   "book.error.append": "Could not append the selected pages safely. Existing saved pages were not replaced.",
   "book.page_language": "Page recognition language",
-  "book.project_language": "Use project language"
+  "book.project_language": "Use project language",
+  "book.continuous_flow": "Continuous text flow",
+  "book.flow_note": "Do not force a page break at each source-page boundary. Text, tables and images still follow their saved order."
 }
