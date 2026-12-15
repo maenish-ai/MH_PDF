@@ -620,3 +620,5 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Harden diagnostic backup path checks against reserved Windows devices, DEL and normalized Unicode/case collisions. Three local tests passed.
 
 - Cross-check backup index against active source, page records and original/appended photo inventories, rejecting omissions and unexpected indexed files. Three local tests passed. Still not a cryptographic authenticity proof.
+
+- Add bounded review queue, excluded output pages and opt-in --require-reviewed / --require-all-exported gates. Three local tests passed, including CLI failure policy.

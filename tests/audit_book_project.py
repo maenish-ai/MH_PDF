@@ -133,6 +133,7 @@ def audit(root):
     data, count, order = manifest(root)
     counts = dict(missing=0, invalid=0, valid=0, reviewed=0, missingPreview=0, missingProcessed=0)
     issues = []
+    review = []
     def issue(page, kind):
         counts[kind] += 1
         if len(issues) < 500:
@@ -153,6 +154,8 @@ def audit(root):
             continue
         counts['valid'] += 1
         counts['reviewed'] += value.get('reviewed') is True
+        if value.get('reviewed') is not True and len(review) < 500:
+            review.append(page)
         processed = value.get('processedFile', '')
         pattern = re.escape(prefix) + r'\.processed-[a-f0-9-]{36}\.png'
         previews = [(prefix + '.png', 'missingPreview')]
@@ -173,7 +176,9 @@ def audit(root):
                 issue(page, kind)
     source = source_ok(root, data)
     return {'sourceDigestMatches': source, 'pages': count, 'exportPages': len(order),
-            'counts': counts, 'issues': issues, 'issuesTruncated': sum(counts[k] for k in
+            'counts': counts, 'unreviewedPages': counts['valid'] - counts['reviewed'],
+            'reviewQueue': review, 'reviewQueueTruncated': counts['valid'] - counts['reviewed'] > len(review),
+            'excludedExportPages': count - len(order), 'issues': issues, 'issuesTruncated': sum(counts[k] for k in
                 ('missing', 'invalid', 'missingPreview', 'missingProcessed')) > len(issues),
             'passed': source and not any(counts[k] for k in ('missing', 'invalid', 'missingPreview', 'missingProcessed'))}
 
@@ -272,9 +277,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('project', type=pathlib.Path)
     parser.add_argument('--backup', action='store_true')
+    parser.add_argument('--require-reviewed', action='store_true')
+    parser.add_argument('--require-all-exported', action='store_true')
     args = parser.parse_args()
     try:
         result = audit(args.project)
+        result['policyChecks'] = {
+            'review': not args.require_reviewed or result['unreviewedPages'] == 0,
+            'exportCoverage': not args.require_all_exported or result['excludedExportPages'] == 0,
+        }
+        result['passed'] = result['passed'] and all(result['policyChecks'].values())
         if args.backup:
             result['backup'] = backup(args.project)
             result['passed'] = result['passed'] and result['backup']['passed']

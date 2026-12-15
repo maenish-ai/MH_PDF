@@ -2,6 +2,8 @@ import hashlib
 import json
 import pathlib
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 import zlib
@@ -43,6 +45,15 @@ class AuditTests(unittest.TestCase):
                     (root/(prefix+ext)).write_bytes(header)
             self.assertTrue(audit(root)['passed'])
             self.assertEqual(audit(root)['counts']['reviewed'], 1)
+            self.assertEqual(audit(root)['reviewQueue'], [2])
+            data['exportPageOrder'] = [0]
+            write('book.json', data)
+            cli = [sys.executable, str(pathlib.Path(__file__).with_name('audit_book_project.py')), str(root)]
+            result = subprocess.run(cli + ['--require-reviewed', '--require-all-exported'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(result.stdout)['policyChecks'], {'review': False, 'exportCoverage': False})
+            del data['exportPageOrder']
+            write('book.json', data)
             self.assertNotIn('private', json.dumps(audit(root)))
             (root/'page-000001.clean.png').unlink()
             write('page-000001.json', {'index': 0, 'text': 'private', 'reviewed': True, 'processedFile': ''})
