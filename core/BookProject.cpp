@@ -1543,12 +1543,27 @@ bool writePreview(const QString &path, const QImage &image) {
     file.setDirectWriteFallback(false);
     return file.open(QIODevice::WriteOnly) && image.save(&file, "PNG") && file.commit();
 }
+bool validPageRecord(const QJsonObject &record, int index) {
+    return index >= 0 && record.value(QStringLiteral("index")).isDouble() &&
+        record.value(QStringLiteral("index")).toDouble() == index &&
+        record.value(QStringLiteral("text")).isString() &&
+        (!record.contains(QStringLiteral("layout")) ||
+         (record.value(QStringLiteral("layout")).isArray() &&
+          BookLayout::valid(record.value(QStringLiteral("layout")).toArray())));
+}
+QString scriptEvidence(int arabicWords, int latinWords, int totalWords) {
+    if (totalWords < 10 || arabicWords < 0 || latinWords < 0 ||
+        arabicWords > totalWords || latinWords > totalWords) return QStringLiteral("unknown");
+    if (arabicWords >= 3 && latinWords >= 3) return QStringLiteral("mixed");
+    if (qint64(arabicWords)*10 >= qint64(totalWords)*8 && latinWords == 0) return QStringLiteral("arabic");
+    if (qint64(latinWords)*10 >= qint64(totalWords)*8 && arabicWords == 0) return QStringLiteral("latin");
+    return QStringLiteral("unknown");
+}
 QVariantMap page(const QString &folder, int index) {
     const QJsonObject project = manifest(folder);
     if (index < 0 || index >= project.value(QStringLiteral("pageCount")).toInt()) return {};
     QJsonObject record = readObject(pagePath(folder, index, QStringLiteral("json")));
-    if (!record.value(QStringLiteral("index")).isDouble() || record.value(QStringLiteral("index")).toInt() != index ||
-        !record.value(QStringLiteral("text")).isString()) return {};
+    if (!validPageRecord(record,index)) return {};
     const QString preview = pagePath(folder, index, QStringLiteral("png"));
     if (QFileInfo(preview).isSymLink() || !QFileInfo(preview).isFile()) return {};
     QVariantMap result = record.toVariantMap();
@@ -1584,9 +1599,7 @@ QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSe
     constexpr qsizetype maxHits = 500;
     for (int i = 0; i < count; ++i) {
         const QJsonObject record = readObject(pagePath(folder, i, QStringLiteral("json")));
-        if (!record.value(QStringLiteral("index")).isDouble() ||
-            record.value(QStringLiteral("index")).toInt() != i || !record.value(QStringLiteral("text")).isString())
-            continue;
+        if (!validPageRecord(record,i)) continue;
         ++recognized;
         if (truncated) continue;
         const QString text = record.value(QStringLiteral("text")).toString();
@@ -1701,8 +1714,7 @@ QVariantList reviewQueue(const QString &folder) {
     const int count = project.value(QStringLiteral("pageCount")).toInt();
     for (int i = 0; i < count; ++i) {
         const QJsonObject record = readObject(pagePath(folder, i, QStringLiteral("json")));
-        const bool processed = record.value(QStringLiteral("index")).isDouble() &&
-            record.value(QStringLiteral("index")).toInt() == i && record.value(QStringLiteral("text")).isString();
+        const bool processed = validPageRecord(record,i);
         const bool reviewed = processed && record.value(QStringLiteral("reviewed")).toBool();
         const int low = processed ? qMax(0, record.value(QStringLiteral("lowConfidence")).toInt()) : 0;
         const bool empty = processed && record.value(QStringLiteral("text")).toString().trimmed().isEmpty();

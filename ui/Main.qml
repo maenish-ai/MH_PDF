@@ -2653,6 +2653,14 @@ ApplicationWindow {
                 Layout.fillWidth: true
             }
             Label {
+                visible: bookEditorDlg.pageData.scriptEvidence !== undefined
+                text: tx("book.script_detected", [tx(bookEditorDlg.pageData.scriptEvidence === "arabic" ? "book.script_arabic" :
+                    bookEditorDlg.pageData.scriptEvidence === "latin" ? "book.script_latin" :
+                    bookEditorDlg.pageData.scriptEvidence === "mixed" ? "book.script_mixed" : "book.script_unknown")])
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
                 text: tx("book.review_inferred_table")
                 visible: !bookEditorDlg.pageData.reviewed && (bookEditorDlg.pageData.layout || []).some(function(r) { return r.inferred === true })
                 wrapMode: Text.WordWrap

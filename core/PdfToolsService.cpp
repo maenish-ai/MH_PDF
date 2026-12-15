@@ -665,10 +665,25 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
     qint64 recognizedMs = 0;
     int recognizedCount = 0, completed = 0;
     const int totalWork = targetPage >= 0 ? 1 : document.pageCount();
-    // Resume progress counts actual saved pages, not the current loop index.
+    // Resume must not replace a reviewed record merely because its preview
+    // was lost. Preflight existing records before recognizing any new page.
     if (targetPage < 0) {
         for (int i = 0; i < document.pageCount(); ++i) {
-            if (!BookProject::page(folder, i).isEmpty()) ++completed;
+            if (m_cancelBook.load()) {
+                emit bookReady(folder,document.pageCount());
+                done(QStringLiteral("book.done.paused")); return true;
+            }
+            const QString path = BookProject::pagePath(folder,i,QStringLiteral("json"));
+            const QFileInfo recordFile(path);
+            if (!recordFile.exists() && !recordFile.isSymLink()) continue;
+            const QJsonObject record = BookProject::readObject(path);
+            const QFileInfo preview(BookProject::pagePath(folder,i,QStringLiteral("png")));
+            if (!recordFile.isFile() || recordFile.isSymLink() ||
+                !BookProject::validPageRecord(record,i) || preview.isSymLink() ||
+                (preview.exists() && !preview.isFile())) {
+                fail(QStringLiteral("book.error.resume_record"), {i+1}); return false;
+            }
+            if (preview.isFile()) ++completed;
         }
     }
     emit bookTiming(completed, totalWork, bookClock.elapsed(), completed == totalWork ? 0 : -1);
@@ -679,7 +694,26 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             done(QStringLiteral("book.done.paused"));
             return true;
         }
-        if (targetPage == page || BookProject::page(folder, page).isEmpty()) {
+        const QString savedPath = BookProject::pagePath(folder,page,QStringLiteral("json"));
+        const QFileInfo savedFile(savedPath);
+        if (targetPage < 0 && (savedFile.exists() || savedFile.isSymLink())) {
+            const QJsonObject saved = BookProject::readObject(savedPath);
+            if (!savedFile.isFile() || savedFile.isSymLink() || !BookProject::validPageRecord(saved,page)) {
+                fail(QStringLiteral("book.error.resume_record"), {page+1}); return false;
+            }
+            const QString original = BookProject::pagePath(folder,page,QStringLiteral("png"));
+            const QFileInfo originalInfo(original);
+            if (originalInfo.isSymLink() || (originalInfo.exists() && !originalInfo.isFile())) {
+                fail(QStringLiteral("book.error.resume_record"), {page+1}); return false;
+            }
+            if (!originalInfo.exists()) {
+                const QImage restored = document.render(page,renderSize(document,page,dpi));
+                if (restored.isNull() || !BookProject::writePreview(original,restored)) {
+                    fail(QStringLiteral("book.error.save")); return false;
+                }
+                ++completed;
+            }
+        } else {
             QElapsedTimer pageClock;
             pageClock.start();
             const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
@@ -836,6 +870,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             if (!words.isEmpty()) record.insert(QStringLiteral("meanConfidence"),confidenceSum/words.size());
             record.insert(QStringLiteral("arabicWordCount"),arabicWords);
             record.insert(QStringLiteral("latinWordCount"),latinWords);
+            record.insert(QStringLiteral("scriptEvidence"),BookProject::scriptEvidence(arabicWords,latinWords,int(words.size())));
             record.insert(QStringLiteral("figures"), previous.value(QStringLiteral("figures")).toArray());
             record.insert(QStringLiteral("ocrLanguage"), selectedLanguage);
             record.insert(QStringLiteral("segmentation"), mode);

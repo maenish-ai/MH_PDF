@@ -794,6 +794,26 @@ int main(int argc, char *argv[])
         if (!tools.saveBookPage(folder, 0, edited) ||
             !tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150) ||
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_PREVIEW_RECOVERY"));
+        const QString recoveryRecord = BookProject::pagePath(folder,0,QStringLiteral("json"));
+        const QString recoveryPreview = BookProject::pagePath(folder,0,QStringLiteral("png"));
+        const QJsonObject savedRecovery = BookProject::readObject(recoveryRecord);
+        if (!QFile::remove(recoveryPreview) ||
+            !tools.recognizeBook(launchArguments.at(2),folder,QStringLiteral("eng+ara"),150) ||
+            !QFileInfo(recoveryPreview).isFile() || BookProject::readObject(recoveryRecord)!=savedRecovery)
+            return EXIT_FAILURE;
+        QJsonObject malformedRecovery = savedRecovery;
+        malformedRecovery.insert(QStringLiteral("index"),0.5);
+        if (BookProject::validPageRecord(malformedRecovery,0) ||
+            !BookProject::writeObject(recoveryRecord,malformedRecovery) ||
+            tools.recognizeBook(launchArguments.at(2),folder,QStringLiteral("eng+ara"),150) ||
+            BookProject::readObject(recoveryRecord)!=malformedRecovery ||
+            !BookProject::writeObject(recoveryRecord,savedRecovery)) return EXIT_FAILURE;
+        if (BookProject::scriptEvidence(12,0,14)!=QStringLiteral("arabic") ||
+            BookProject::scriptEvidence(0,12,14)!=QStringLiteral("latin") ||
+            BookProject::scriptEvidence(8,6,14)!=QStringLiteral("mixed") ||
+            BookProject::scriptEvidence(2,0,2)!=QStringLiteral("unknown") ||
+            BookProject::scriptEvidence(20,0,10)!=QStringLiteral("unknown")) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_DICTIONARY"));
         if (!BookProject::addDictionaryWord(folder, QStringLiteral("Invoice")) ||
             !BookProject::suggest(folder, 0, QStringLiteral("Invoce")).contains(QStringLiteral("Invoice")) ||

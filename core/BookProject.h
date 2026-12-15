@@ -38,6 +38,9 @@ QImage enhanceScan(const QImage &source, int mode);
 int suggestBow(const QImage &source);
 QImage flattenBow(const QImage &source, int percent);
 bool writePreview(const QString &path, const QImage &image);
+bool validPageRecord(const QJsonObject &record, int index);
+// Descriptive script evidence, not a full language-identification model.
+QString scriptEvidence(int arabicWords, int latinWords, int totalWords);
 QVariantMap page(const QString &folder, int index);
 QVariantList reviewQueue(const QString &folder);
 QVariantMap auditProject(const QString &folder);

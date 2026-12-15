@@ -374,3 +374,10 @@ Native smoke covers every invalid field and an all-options record; independent D
 
 - Add a bounded preview-based estimate for the existing symmetric monotonic dewarping transform. Compare horizontal ink concentration under candidate corrections, require distributed ink and clear improvement, reject competing or extreme corrections. Expose an explicit per-page automatic rerun option; keep the saved manual correction when the estimate is ambiguous. Persist a review flag and display it in the review queue and editor. Source is unchanged.
 - Native synthetic smoke checks a known curved multi-line fixture, blank rejection and rejection of already corrected lines. This is not general automatic dewarping, binding-dependent asymmetric warps or real-book OCR accuracy. Native verification pending.
+
+
+## Coordinated safe resume and script evidence
+
+- Preflight existing page records on whole-book resume; reject malformed identity/layout and unsafe record or preview paths. Recover a missing original preview by rendering the retained source without rewriting OCR, reviewed text, layout or edit history. Resume progress counts restored pages; existing processed previews are not repaired by this operation. This is not arbitrary crash recovery or concurrency protection.
+- Share exact page-record identity/layout validation across page retrieval, search and review queue. Persist conservative Arabic/Latin/mixed/uncertain script evidence based on recognized words and display it in both UI languages. Script evidence is descriptive and does not automatically change the recognition language; general language identification remains open.
+- Add native regressions for missing-preview recovery preserving the record, malformed fractional page identity refusal and script classification boundaries. Static verification pending native CI.
