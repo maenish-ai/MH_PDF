@@ -235,12 +235,13 @@ bool PdfToolsService::loadPdf(QPdfDocument &document, const QString &path, const
 
 QSize PdfToolsService::renderSize(QPdfDocument &document, int page, int dpi) const {
     const QSizeF points = document.pagePointSize(page);
-    const qreal scale = qBound(0.5, dpi / 72.0, 6.0);
-    QSize size(qMax(64, qRound(points.width() * scale)), qMax(64, qRound(points.height() * scale)));
-    const int maxDim = qMax(1600, MemoryPolicy::maxRenderDimension());
-    if (size.width() > maxDim || size.height() > maxDim)
-        size.scale(maxDim, maxDim, Qt::KeepAspectRatio);
-    return size;
+    if (!points.isValid() || !std::isfinite(points.width()) || !std::isfinite(points.height()) ||
+        points.width()<=0 || points.height()<=0) return {};
+    const qreal scale=qBound(0.5,dpi/72.0,6.0);
+    const int maxDim=qMax(1600,MemoryPolicy::maxRenderDimension());
+    const qreal bounded=qMin(scale,qMin(maxDim/points.width(),maxDim/points.height()));
+    return QSize(qBound(1,qRound(points.width()*bounded),maxDim),
+                 qBound(1,qRound(points.height()*bounded),maxDim));
 }
 
 bool PdfToolsService::writeFlattened(QPdfDocument &document,const QString &outputPath,int dpi) const {
