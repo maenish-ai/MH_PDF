@@ -640,10 +640,13 @@ bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QStr
     xml.writeTextElement(QStringLiteral("dc:title"), settings.title);
     if (!settings.author.isEmpty()) xml.writeTextElement(QStringLiteral("dc:creator"),settings.author);
     if (!settings.subject.isEmpty()) xml.writeTextElement(QStringLiteral("dc:subject"),settings.subject);
-    if (languageCodes.contains(QStringLiteral("ara"))) xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("ar"));
-    if (languageCodes.contains(QStringLiteral("eng"))) xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("en"));
-    if (!languageCodes.contains(QStringLiteral("ara")) && !languageCodes.contains(QStringLiteral("eng")))
-        xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("und"));
+    const QStringList codes=languageCodes.split(QLatin1Char('+'),Qt::SkipEmptyParts);
+    const bool automatic=languageCodes==QStringLiteral("auto");
+    const bool arabic=automatic || codes.contains(QStringLiteral("ara"));
+    const bool english=automatic || codes.contains(QStringLiteral("eng"));
+    if (arabic) xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("ar"));
+    if (english) xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("en"));
+    if (!arabic && !english) xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("und"));
     xml.writeStartElement(QStringLiteral("meta"));
     xml.writeAttribute(QStringLiteral("property"), QStringLiteral("dcterms:modified"));
     xml.writeCharacters(QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd'T'HH:mm:ss'Z'")));
@@ -745,8 +748,11 @@ QString pagePath(const QString &folder, int page, const QString &extension) {
 }
 QJsonObject manifest(const QString &folder) {
     const QJsonObject result = readObject(QDir(folder).filePath(QStringLiteral("book.json")));
-    const int count = result.value(QStringLiteral("pageCount")).toInt();
-    if (result.value(QStringLiteral("schema")).toInt() != 1 || count < 1 || count > 100000)
+    const QJsonValue schema=result.value(QStringLiteral("schema"));
+    const QJsonValue pages=result.value(QStringLiteral("pageCount"));
+    const int count=pages.toInt();
+    if (!schema.isDouble() || schema.toDouble()!=1 || !pages.isDouble() ||
+        pages.toDouble()!=count || count<1 || count>100000 || QFileInfo(folder).isSymLink())
         return {};
     return result;
 }
@@ -2156,6 +2162,47 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     if (order.isEmpty()) return false;
     ExportSettings settings;
     if (!parseExportSettings(options, int(order.size()), settings)) return false;
+    // Export scan images in output order as a separate raster product.
+    // Never treat this archive as an editable reconstruction.
+    if (format==QStringLiteral("zip")) {
+        QVector<ZipEntry> entries;
+        qint64 totalBytes=0;
+        const bool processed=options.value(QStringLiteral("processedImages"),false).toBool();
+        for (int position=settings.first-1;position<settings.last;++position) {
+            const int index=order.at(position).toInt();
+            QString path=pagePath(folder,index,QStringLiteral("png"));
+            if (processed) {
+                const QJsonObject record=readObject(pagePath(folder,index,QStringLiteral("json")));
+                if (!validPageRecord(record,index)) return false;
+                const QString file=record.value(QStringLiteral("processedFile")).toString();
+                if (!file.isEmpty()) {
+                    const QString pattern=QStringLiteral("^page-%1\\.processed-[a-f0-9-]{36}\\.png$")
+                        .arg(index+1,6,10,QLatin1Char('0'));
+                    if (!QRegularExpression(pattern).match(file).hasMatch()) return false;
+                    path=QDir(folder).filePath(file);
+                } else if (!record.contains(QStringLiteral("processedFile"))) {
+                    const QString legacy=pagePath(folder,index,QStringLiteral("clean.png"));
+                    if (QFileInfo::exists(legacy) || QFileInfo(legacy).isSymLink()) path=legacy;
+                }
+            }
+            const QFileInfo info(path);
+            if (!info.isFile() || info.isSymLink() || info.size()<=0 || info.size()>64LL*1024*1024) return false;
+            QImageReader reader(path);
+            const QSize size=reader.size();
+            if (!size.isValid() || qint64(size.width())*size.height()>16000000) return false;
+            QImage image=reader.read();
+            if (image.isNull()) return false;
+            if (settings.monochrome) image=image.convertToFormat(QImage::Format_Grayscale8);
+            QByteArray bytes;
+            QBuffer buffer(&bytes);
+            if (image.isNull() || !buffer.open(QIODevice::WriteOnly) || !image.save(&buffer,"PNG")) return false;
+            totalBytes+=bytes.size();
+            if (totalBytes>128LL*1024*1024 || entries.size()>=10000) return false;
+            const QByteArray name=QStringLiteral("page-%1.png").arg(position-settings.first+2,6,10,QLatin1Char('0')).toUtf8();
+            entries.append({name,bytes});
+        }
+        return writeStoredZip(output,entries);
+    }
     const QJsonValue metadataValue=project.value(QStringLiteral("bookMetadata"));
     const QJsonObject metadata=metadataValue.toObject();
     if ((!metadataValue.isUndefined() && !metadataValue.isObject()) || !validBookMetadata(metadata)) return false;

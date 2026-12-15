@@ -542,7 +542,8 @@ int main(int argc, char *argv[])
             denoised.constScanLine(10)[10] != 220 || denoised.constScanLine(50)[50] != 30 ||
             thresholded.constScanLine(50)[50] != 0 || thresholded.constScanLine(20)[20] != 255 ||
             noisy.constScanLine(10)[10] != 0 ||
-            !BookProject::enhanceScan(noisy, 4).isNull()) return EXIT_FAILURE;
+            !BookProject::enhanceScan(noisy, 6).isNull() ||
+            !BookProject::enhanceScan(noisy, -1).isNull()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_ROTATION"));
         QImage direction(120, 80, QImage::Format_RGB32);
         direction.fill(Qt::white);
@@ -1063,6 +1064,23 @@ int main(int argc, char *argv[])
         if (!orderedFile.open(QIODevice::ReadOnly) || QString::fromUtf8(orderedFile.readAll()) !=
             BookProject::page(folder,1).value(QStringLiteral("text")).toString()) return EXIT_FAILURE;
         orderedFile.close();
+        checkpoint(QStringLiteral("BOOK_SMOKE_IMAGE_EXPORT"));
+        const QString imageArchive=QDir(folder).filePath(QStringLiteral("ordered-images.zip"));
+        const QJsonObject imageBefore=BookProject::readObject(BookProject::pagePath(folder,1,QStringLiteral("json")));
+        QTemporaryDir imageRoundtrip;
+        QStringList exportedImages;
+        QHash<QString,QString> exportedNames;
+        if (!imageRoundtrip.isValid() ||
+            !tools.exportBook(folder,imageArchive,QStringLiteral("zip")) ||
+            !BookArchive::extractImages(imageArchive,imageRoundtrip.path(),exportedImages,{},&exportedNames) ||
+            exportedImages.size()!=1 ||
+            exportedNames.value(exportedImages.first())!=QStringLiteral("page-000001.png") ||
+            QImage(exportedImages.first())!=QImage(BookProject::pagePath(folder,1,QStringLiteral("png"))) ||
+            BookProject::readObject(BookProject::pagePath(folder,1,QStringLiteral("json")))!=imageBefore ||
+            tools.exportBook(folder,imageArchive,QStringLiteral("zip"),{{QStringLiteral("last"),2}})) return EXIT_FAILURE;
+        const QString monoArchive=QDir(folder).filePath(QStringLiteral("mono-images.zip"));
+        if (!tools.exportBook(folder,monoArchive,QStringLiteral("zip"),
+            {{QStringLiteral("processedImages"),true},{QStringLiteral("monochrome"),true}})) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_APPEND"));
         const QJsonObject beforeAppend = BookProject::manifest(folder);
         const int beforeCount = beforeAppend.value(QStringLiteral("pageCount")).toInt();

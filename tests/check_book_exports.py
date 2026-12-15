@@ -100,3 +100,10 @@ with zipfile.ZipFile(root / "new-regions.epub") as z:
     assert any(a.get("href") == "book.xhtml#" + heading.get("id") and a.text == "Inserted paragraph"
                for a in nav.iter(xhtml + "a"))
 print("PASS HTML/EPUB/ODT export contents, editable tables and heading navigation")
+
+# Image archives contain only ordered, actual PNG files, not document metadata.
+for archive in ("ordered-images.zip", "mono-images.zip"):
+    with zipfile.ZipFile(root / archive) as z:
+        assert z.namelist() == ["page-000001.png"]
+        assert z.testzip() is None
+        assert z.read("page-000001.png").startswith(b"\x89PNG\r\n\x1a\n")

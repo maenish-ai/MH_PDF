@@ -1659,7 +1659,7 @@ bool PdfToolsService::exportBook(const QString &folder, const QString &outputPat
         format != QStringLiteral("docx") && format != QStringLiteral("txt") &&
         format != QStringLiteral("structured-docx") && format != QStringLiteral("structured-pdf") &&
         format != QStringLiteral("html") && format != QStringLiteral("epub") &&
-        format != QStringLiteral("odt"))) {
+        format != QStringLiteral("odt") && format != QStringLiteral("zip"))) {
         fail(QStringLiteral("tools.error.path")); return false;
     }
     QString output = normalizePath(outputPath);

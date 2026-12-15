@@ -1425,7 +1425,9 @@ ApplicationWindow {
                 Label { text: tx("book.last_page") }
                 SpinBox { id: rangeEnd; from: 1; to: Math.max(1, bookExportOptions.outputCount); editable: true }
             }
-            Button { text: tx("book.metadata"); onClicked: bookMetadataDlg.open() }
+            Button { text: tx("book.metadata"); visible: bookExportOptions.format !== "zip"; onClicked: bookMetadataDlg.open() }
+            CheckBox { id: exportProcessedImages; text: tx("book.export_processed_images"); visible: bookExportOptions.format === "zip"; checked: false }
+            Label { text: tx("book.export_images_note"); visible: bookExportOptions.format === "zip"; wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
             Label { text: tx("book.paper"); visible: bookExportOptions.paged }
             ComboBox {
                 id: exportOrientation
@@ -1451,11 +1453,11 @@ ApplicationWindow {
                 Label { text: tx("book.margin") }
                 SpinBox { id: exportMargin; from: 5; to: 40; value: 18; editable: true }
             }
-            CheckBox { id: exportCleanEdition; text: tx("book.clean_edition"); visible: bookExportOptions.format !== "txt" }
+            CheckBox { id: exportCleanEdition; text: tx("book.clean_edition"); visible: bookExportOptions.format !== "txt" && bookExportOptions.format !== "zip" }
             Label { text: tx("book.clean_edition_note"); visible: exportCleanEdition.visible && exportCleanEdition.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
             CheckBox { id: exportMono; text: tx("book.monochrome"); visible: bookExportOptions.format !== "txt" }
-            CheckBox { id: exportFlow; text: tx("book.continuous_flow"); checked: false }
-            Label { text: tx("book.flow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350; visible: exportFlow.checked }
+            CheckBox { id: exportFlow; text: tx("book.continuous_flow"); visible: bookExportOptions.format !== "zip"; checked: false }
+            Label { text: tx("book.flow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350; visible: exportFlow.visible && exportFlow.checked }
         }
         footer: DialogButtonBox {
             Button {
@@ -1472,7 +1474,8 @@ ApplicationWindow {
                         monochrome: exportMono.checked && bookExportOptions.format !== "txt",
                         pageBreaks: !exportFlow.checked,
                         orientation: bookExportOptions.paged && exportOrientation.currentIndex === 1 ? "landscape" : "portrait",
-                        cleanEdition: exportCleanEdition.visible && exportCleanEdition.checked
+                        cleanEdition: exportCleanEdition.visible && exportCleanEdition.checked,
+                        processedImages: exportProcessedImages.visible && exportProcessedImages.checked
                     }
                     bookExportOptions.close()
                     bookExportDlg.open()
@@ -1642,7 +1645,8 @@ ApplicationWindow {
                      format.endsWith("pdf") ? [tx("file.pdf_filter")] :
                      format === "html" ? [tx("book.html_filter")] :
                      format === "epub" ? [tx("book.epub_filter")] :
-                     format === "odt" ? [tx("book.odt_filter")] : [tx("book.txt_filter")]
+                     format === "odt" ? [tx("book.odt_filter")] :
+                     format === "zip" ? [tx("book.image_zip_filter")] : [tx("book.txt_filter")]
         onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format, bookExportSettings)
     }
     Dialog {
@@ -2925,6 +2929,7 @@ ApplicationWindow {
                     MenuItem { text: tx("book.export_html"); onTriggered: bookEditorDlg.exportAs("html") }
                     MenuItem { text: tx("book.export_epub"); onTriggered: bookEditorDlg.exportAs("epub") }
                     MenuItem { text: tx("book.export_odt"); onTriggered: bookEditorDlg.exportAs("odt") }
+                    MenuItem { text: tx("book.export_images"); onTriggered: bookEditorDlg.exportAs("zip") }
                 }
             }
             Button { text: tx("book.structured_docx"); onClicked: bookEditorDlg.exportAs("structured-docx") }
