@@ -437,9 +437,9 @@ ApplicationWindow {
             bookAuditDlg.open()
         }
         function onBookPageOverviewReady(result) {
-            bookOverviewDlg.result = result
+            bookOverviewDlg.overviewResults = result
         }
-        function onBookMarginCandidatesReady(result) { bookMarginsDlg.result = result }
+        function onBookMarginCandidatesReady(result) { bookMarginsDlg.marginResults = result }
         function onBookReviewReady(pages) {
             bookReviewDlg.pages = pages
             bookReviewDlg.open()
@@ -2289,7 +2289,7 @@ ApplicationWindow {
     }
     Dialog {
         id: bookMarginsDlg
-        property var result: ({})
+        property var marginResults: ({})
         title: tx("book.margin_candidates")
         modal: true
         anchors.centerIn: parent
@@ -2299,7 +2299,7 @@ ApplicationWindow {
         function begin() {
             marginFirst.value=Math.floor(bookEditorDlg.index/250)*250+1
             marginLast.value=Math.min(bookEditorDlg.total,marginFirst.value+249)
-            result=({})
+            marginResults=({})
             open()
         }
         function roleLabel(role) {
@@ -2317,24 +2317,24 @@ ApplicationWindow {
                     text: tx("book.margin_scan")
                     enabled: !pdfTools.busy && marginLast.value>=marginFirst.value && marginLast.value-marginFirst.value<250
                     onClicked: {
-                        bookMarginsDlg.result=({})
+                        bookMarginsDlg.marginResults=({})
                         pdfTools.startBookMarginCandidates(bookEditorDlg.folder,marginFirst.value,marginLast.value)
                     }
                 }
             }
             Label {
-                visible: bookMarginsDlg.result.eligible!==undefined
-                text: visible ? tx("book.margin_counts",[bookMarginsDlg.result.matches,bookMarginsDlg.result.eligible]) : ""
+                visible: bookMarginsDlg.marginResults.eligible!==undefined
+                text: visible ? tx("book.margin_counts",[bookMarginsDlg.marginResults.matches,bookMarginsDlg.marginResults.eligible]) : ""
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
-            Label { text: tx("book.margin_limit"); visible: !!bookMarginsDlg.result.truncated }
+            Label { text: tx("book.margin_limit"); visible: !!bookMarginsDlg.marginResults.truncated }
             ListView {
                 id: marginList
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                model: bookMarginsDlg.result.rows || []
+                model: bookMarginsDlg.marginResults.rows || []
                 delegate: ItemDelegate {
                     required property var modelData
                     width: marginList.width
@@ -2415,12 +2415,12 @@ ApplicationWindow {
         width: Math.min(win.width-50,760)
         height: Math.min(win.height-50,650)
         standardButtons: Dialog.NoButton
-        property var result: ({})
+        property var overviewResults: ({})
         property int first: 1
         property int batch: 250
         function refresh() {
             if (pdfTools.busy) return
-            result=({})
+            overviewResults=({})
             pdfTools.startBookPageOverview(bookEditorDlg.folder,first,Math.min(bookEditorDlg.total,first+batch-1),
                 ["all","review","reviewed","missing","invalid","bookmarked","noted","priority","excluded"][overviewFilter.currentIndex],
                 overviewPriority.checked)
@@ -2467,9 +2467,9 @@ ApplicationWindow {
                 Button { text: tx("dialog.refresh"); enabled: !pdfTools.busy; onClicked: bookOverviewDlg.refresh() }
             }
             Label {
-                visible: bookOverviewDlg.result.total!==undefined
-                text: visible?tx("book.overview_counts",[bookOverviewDlg.result.reviewed,bookOverviewDlg.result.review,
-                    bookOverviewDlg.result.missing,bookOverviewDlg.result.invalid,bookOverviewDlg.result.bookmarks,bookOverviewDlg.result.excluded]):""
+                visible: bookOverviewDlg.overviewResults.total!==undefined
+                text: visible?tx("book.overview_counts",[bookOverviewDlg.overviewResults.reviewed,bookOverviewDlg.overviewResults.review,
+                    bookOverviewDlg.overviewResults.missing,bookOverviewDlg.overviewResults.invalid,bookOverviewDlg.overviewResults.bookmarks,bookOverviewDlg.overviewResults.excluded]):""
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
@@ -2478,7 +2478,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                model: bookOverviewDlg.result.rows || []
+                model: bookOverviewDlg.overviewResults.rows || []
                 delegate: ItemDelegate {
                     required property var modelData
                     width: overviewList.width

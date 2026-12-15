@@ -444,3 +444,8 @@ Native smoke covers every invalid field and an all-options record; independent D
 
 - Natural sorting uses original archive entry names and normalizes Unicode decimal digits without changing display names. Track numbering gaps within folder/prefix groups, exact missing-number interval and repeated filename numbers. Long digit runs are ignored; hints describe the original inspected selection and do not prove a missing page. Add duplicate group identifiers, dimensions, file size and bounded image-quality hints. Reject repeated canonical paths, selections beyond 4 GiB and failed thumbnail decodes before import. Existing identical-content and perceptual-similarity detection retained.
 - Add move-to-first/last, reverse, bounded ten-step selection/order undo, and restore original selection, with selected/original totals and detailed image evidence. No source files are modified or removed. Native synthetic fixtures cover Arabic decimal digits, archive-name ordering, collision/gap range, image metadata, duplicate identity and repeated-path rejection. Static checks passed; native and real-photo tests pending.
+
+
+## Native Windows startup regression
+
+- CI 49530180860 compiled Windows and Android, but native startup failed because the overview Dialog declared a custom property named result, which shadows a final Qt Dialog member. Rename it to overviewResults, and proactively rename the later margin dialog member to marginResults. Add an explicit static audit for this property collision. Do not relax native startup verification. New native run required.

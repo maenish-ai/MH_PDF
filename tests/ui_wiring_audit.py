@@ -26,6 +26,7 @@ checks['provider-dependent document actions explain missing providers'] = qml.co
 caps=(root/'core/EngineCapabilities.cpp').read_text(encoding='utf-8')
 checks['local forms are wired while native AcroForm authoring stays honest'] = 'chooseTool("formFill")' in qml and 'addFormField' in (root/'core/PdfDocument.h').read_text(encoding='utf-8') and 'capabilities[QStringLiteral("acroFormAuthoring")] = false' in caps
 checks['book file dialog does not shadow final options property'] = 'property var options:' not in qml and 'property var bookExportSettings:' in qml
+checks['book dialogs do not shadow final result property'] = re.search(r'\bproperty\s+\w+\s+result\s*:', qml) is None
 for name, ok in checks.items():
     print(('PASS' if ok else 'FAIL'), name)
 if dialog_refs - ids:
