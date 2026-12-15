@@ -217,30 +217,32 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
 {
     QTemporaryDir dir;
     if (!dir.isValid()) return false;
-    // Exercise staging without platform-specific content providers.
-    QByteArray bytes("bounded test");
-    QBuffer stream(&bytes);
-    const QString copy=dir.filePath(QStringLiteral("staged.bin"));
-    const QString rejected=dir.filePath(QStringLiteral("rejected.bin"));
-    if (!stream.open(QIODevice::ReadOnly) ||
-        !BookArchive::copyBounded(stream,copy,bytes.size()) ||
-        !stream.seek(0) || BookArchive::copyBounded(stream,copy,bytes.size()) ||
-        !stream.seek(0) || BookArchive::copyBounded(stream,rejected,bytes.size()-1) ||
-        QFileInfo::exists(rejected) ||
-        !stream.seek(0) || BookArchive::copyBounded(stream,rejected,bytes.size(),[]{return true;}) ||
-        QFileInfo::exists(rejected)) return false;
-    QFile copied(copy);
-    if (!copied.open(QIODevice::ReadOnly) || copied.readAll()!=bytes) return false;
-    copied.close();
-    if (!QFile::remove(copy)) return false;
-    QByteArray received;
-    QBuffer target(&received);
-    if (!stream.seek(0) || !target.open(QIODevice::ReadWrite) ||
-        !BookArchive::copyExact(stream,target,bytes.size()) ||
-        !stream.seek(0) || !target.seek(0) || !BookArchive::sameStream(stream,target,bytes.size())) return false;
-    received[0]='X';
-    if (!stream.seek(0) || !target.seek(0) || BookArchive::sameStream(stream,target,bytes.size())) return false;
-    if (!stream.seek(0) || !target.seek(0) || BookArchive::copyExact(stream,target,bytes.size()+1)) return false;
+    {
+        // Exercise staging without platform-specific content providers.
+        QByteArray bytes("bounded test");
+        QBuffer stream(&bytes);
+        const QString copy=dir.filePath(QStringLiteral("staged.bin"));
+        const QString rejected=dir.filePath(QStringLiteral("rejected.bin"));
+        if (!stream.open(QIODevice::ReadOnly) ||
+            !BookArchive::copyBounded(stream,copy,bytes.size()) ||
+            !stream.seek(0) || BookArchive::copyBounded(stream,copy,bytes.size()) ||
+            !stream.seek(0) || BookArchive::copyBounded(stream,rejected,bytes.size()-1) ||
+            QFileInfo::exists(rejected) ||
+            !stream.seek(0) || BookArchive::copyBounded(stream,rejected,bytes.size(),[]{return true;}) ||
+            QFileInfo::exists(rejected)) return false;
+        QFile copied(copy);
+        if (!copied.open(QIODevice::ReadOnly) || copied.readAll()!=bytes) return false;
+        copied.close();
+        if (!QFile::remove(copy)) return false;
+        QByteArray received;
+        QBuffer target(&received);
+        if (!stream.seek(0) || !target.open(QIODevice::ReadWrite) ||
+            !BookArchive::copyExact(stream,target,bytes.size()) ||
+            !stream.seek(0) || !target.seek(0) || !BookArchive::sameStream(stream,target,bytes.size())) return false;
+        received[0]='X';
+        if (!stream.seek(0) || !target.seek(0) || BookArchive::sameStream(stream,target,bytes.size())) return false;
+        if (!stream.seek(0) || !target.seek(0) || BookArchive::copyExact(stream,target,bytes.size()+1)) return false;
+    }
     QStringList images;
     // Reverse input order intentionally; numeric sorting must restore page 1..1000.
     for (int i = 1000; i >= 1; --i) {
