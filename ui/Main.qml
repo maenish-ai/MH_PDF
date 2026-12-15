@@ -632,7 +632,7 @@ ApplicationWindow {
             else if (operation === "safeFlatten")
                 pdfTools.startSafeFlattenPdf(pdfDocument.filePath, selectedFile, 150)
             else if (operation === "ocr")
-                pdfTools.startOcrToSearchablePdf(pdfDocument.filePath, selectedFile, ocrDlg.languages, ocrDpi.value)
+                pdfTools.startOcrToSearchablePdf(pdfDocument.filePath, selectedFile, ocrDlg.languages, ocrDpi.value, "", ocrPreserveText.checked)
             else if (operation === "decrypt")
                 pdfTools.startDecryptPdf(pdfDocument.filePath, selectedFile, decryptPassword.text)
         }
@@ -1065,13 +1065,15 @@ ApplicationWindow {
                 Label { text: tx("dialog.dpi") }
                 SpinBox { id: ocrDpi; from: 100; to: 300; value: 150 }
             }
+            CheckBox { id:ocrPreserveText; text:tx("dialog.ocr_preserve_text"); checked:false; Layout.fillWidth:true }
+            Label { text:tx("dialog.ocr_preserve_note"); visible:ocrPreserveText.checked; wrapMode:Text.WordWrap; Layout.preferredWidth:460 }
         }
         footer: DialogButtonBox {
             Button { text: tx("dialog.cancel"); onClicked: ocrDlg.reject() }
             Button {
                 text: tx("dialog.create")
                 highlighted: true
-                enabled: providersState.qpdf && providersState.tesseract && ocrDlg.languages.length > 0
+                enabled: providersState.qpdf && (providersState.tesseract || ocrPreserveText.checked) && ocrDlg.languages.length > 0
                 onClicked: {
                     toolOutputDlg.operation = "ocr"
                     ocrDlg.accept()
@@ -4334,7 +4336,7 @@ ApplicationWindow {
             Button { text: tx("action.print"); Layout.fillWidth: true; enabled: printService.available; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); openPrintOptions(false, false) } }
             Button { text: tx("action.find"); Layout.fillWidth: true; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); searchDlg.open() } }
             Button { text: tx("action.compare"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); compareDlg.open() } }
-            Button { text: tx("action.ocr"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }
+            Button { text: tx("action.ocr"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); if (requireProvider("qpdf")) ocrDlg.open() } }
             Button { text: tx("action.optimize"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); if (requireProvider("qpdf")) { toolOutputDlg.operation = "optimize"; toolOutputDlg.open() } } }
             Button { text: tx("action.safe_flatten"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); toolOutputDlg.operation = "safeFlatten"; toolOutputDlg.open() } }
             Button { text: tx("action.preferences"); Layout.fillWidth: true; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); preferencesDlg.open() } }
@@ -4471,7 +4473,7 @@ ApplicationWindow {
             title: tx("menu.document")
             Action { text: tx("action.combine"); enabled: !pdfDocument.locked; onTriggered: appendDlg.open() }
             Action { text: tx("action.compare"); enabled: pdfDocument.filePath !== ""; onTriggered: compareDlg.open() }
-            Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }
+            Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) ocrDlg.open() } }
             MenuSeparator {}
             Action { text: tx("action.optimize"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) { toolOutputDlg.operation = "optimize"; toolOutputDlg.open() } } }
             Action { text: tx("action.linearize"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) { toolOutputDlg.operation = "linearize"; toolOutputDlg.open() } } }
@@ -4548,7 +4550,7 @@ ApplicationWindow {
             Action { text: tx("book.open"); enabled: !pdfTools.busy; onTriggered: { if (Qt.platform.os==="android") localBookProjectsDlg.open(); else bookOpenDlg.open() } }
             Action { text: tx("book.backup_verify"); enabled: !pdfTools.busy; onTriggered: bookBackupVerifyDlg.open() }
             Action { text: tx("action.office_to_pdf"); onTriggered: { if (requireProvider("libreOffice")) officeInputDlg.open() } }
-            Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }
+            Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) ocrDlg.open() } }
         }
 
         Menu {
