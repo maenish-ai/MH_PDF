@@ -34,6 +34,7 @@ public:
     Q_INVOKABLE bool repairPdf(const QString &input, const QString &output);
     Q_INVOKABLE bool decryptPdf(const QString &input, const QString &output, const QString &password);
     Q_INVOKABLE QString checkPdf(const QString &input);
+    bool selectPdfPages(const QString &input,const QString &output,const QString &selection);
     Q_INVOKABLE bool splitPdf(const QString &input, const QString &outputDirectory, int pagesPerFile = 1);
     Q_INVOKABLE bool exportImages(const QString &input, const QString &outputDirectory, int dpi = 144,
                                   const QString &password = QString());
