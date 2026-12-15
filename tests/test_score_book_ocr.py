@@ -29,6 +29,14 @@ class ScoreTests(unittest.TestCase):
             self.assertEqual(report["totals"]["characterErrors"], 4)
             self.assertEqual(report["totals"]["wordErrors"], 2)
             self.assertEqual(score(project, {"1": "مرحبا world"})["characterErrorRate"], 0)
+            write("page-000002.json", {"index": 1, "originalText": "cat", "textSource": "embedded"})
+            with self.assertRaises(ValueError):
+                score(project, {"2": "cat"})
+            write("page-000002.json", {"index": 1, "originalText": "cat"})
+            write("book.json", {"schema": 1, "pageCount": 3, "languages": "embedded"})
+            with self.assertRaises(ValueError):
+                score(project, {"1": "مرحبا world"})
+            write("book.json", {"schema": 1, "pageCount": 3})
             for invalid in ({"01": "x"}, {"4": "x"}, {"1": ""}):
                 with self.assertRaises(ValueError):
                     score(project, invalid)

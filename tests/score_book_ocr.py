@@ -8,6 +8,7 @@ import unicodedata
 MAX_JSON = 32 * 1024 * 1024
 MAX_TEXT = 16000
 MAX_WORK = 25_000_000
+MAX_TOTAL_WORK = 100_000_000
 
 
 def load(path):
@@ -58,6 +59,9 @@ def score(project, reference):
     if not isinstance(reference, dict) or not 1 <= len(reference) <= min(count, 1000):
         raise ValueError("reference must map 1-based source pages to transcriptions")
     rows = []
+    work = 0
+    if manifest.get("languages") == "embedded":
+        raise ValueError("manual/existing-text project is not OCR evidence")
     for key, truth in reference.items():
         if not isinstance(key, str) or not key.isascii() or not key.isdecimal() or len(key) > 6:
             raise ValueError("invalid reference page")
@@ -76,8 +80,13 @@ def score(project, reference):
             if (not isinstance(record, dict) or type(record.get("index")) is not int
                     or record["index"] != page - 1 or "originalText" not in record):
                 raise ValueError("invalid OCR record identity or missing originalText")
+            if record.get("textSource") == "embedded":
+                raise ValueError("existing PDF text is not OCR evidence")
             actual = normalize(record["originalText"])
         words = expected.split()
+        work += len(expected) * len(actual) + len(words) * len(actual.split())
+        if work > MAX_TOTAL_WORK:
+            raise ValueError("evaluation exceeds aggregate work budget; use a smaller sample")
         row = {"page": page, "missing": missing, "empty": not actual,
                "characters": len(expected), "words": len(words),
                "characterErrors": distance(expected, actual),
