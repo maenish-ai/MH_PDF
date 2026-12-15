@@ -252,8 +252,28 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
     if (words.isEmpty()) return {};
     std::sort(heights.begin(), heights.end());
     const double median = heights.at(heights.size() / 2);
-    Table table = findTable(image, words);
-    if (table.firstOrder < 0) table = findBorderlessTable(words,image,median);
+    // Preserve independent table candidates without repeatedly scanning image pixels.
+    // Every accepted candidate consumes its original word identities only once.
+    QList<Table> tables;
+    QSet<int> assigned;
+    QList<Word> remaining = words;
+    Table candidate = findTable(image, remaining);
+    for (int pass = 0; pass < 8; ++pass) {
+        if (candidate.firstOrder < 0) candidate = findBorderlessTable(remaining, image, median);
+        if (candidate.firstOrder < 0) break;
+        bool overlaps = false;
+        for (const Table &previous : tables)
+            if (previous.bounds.intersects(candidate.bounds)) overlaps = true;
+        if (overlaps) break;
+        tables.append(candidate);
+        for (int order : candidate.wordOrders) assigned.insert(order);
+        QList<Word> rest;
+        for (const Word &word : remaining)
+            if (!assigned.contains(word.order)) rest.append(word);
+        if (rest.size() == remaining.size()) break;
+        remaining = rest;
+        candidate = Table{};
+    }
     QJsonArray result;
     QList<Word> group;
     auto flush = [&] {
@@ -265,19 +285,21 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
         QString type = QStringLiteral("paragraph");
         if (!text.contains(QLatin1Char('\n')) && text.size() <= 120 && average > median * 1.32)
             type = QStringLiteral("heading");
-        else if (QRegularExpression(QStringLiteral("^\\s*(?:[-•]|\\d+[.])\\s+")).match(text).hasMatch())
+        else if (QRegularExpression(QStringLiteral("^\\s*(?:[-•–▪◦]|\\p{Nd}{1,4}[.)]|\\(\\p{Nd}{1,4}\\))\\s+")).match(text).hasMatch())
             type = QStringLiteral("list");
         result.append(region(type, text, boundsOf(group)));
         group.clear();
     };
     for (const Word &word : words) {
-        if (table.wordOrders.contains(word.order)) {
+        if (assigned.contains(word.order)) {
             flush();
-            if (word.order == table.firstOrder) {
+            for (const Table &table : tables) {
+                if (word.order != table.firstOrder) continue;
                 QJsonObject item = region(QStringLiteral("table"), QString(), table.bounds);
                 item.insert(QStringLiteral("rows"), table.rows);
                 if (table.inferred) item.insert(QStringLiteral("inferred"), true);
                 result.append(item);
+                break;
             }
             continue;
         }
@@ -304,6 +326,17 @@ QJsonArray proposeColumns(const QJsonArray &regions, bool rightFirst) {
         if (coords[2]<1 || coords[3]<1) return {};
         boxes.append({obj,QRect(coords[0],coords[1],coords[2],coords[3])});
     }
+    QRect pageExtent;
+    for (const Box &box : boxes) pageExtent = pageExtent.united(box.rect);
+    QList<Box> spanning, body;
+    for (const Box &box : boxes) {
+        if (box.region.value(QStringLiteral("type")).toString() == QStringLiteral("heading") &&
+            qint64(box.rect.width()) * 4 >= qint64(pageExtent.width()) * 3)
+            spanning.append(box);
+        else body.append(box);
+    }
+    if (body.size() < 4) return {};
+    boxes = body;
     std::stable_sort(boxes.begin(),boxes.end(),[](const Box &a,const Box &b){return a.rect.left()<b.rect.left();});
     int farRight=boxes.first().rect.right(), cut=0, bestGap=0;
     QRect extent;
@@ -320,15 +353,27 @@ QJsonArray proposeColumns(const QJsonArray &regions, bool rightFirst) {
     for (const Box &box:right) r=r.united(box.rect);
     const int overlap=qMin(l.bottom(),r.bottom())-qMax(l.top(),r.top())+1;
     if (overlap<qMin(l.height(),r.height())/2 || overlap<=0) return {};
+    QList<Box> before, after;
+    for (const Box &box : spanning) {
+        // A heading must reach both column extents and be vertically separate.
+        if (box.rect.left() > l.right() || box.rect.right() < r.left()) return {};
+        if (box.rect.bottom() < extent.top()) before.append(box);
+        else if (box.rect.top() > extent.bottom()) after.append(box);
+        else return {}; // Do not guess at interleaved full-width regions.
+    }
     auto byRow=[](const Box &a,const Box &b){
         if (a.rect.top()!=b.rect.top()) return a.rect.top()<b.rect.top();
         return a.rect.left()<b.rect.left();
     };
     std::stable_sort(left.begin(),left.end(),byRow);
     std::stable_sort(right.begin(),right.end(),byRow);
+    std::stable_sort(before.begin(),before.end(),byRow);
+    std::stable_sort(after.begin(),after.end(),byRow);
     QJsonArray result;
     const auto append=[&](const QList<Box> &column){for (const Box &box:column) result.append(box.region);};
+    append(before);
     if (rightFirst) {append(right);append(left);} else {append(left);append(right);}
+    append(after);
     return result;
 }
 QJsonArray plain(const QString &text) {
@@ -371,7 +416,9 @@ bool valid(const QJsonArray &regions) {
             const QString alignment = style.value(QStringLiteral("alignment")).toString();
             static const QRegularExpression familyPattern(QStringLiteral("^[\\p{L}\\p{N} _-]{1,80}$"));
             static const QRegularExpression colorPattern(QStringLiteral("^#[0-9a-fA-F]{6}$"));
-            if (style.contains(QStringLiteral("family")) && !family.isEmpty() && !familyPattern.match(family).hasMatch()) return false;
+            if (style.contains(QStringLiteral("family")) &&
+                (!style.value(QStringLiteral("family")).isString() ||
+                 (!family.isEmpty() && !familyPattern.match(family).hasMatch()))) return false;
             if (style.contains(QStringLiteral("color")) && !colorPattern.match(color).hasMatch()) return false;
             if (style.contains(QStringLiteral("alignment")) && alignment != QStringLiteral("auto") &&
                 alignment != QStringLiteral("left") && alignment != QStringLiteral("center") &&

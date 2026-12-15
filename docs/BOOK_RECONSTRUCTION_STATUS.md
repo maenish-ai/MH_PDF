@@ -344,3 +344,11 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Optional local Tesseract OSD during new PDF/photo/ZIP import, persisted in the project and pending photo settings. Accept only supported right-angle rotations at orientation confidence >=15. Ambiguous/unavailable OSD leaves new pages unchanged and marks them for review. Explicit page-level automatic rotation fails without overwriting the saved record when uncertain; manual rotations remain available. Source scans remain intact. Appended pages inherit the manifest setting. No automatic correction accuracy claim without real rotated-book fixtures.
 - Provide conservative, explicitly requested left-first/right-first two-column ordering for bounded sets of spatially separated regions. No changes to saved content until Apply; ambiguous/full-width or missing-coordinate layouts are rejected for manual review. Does not implement general multicolumn layout recognition.
 - Persist exact OCR raster dimensions, show bounded low-confidence word rectangles only on the corresponding raw/processed preview, and flag orientation for review. Parser, column-order positive/negative and dimensions smoke assertions added; localized JSON parses. Native runtime and OSD accuracy verification pending.
+
+
+## Coordinated layout candidate expansion
+
+- Recognize up to eight independent table candidates per page, using the existing ruled-grid detector once and bounded conservative numeric borderless detection on unassigned words. Retain all unassigned text; inferred tables still require review. Multiple ruled grids, arbitrary merged cells, and real-book accuracy remain unverified.
+- Extend explicit two-column reading-order proposals to keep wide headings above and below the body in order; refuse interleaved full-width headings instead of guessing. Preserve all region objects and require explicit Apply as before.
+- Recognize additional Unicode bullet and numeric list prefixes, including Arabic-Indic digits and parenthesized numbering, without rewriting the original OCR text. Reject non-string font-family values in persisted style validation.
+- Add native smoke assertions for multiple numeric tables, Unicode lists, heading-aware reading order, ambiguous heading rejection, and malformed font metadata. Native verification pending; no acceptance or main merge claimed.

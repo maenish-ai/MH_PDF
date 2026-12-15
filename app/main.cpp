@@ -663,6 +663,31 @@ int main(int argc, char *argv[])
         }
         for (const QJsonValue &region:BookLayout::analyze(nonnumeric,blankGrid))
             if (region.toObject().value(QStringLiteral("inferred")).toBool()) return EXIT_FAILURE;
+        // Two independent numeric tables separated by a large vertical gap.
+        QJsonArray twoTables = borderless;
+        for (const QJsonValue &value : borderless) {
+            QJsonObject word = value.toObject();
+            word.insert(QStringLiteral("y"), word.value(QStringLiteral("y")).toInt() + 200);
+            twoTables.append(word);
+        }
+        const QJsonArray multiple = BookLayout::analyze(twoTables, blankGrid);
+        if (!BookLayout::valid(multiple) || multiple.size() != 2) return EXIT_FAILURE;
+        for (const QJsonValue &value : multiple)
+            if (value.toObject().value(QStringLiteral("rows")).toArray().size() != 3) return EXIT_FAILURE;
+        QJsonArray listWords;
+        for (int n = 0; n < 3; ++n) {
+            const QString prefix = n == 0 ? QStringLiteral("١)") :
+                n == 1 ? QStringLiteral("▪") : QStringLiteral("(3)");
+            listWords.append(QJsonObject{{QStringLiteral("word"), prefix + QStringLiteral(" item")},
+                {QStringLiteral("x"), 20}, {QStringLiteral("y"), 20 + n * 40},
+                {QStringLiteral("width"), 70}, {QStringLiteral("height"), 16},
+                {QStringLiteral("block"), 1}, {QStringLiteral("paragraph"), n + 1},
+                {QStringLiteral("line"), 1}});
+        }
+        const QJsonArray lists = BookLayout::analyze(listWords, blankGrid);
+        if (!BookLayout::valid(lists) || lists.size() != 3) return EXIT_FAILURE;
+        for (const QJsonValue &value : lists)
+            if (value.toObject().value(QStringLiteral("type")).toString() != QStringLiteral("list")) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_ORIENTATION_COLUMNS"));
         const auto osd=BookProject::orientationFromOsd(QStringLiteral("Orientation in degrees: 270\nRotate: 90\nOrientation confidence: 18.5\n"));
         if (osd.value(QStringLiteral("rotation")).toInt()!=90 ||
@@ -679,6 +704,23 @@ int main(int argc, char *argv[])
         if (BookLayout::toText(ltrColumns)!=QStringLiteral("0-0\n0-1\n1-0\n1-1") ||
             BookLayout::toText(rtlColumns)!=QStringLiteral("1-0\n1-1\n0-0\n0-1") ||
             !BookLayout::proposeColumns(BookLayout::plain(QStringLiteral("a\nb\nc\nd")),false).isEmpty()) return EXIT_FAILURE;
+        QJsonArray withHeadings = columns;
+        QJsonObject fullHeading{{QStringLiteral("type"), QStringLiteral("heading")},
+            {QStringLiteral("text"), QStringLiteral("Title")}, {QStringLiteral("x"), 20},
+            {QStringLiteral("y"), 0}, {QStringLiteral("width"), 360}, {QStringLiteral("height"), 20}};
+        withHeadings.append(fullHeading);
+        QJsonObject closing = fullHeading;
+        closing.insert(QStringLiteral("text"), QStringLiteral("End"));
+        closing.insert(QStringLiteral("y"), 150);
+        withHeadings.append(closing);
+        if (BookLayout::toText(BookLayout::proposeColumns(withHeadings, true)) !=
+                QStringLiteral("Title\n1-0\n1-1\n0-0\n0-1\nEnd")) return EXIT_FAILURE;
+        fullHeading.insert(QStringLiteral("y"), 75);
+        withHeadings.replace(4, fullHeading);
+        if (!BookLayout::proposeColumns(withHeadings, false).isEmpty()) return EXIT_FAILURE;
+        QJsonObject invalidFamily = columns.first().toObject();
+        invalidFamily.insert(QStringLiteral("style"), QJsonObject{{QStringLiteral("family"), 123}});
+        if (BookLayout::valid(QJsonArray{invalidFamily})) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_RECOGNIZE"));
         const QString folder = launchArguments.at(3);
         if (!tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150)) return EXIT_FAILURE;
