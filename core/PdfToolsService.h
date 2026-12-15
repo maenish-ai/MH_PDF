@@ -155,6 +155,8 @@ private:
     bool writeImagesPdf(const QStringList &images, const QString &output, int spreadOrder, bool preserveOrder, bool cancellable);
     bool appendBookPdfInternal(const QString &folder, const QString &input, QTemporaryDir *photoStage);
     bool loadPdf(QPdfDocument &document, const QString &path, const QString &password, QString *errorKey) const;
+    bool rewritePdfVerified(const QString &input,const QString &output,const QStringList &arguments,
+                            const QString &password = {},bool repair = false);
     bool writeFlattened(QPdfDocument &document, const QString &output, int dpi) const;
     bool mergePdfs(const QStringList &files, const QString &output, const QString &temporaryDirectory) const;
     QSize renderSize(QPdfDocument &document, int page, int dpi) const;

@@ -78,6 +78,40 @@ bool ensureParent(const QString &path) {
     QDir dir = info.dir();
     return dir.exists() || dir.mkpath(QStringLiteral("."));
 }
+constexpr qint64 maxPdfToolBytes=8LL*1024*1024*1024;
+bool safeLocalPdfTarget(const QString &input,const QString &output) {
+    const QFileInfo source(input),target(output);
+    return !output.isEmpty() && !target.isSymLink() &&
+        (!target.exists() || target.isFile()) &&
+        (source.canonicalFilePath().isEmpty() ||
+         source.canonicalFilePath()!=target.canonicalFilePath()) &&
+        ensureParent(output);
+}
+bool publishLocalPdf(const QString &candidate,const QString &output) {
+    const QFileInfo source(candidate),target(output);
+    if (!source.isFile() || source.isSymLink() || source.size()<=0 ||
+        source.size()>maxPdfToolBytes || !safeLocalPdfTarget(candidate,output)) return false;
+    QFile input(candidate);
+    QSaveFile destination(output);
+    destination.setDirectWriteFallback(false);
+    return input.open(QIODevice::ReadOnly) && destination.open(QIODevice::WriteOnly) &&
+        BookArchive::copyExact(input,destination,source.size()) && destination.commit();
+}
+bool verifyPdfPages(QPdfDocument &original,QPdfDocument &candidate) {
+    if (original.pageCount()<1 || original.pageCount()>100000 ||
+        original.pageCount()!=candidate.pageCount()) return false;
+    qint64 characters=0;
+    for (int page=0;page<original.pageCount();++page) {
+        const QSizeF a=original.pagePointSize(page),b=candidate.pagePointSize(page);
+        if (!a.isValid() || !b.isValid() || qAbs(a.width()-b.width())>.1 ||
+            qAbs(a.height()-b.height())>.1) return false;
+        const QString expected=original.getAllText(page).text().simplified();
+        const QString actual=candidate.getAllText(page).text().simplified();
+        characters+=expected.size()+actual.size();
+        if (characters>64LL*1024*1024 || expected!=actual) return false;
+    }
+    return true;
+}
 }
 
 PdfToolsService::PdfToolsService(QObject *parent) : QObject(parent) {
@@ -240,6 +274,40 @@ bool PdfToolsService::writeFlattened(QPdfDocument &document, const QString &outp
     return QFileInfo(output).exists() && QFileInfo(output).size() > 0;
 }
 
+bool PdfToolsService::rewritePdfVerified(const QString &inputPath,const QString &outputPath,
+        const QStringList &arguments,const QString &password,bool repair) {
+    if (m_qpdf.isEmpty()) return false;
+    const QString input=inputPath.trimmed().isEmpty()?QString():normalizePath(inputPath);
+    const QString normalized=outputPath.trimmed().isEmpty()?QString():normalizePath(outputPath);
+    const QString output=normalized.isEmpty()?QString():ensurePdfSuffix(normalized);
+    const QFileInfo source(input);
+    if (!source.isFile() || source.isSymLink() || source.size()<=0 ||
+        source.size()>maxPdfToolBytes || !safeLocalPdfTarget(input,output)) return false;
+    QPdfDocument original;
+    QString error;
+    const bool readable=loadPdf(original,input,password,&error);
+    if (!readable && !repair) return false;
+    // A repair may recover a file which Qt cannot open; do not claim text
+    // equivalence in that case, but still require a clean readable candidate.
+    QTemporaryDir stage(QFileInfo(output).dir().filePath(QStringLiteral(".pdf-rewrite-XXXXXX")));
+    if (!stage.isValid()) return false;
+    const QString candidate=stage.filePath(QStringLiteral("result.pdf"));
+    QStringList args=arguments;
+    args<<input<<candidate;
+    int exitCode=-1;
+    if (!runProcess(m_qpdf,args,180000,nullptr,nullptr,&exitCode) &&
+        (!repair || exitCode!=3)) return false;
+    const QFileInfo staged(candidate);
+    if (!staged.isFile() || staged.isSymLink() || staged.size()<=0 ||
+        staged.size()>maxPdfToolBytes ||
+        !runProcess(m_qpdf,{QStringLiteral("--check"),candidate},180000)) return false;
+    QPdfDocument result;
+    if (!loadPdf(result,candidate,QString(),&error) || result.pageCount()<1 ||
+        (readable && !verifyPdfPages(original,result))) return false;
+    result.close();
+    original.close();
+    return safeLocalPdfTarget(input,output) && publishLocalPdf(candidate,output);
+}
 bool PdfToolsService::optimizePdf(const QString &inputPath, const QString &outputPath) {
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
     const QString input = normalizePath(inputPath);
