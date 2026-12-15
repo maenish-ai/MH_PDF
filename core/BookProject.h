@@ -33,6 +33,8 @@ QVariantList suggestPageCorners(const QImage &source);
 QImage rectifyScan(const QImage &source, const QVariantList &corners);
 QImage rotateScan(const QImage &source, int degrees);
 QVariantMap orientationFromOsd(const QString &report);
+// Conservative script hint; both recognition languages remain enabled.
+QString bilingualOrderFromOsd(const QString &report);
 QImage enhanceScan(const QImage &source, int mode);
 // Conservative estimate for a symmetric line bow; zero means no reliable correction.
 int suggestBow(const QImage &source);

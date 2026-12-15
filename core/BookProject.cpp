@@ -1224,6 +1224,19 @@ QImage rectifyScan(const QImage &source, const QVariantList &corners) {
     if (!painter.end()) return {};
     return result;
 }
+QString bilingualOrderFromOsd(const QString &report) {
+    if (report.size()>8192 || report.contains(QChar(0))) return QStringLiteral("eng+ara");
+    static const QRegularExpression script(QStringLiteral("^Script:[ \\t]*([A-Za-z]+)[ \\t]*\\r?$"),QRegularExpression::MultilineOption);
+    static const QRegularExpression confidence(QStringLiteral("^Script confidence:[ \\t]*([0-9]+(?:\\.[0-9]+)?)[ \\t]*\\r?$"),QRegularExpression::MultilineOption);
+    auto scripts=script.globalMatch(report), scores=confidence.globalMatch(report);
+    if (!scripts.hasNext() || !scores.hasNext()) return QStringLiteral("eng+ara");
+    const auto s=scripts.next(), c=scores.next();
+    bool ok=false;
+    const double score=c.captured(1).toDouble(&ok);
+    if (scripts.hasNext() || scores.hasNext() || !ok || !std::isfinite(score) || score<10 || score>10000)
+        return QStringLiteral("eng+ara");
+    return s.captured(1)==QStringLiteral("Arabic") ? QStringLiteral("ara+eng") : QStringLiteral("eng+ara");
+}
 QVariantMap orientationFromOsd(const QString &report) {
     if (report.size()>8192 || report.contains(QChar(0))) return {};
     static const QRegularExpression rotation(QStringLiteral("^Rotate:[ \\t]*(0|90|180|270)[ \\t]*\\r?$"),QRegularExpression::MultilineOption);

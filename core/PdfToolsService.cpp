@@ -719,9 +719,12 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
             const QJsonObject previous = BookProject::readObject(recordPath);
             const QString storedLanguage = previous.value(QStringLiteral("ocrLanguage")).toString();
-            const QString selectedLanguage = pageLanguage == QStringLiteral("project") ? languages :
+            QString selectedLanguage = pageLanguage == QStringLiteral("project") ? languages :
                 (!pageLanguage.isEmpty() ? pageLanguage :
                  (storedLanguage.size() <= 100 && languagePattern.match(storedLanguage).hasMatch() ? storedLanguage : languages));
+            const bool autoLanguage = selectedLanguage == QStringLiteral("auto") ||
+                (pageLanguage.isEmpty() && previous.value(QStringLiteral("autoLanguage")).toBool());
+            if (autoLanguage) selectedLanguage = QStringLiteral("eng+ara");
             const int savedMode = previous.value(QStringLiteral("segmentation")).toInt();
             const int mode = segmentation ? segmentation : (savedMode == 6 || savedMode == 11 ? savedMode : 3);
             QVariantList selectedCorners = resetCorners ? QVariantList() : (!corners.isEmpty() ? corners :
@@ -804,6 +807,19 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 processedFile = QFileInfo(BookProject::pagePath(folder, page, QStringLiteral("processed-%1.png")
                     .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)))).fileName();
             }
+            // Use a local script hint to prioritize one language, never to
+            // remove the other from a potentially bilingual page.
+            if (autoLanguage) {
+                QByteArray scriptReport;
+                if (runProcess(m_tesseract,{recognitionImage,QStringLiteral("stdout"),QStringLiteral("-l"),
+                    QStringLiteral("osd"),QStringLiteral("--psm"),QStringLiteral("0"),
+                    QStringLiteral("--dpi"),QString::number(dpi)},45000,&scriptReport,nullptr,nullptr,true))
+                    selectedLanguage=BookProject::bilingualOrderFromOsd(QString::fromUtf8(scriptReport));
+                if (m_cancelBook.load()) {
+                    emit bookReady(folder,document.pageCount());
+                    done(QStringLiteral("book.done.paused")); return true;
+                }
+            }
             const QString out = temporary.filePath(QStringLiteral("ocr-%1").arg(page));
             if (!runProcess(m_tesseract, {recognitionImage, out, QStringLiteral("-l"), selectedLanguage,
                     QStringLiteral("--dpi"), QString::number(dpi), QStringLiteral("--psm"), QString::number(mode),
@@ -873,6 +889,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             record.insert(QStringLiteral("scriptEvidence"),BookProject::scriptEvidence(arabicWords,latinWords,int(words.size())));
             record.insert(QStringLiteral("figures"), previous.value(QStringLiteral("figures")).toArray());
             record.insert(QStringLiteral("ocrLanguage"), selectedLanguage);
+            record.insert(QStringLiteral("autoLanguage"), autoLanguage);
             record.insert(QStringLiteral("segmentation"), mode);
             record.insert(QStringLiteral("rotation"), selectedRotation);
             record.insert(QStringLiteral("orientationReview"),orientationReview);
@@ -1509,7 +1526,8 @@ QVariantMap PdfToolsService::recognizeBookRegion(const QString &folderPath, int 
     const QString output = temporary.filePath(QStringLiteral("region"));
     if (!BookProject::writePreview(input,image)) { fail(QStringLiteral("book.error.save")); return {}; }
     image = QImage();
-    const QString language = record.value(QStringLiteral("ocrLanguage"), project.value(QStringLiteral("languages")).toString()).toString();
+    QString language = record.value(QStringLiteral("ocrLanguage"), project.value(QStringLiteral("languages")).toString()).toString();
+    if (language == QStringLiteral("auto")) language = QStringLiteral("eng+ara");
     static const QRegularExpression validLanguage(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
     if (language.size() > 100 || !validLanguage.match(language).hasMatch()) { fail(QStringLiteral("tools.error.ocr_language")); return {}; }
     if (!runProcess(m_tesseract, {input, output, QStringLiteral("-l"), language,

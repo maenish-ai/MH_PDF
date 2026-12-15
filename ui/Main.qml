@@ -1170,11 +1170,13 @@ ApplicationWindow {
                 model: [
                     {label: tx("book.lang_both"), code: "eng+ara"},
                     {label: tx("book.lang_ar"), code: "ara"},
-                    {label: tx("book.lang_en"), code: "eng"}
+                    {label: tx("book.lang_en"), code: "eng"},
+                    {label: tx("book.lang_auto"), code: "auto"}
                 ]
                 textRole: "label"
                 valueRole: "code"
             }
+            Label { text: tx("book.lang_auto_note"); visible: bookLanguage.currentValue === "auto"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             Label { text: tx("book.dpi") }
             SpinBox { id: bookDpi; from: 100; to: 300; stepSize: 50; value: 300; editable: true }
             CheckBox { id: bookClean; text: tx("book.clean"); checked: true }
@@ -2116,9 +2118,11 @@ ApplicationWindow {
                     {label: tx("book.project_language"), code: "project"},
                     {label: tx("book.lang_both"), code: "eng+ara"},
                     {label: tx("book.lang_ar"), code: "ara"},
-                    {label: tx("book.lang_en"), code: "eng"}
+                    {label: tx("book.lang_en"), code: "eng"},
+                    {label: tx("book.lang_auto"), code: "auto"}
                 ]
             }
+            Label { text: tx("book.lang_auto_note"); visible: bookPageLanguage.currentValue === "auto"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             Label { text: tx("book.ocr_mode") }
             ComboBox {
                 id: bookOcrMode
@@ -2649,6 +2653,12 @@ ApplicationWindow {
                 text: tx("book.ocr_stats", [Math.round(bookEditorDlg.pageData.meanConfidence || 0),
                     bookEditorDlg.pageData.ocrWordCount || 0, bookEditorDlg.pageData.arabicWordCount || 0,
                     bookEditorDlg.pageData.latinWordCount || 0])
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookEditorDlg.pageData.autoLanguage
+                text: tx(bookEditorDlg.pageData.ocrLanguage === "ara+eng" ? "book.lang_priority_ar" : "book.lang_priority_en")
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }

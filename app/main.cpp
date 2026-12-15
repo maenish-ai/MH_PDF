@@ -732,6 +732,11 @@ int main(int argc, char *argv[])
         if (!BookProject::orientationFromOsd(QStringLiteral("Rotate: 90\nRotate: 180\nOrientation confidence: 30\n")).isEmpty() ||
             !BookProject::orientationFromOsd(QStringLiteral("Rotate: 90\nOrientation confidence: 30\nOrientation confidence: 31\n")).isEmpty())
             return EXIT_FAILURE;
+        if (BookProject::bilingualOrderFromOsd(QStringLiteral("Script: Arabic\nScript confidence: 17.5\n"))!=QStringLiteral("ara+eng") ||
+            BookProject::bilingualOrderFromOsd(QStringLiteral("Script: Arabic\nScript confidence: 2.1\n"))!=QStringLiteral("eng+ara") ||
+            BookProject::bilingualOrderFromOsd(QStringLiteral("Script: Arabic\nScript: Latin\nScript confidence: 30\n"))!=QStringLiteral("eng+ara") ||
+            BookProject::bilingualOrderFromOsd(QStringLiteral("Script: Latin\nScript confidence: 30\n"))!=QStringLiteral("eng+ara"))
+            return EXIT_FAILURE;
         QJsonArray columns;
         for (int row=0;row<2;++row) for (int col=0;col<2;++col)
             columns.append(QJsonObject{{QStringLiteral("type"),QStringLiteral("paragraph")},

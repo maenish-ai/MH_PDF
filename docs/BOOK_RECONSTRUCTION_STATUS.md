@@ -381,3 +381,9 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Preflight existing page records on whole-book resume; reject malformed identity/layout and unsafe record or preview paths. Recover a missing original preview by rendering the retained source without rewriting OCR, reviewed text, layout or edit history. Resume progress counts restored pages; existing processed previews are not repaired by this operation. This is not arbitrary crash recovery or concurrency protection.
 - Share exact page-record identity/layout validation across page retrieval, search and review queue. Persist conservative Arabic/Latin/mixed/uncertain script evidence based on recognized words and display it in both UI languages. Script evidence is descriptive and does not automatically change the recognition language; general language identification remains open.
 - Add native regressions for missing-preview recovery preserving the record, malformed fractional page identity refusal and script classification boundaries. Static verification pending native CI.
+
+
+## Automatic bilingual recognition priority
+
+- Add an opt-in automatic language priority for new PDF/photo/ZIP book projects and explicit page reruns. A bounded local Tesseract OSD script report may prioritize Arabic before English; both models stay active. Ambiguous, missing or duplicate script fields fall back to the established English-first bilingual order. Save the actual model order and automatic mode on each page; preserve manual overrides on reruns. Existing project settings persist through resume. Both language files are required. This is script-based model ordering, not general language identification or a measured accuracy improvement.
+- Add bilingual controls and effective-order feedback, plus native parser fixtures for clear Arabic, Latin, low confidence and contradictory reports. Source checks performed; native and real-book validation pending.
