@@ -284,6 +284,38 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         painter.drawText(QPoint(80,100),QStringLiteral("Embedded native text 123"));
         painter.end();
     }
+    if (tools.providers().value(QStringLiteral("qpdf")).toBool()) {
+        const QString selectionSource=dir.filePath(QStringLiteral("selection-input.pdf"));
+        const QString selectionOutput=dir.filePath(QStringLiteral("selection-output.pdf"));
+        {
+            QPdfWriter writer(selectionSource);
+            writer.setResolution(72);
+            QPainter painter(&writer);
+            if (!painter.isActive()) return false;
+            for (int page=1;page<=3;++page) {
+                if (page>1 && !writer.newPage()) return false;
+                painter.drawText(QPoint(80,100),QStringLiteral("Selection text page %1").arg(page));
+            }
+            painter.end();
+        }
+        const QString sourceHash=BookProject::sourceDigest(selectionSource);
+        if (sourceHash.isEmpty() ||
+            tools.selectPdfPages(selectionSource,selectionSource,QStringLiteral("1")) ||
+            !tools.selectPdfPages(selectionSource,selectionOutput,QStringLiteral("3,1"))) return false;
+        {
+            QPdfDocument selected;
+            if (selected.load(selectionOutput)!=QPdfDocument::Error::None ||
+                selected.pageCount()!=2 ||
+                !selected.getAllText(0).text().contains(QStringLiteral("Selection text page 3")) ||
+                !selected.getAllText(1).text().contains(QStringLiteral("Selection text page 1"))) return false;
+        }
+        const QString outputHash=BookProject::sourceDigest(selectionOutput);
+        if (outputHash.isEmpty() ||
+            tools.selectPdfPages(selectionSource,selectionOutput,QStringLiteral("2,2")) ||
+            tools.selectPdfPages(selectionSource,selectionOutput,QStringLiteral("4")) ||
+            BookProject::sourceDigest(selectionOutput)!=outputHash ||
+            BookProject::sourceDigest(selectionSource)!=sourceHash) return false;
+    }
     QTemporaryDir embeddedProject,manualProject;
     const QString manualSource=dir.filePath(QStringLiteral("manual-input.pdf"));
     if (!embeddedProject.isValid() || !manualProject.isValid() ||
