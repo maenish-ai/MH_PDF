@@ -973,11 +973,14 @@ bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QStr
 
 namespace BookProject {
 QJsonObject readObject(const QString &path) {
+    const QFileInfo info(path);
     QFile file(path);
-    if (QFileInfo(path).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size() > maxPageBytes)
-        return {};
+    if (!info.isFile() || info.isSymLink() || !file.open(QIODevice::ReadOnly) ||
+        file.size()<=0 || file.size()>maxPageBytes) return {};
+    const QByteArray bytes=file.read(maxPageBytes+1);
+    if (bytes.size()>maxPageBytes || !file.atEnd() || file.error()!=QFileDevice::NoError) return {};
     QJsonParseError error;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &error);
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &error);
     return error.error == QJsonParseError::NoError && doc.isObject() ? doc.object() : QJsonObject{};
 }
 bool writeObject(const QString &path, const QJsonObject &object) {
