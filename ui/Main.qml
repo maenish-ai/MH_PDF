@@ -424,6 +424,10 @@ ApplicationWindow {
             bookSearchDlg.searchResults = results
             bookSearchDlg.open()
         }
+        function onBookAuditReady(results) {
+            bookAuditDlg.auditResults = results
+            bookAuditDlg.open()
+        }
         function onBookReviewReady(pages) {
             bookReviewDlg.pages = pages
             bookReviewDlg.open()
@@ -1728,6 +1732,46 @@ ApplicationWindow {
         footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookSearchDlg.close() } }
     }
     Dialog {
+        id: bookAuditDlg
+        property var auditResults: ({})
+        title: tx("book.audit")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 650)
+        height: Math.min(win.height - 50, 550)
+        standardButtons: Dialog.NoButton
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.audit_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx(bookAuditDlg.auditResults.sourceValid ? "book.audit_source_ok" : "book.audit_source_bad"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label {
+                text: tx("book.audit_counts", [bookAuditDlg.auditResults.recognized || 0,
+                    bookAuditDlg.auditResults.total || 0, bookAuditDlg.auditResults.missing || 0,
+                    bookAuditDlg.auditResults.invalid || 0])
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label { text: tx("book.audit_limit"); visible: !!bookAuditDlg.auditResults.truncated }
+            ListView {
+                id: bookAuditList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookAuditDlg.auditResults.issues || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: bookAuditList.width
+                    text: (modelData.index + 1) + " — " + tx(modelData.reason)
+                    onClicked: {
+                        bookEditorDlg.loadPage(modelData.index)
+                        bookAuditDlg.close()
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookAuditDlg.close() } }
+    }
+    Dialog {
         id: bookReviewDlg
         property var pages: []
         title: tx("book.review_queue")
@@ -2132,6 +2176,11 @@ ApplicationWindow {
                 Label { text: tx("book.progress", [bookEditorDlg.index + 1, bookEditorDlg.total]) }
                 Button { text: tx("book.next"); enabled: bookEditorDlg.index + 1 < bookEditorDlg.total; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index + 1) }
                 Label { text: tx("book.low", [bookEditorDlg.pageData.lowConfidence || 0]) }
+                Button {
+                    text: tx("book.audit")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) pdfTools.startBookAudit(bookEditorDlg.folder) }
+                }
                 Button {
                     text: tx("book.review_queue")
                     enabled: !pdfTools.busy

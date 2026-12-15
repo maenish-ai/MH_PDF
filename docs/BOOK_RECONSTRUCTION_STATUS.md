@@ -227,6 +227,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Export Word heading styles and outline levels with a styles part and relationship, XHTML semantic heading tags and stable anchors, EPUB contents links to actual saved headings (page link fallback), Qt document heading levels.
 - Extend native region fixture and independent package assertions for heading style and EPUB navigation. No claim of full nested TOC, external Office/EPUB reader validation or automatically detected heading hierarchy. Native CI pending.
 
+## Batch 34: read-only project integrity inspection
+
+- Asynchronously verify the active source digest, saved page record identity and layout validity, original and referenced processed preview headers. Distinguish unrecognized pages from invalid records; show counts and first 500 affected pages with navigation.
+- No automatic repair or file modification. Header readability does not prove complete image decoding, original-photo archive integrity, or OCR accuracy.
+- Native fixture checks intact project and detects a deliberately invalid page index before restoring the test fixture. Native CI pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

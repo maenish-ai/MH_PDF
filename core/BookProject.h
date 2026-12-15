@@ -25,6 +25,7 @@ QImage flattenBow(const QImage &source, int percent);
 bool writePreview(const QString &path, const QImage &image);
 QVariantMap page(const QString &folder, int index);
 QVariantList reviewQueue(const QString &folder);
+QVariantMap auditProject(const QString &folder);
 QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSensitive);
 bool markReviewed(const QString &folder, int index, bool reviewed);
 bool addFigure(const QString &folder, int index, const QVariantList &rect);

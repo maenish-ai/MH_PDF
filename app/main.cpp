@@ -532,6 +532,20 @@ int main(int argc, char *argv[])
             if (value.toMap().value(QStringLiteral("index")).toInt() == 0 &&
                 value.toMap().value(QStringLiteral("cropped")).toBool()) cropFlagged = true;
         if (!cropFlagged) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_PROJECT_AUDIT"));
+        const QVariantMap validAudit = BookProject::auditProject(cropProject);
+        if (!validAudit.value(QStringLiteral("sourceValid")).toBool() ||
+            validAudit.value(QStringLiteral("recognized")).toInt() != 2 ||
+            validAudit.value(QStringLiteral("invalid")).toInt() != 0) return EXIT_FAILURE;
+        const QString auditRecordPath = BookProject::pagePath(cropProject,1,QStringLiteral("json"));
+        const QJsonObject savedAuditRecord = BookProject::readObject(auditRecordPath);
+        QJsonObject damaged = savedAuditRecord;
+        damaged.insert(QStringLiteral("index"),999);
+        if (!BookProject::writeObject(auditRecordPath,damaged)) return EXIT_FAILURE;
+        const QVariantMap damagedAudit = BookProject::auditProject(cropProject);
+        if (damagedAudit.value(QStringLiteral("invalid")).toInt() != 1 ||
+            damagedAudit.value(QStringLiteral("recognized")).toInt() != 1 ||
+            !BookProject::writeObject(auditRecordPath,savedAuditRecord)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_CONTINUOUS_FLOW"));
         if (!tools.saveBookPage(cropProject,0,QStringLiteral("First source page")) ||
             !tools.saveBookPage(cropProject,1,QStringLiteral("Second source page"))) return EXIT_FAILURE;

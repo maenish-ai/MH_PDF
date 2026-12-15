@@ -1200,6 +1200,13 @@ bool PdfToolsService::startBookSearch(const QString &folder, const QString &need
         emit bookSearchReady(result);
     });
 }
+bool PdfToolsService::startBookAudit(const QString &folder) {
+    return beginAsync(QStringLiteral("bookAudit"), [this, folder] {
+        const QVariantMap result = BookProject::auditProject(normalizePath(folder));
+        if (result.isEmpty()) { fail(QStringLiteral("book.error.folder")); return; }
+        emit bookAuditReady(result);
+    });
+}
 bool PdfToolsService::startBookReviewQueue(const QString &folder) {
     return beginAsync(QStringLiteral("bookReview"), [this, folder] {
         const QString path = normalizePath(folder);

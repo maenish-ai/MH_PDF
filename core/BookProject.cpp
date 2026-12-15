@@ -1204,6 +1204,70 @@ QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSe
     return {{QStringLiteral("hits"), hits}, {QStringLiteral("truncated"), truncated},
             {QStringLiteral("recognized"), recognized}, {QStringLiteral("total"), count}};
 }
+QVariantMap auditProject(const QString &folder) {
+    const QJsonObject project = manifest(folder);
+    if (project.isEmpty() || QFileInfo(folder).isSymLink()) return {};
+    const int count = project.value(QStringLiteral("pageCount")).toInt();
+    const QString source = projectSource(folder, project);
+    const QFileInfo sourceFile(source);
+    const QString expected = project.value(QStringLiteral("sha256")).toString();
+    const bool sourceValid = !source.isEmpty() && sourceFile.isFile() && !sourceFile.isSymLink() &&
+        sourceFile.size() > 0 && sourceFile.size() <= 8LL*1024*1024*1024 &&
+        QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(expected).hasMatch() &&
+        sourceDigest(source) == expected;
+    int missing = 0, invalid = 0, recognized = 0;
+    QVariantList issues;
+    auto addIssue = [&issues](int index, const QString &reason) {
+        if (issues.size() < 500)
+            issues.append(QVariantMap{{QStringLiteral("index"),index},{QStringLiteral("reason"),reason}});
+    };
+    auto readableImage = [](const QString &path) {
+        const QFileInfo file(path);
+        if (!file.isFile() || file.isSymLink()) return false;
+        QImageReader reader(path);
+        const QSize size = reader.size();
+        return size.isValid() && qint64(size.width()) * size.height() <= 64000000 && reader.canRead();
+    };
+    for (int index = 0; index < count; ++index) {
+        const QString recordPath = pagePath(folder,index,QStringLiteral("json"));
+        const QFileInfo recordFile(recordPath);
+        if (!recordFile.exists() && !recordFile.isSymLink()) {
+            ++missing;
+            addIssue(index, QStringLiteral("book.audit_missing"));
+            continue;
+        }
+        const QJsonObject record = readObject(recordPath);
+        if (!record.value(QStringLiteral("index")).isDouble() ||
+            record.value(QStringLiteral("index")).toDouble() != index ||
+            !record.value(QStringLiteral("text")).isString() ||
+            (record.contains(QStringLiteral("layout")) &&
+             (!record.value(QStringLiteral("layout")).isArray() || !BookLayout::valid(record.value(QStringLiteral("layout")).toArray())))) {
+            ++invalid;
+            addIssue(index, QStringLiteral("book.audit_record"));
+            continue;
+        }
+        if (!readableImage(pagePath(folder,index,QStringLiteral("png")))) {
+            ++invalid;
+            addIssue(index, QStringLiteral("book.audit_preview"));
+            continue;
+        }
+        const QString processed = record.value(QStringLiteral("processedFile")).toString();
+        if (!processed.isEmpty()) {
+            const QString pattern = QStringLiteral("^page-%1\\.processed-[a-f0-9-]{36}\\.png$").arg(index+1,6,10,QLatin1Char('0'));
+            if (!QRegularExpression(pattern).match(processed).hasMatch() ||
+                !readableImage(QDir(folder).filePath(processed))) {
+                ++invalid;
+                addIssue(index, QStringLiteral("book.audit_preview"));
+                continue;
+            }
+        }
+        ++recognized;
+    }
+    return {{QStringLiteral("sourceValid"),sourceValid},{QStringLiteral("total"),count},
+        {QStringLiteral("recognized"),recognized},{QStringLiteral("missing"),missing},
+        {QStringLiteral("invalid"),invalid},{QStringLiteral("issues"),issues},
+        {QStringLiteral("truncated"),missing+invalid>issues.size()}};
+}
 QVariantList reviewQueue(const QString &folder) {
     QVariantList result;
     const QJsonObject project = manifest(folder);
