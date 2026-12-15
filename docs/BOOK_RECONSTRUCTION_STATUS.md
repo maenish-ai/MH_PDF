@@ -361,3 +361,10 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Preserve reviewed paragraph styling and table structure on replacement when the independently reconstructed text exactly matches the plain-text result; otherwise retain the existing plain-text fallback and revision history.
 - Improve local proofreading suggestions for adjacent character transpositions; reject invalid confidence values and empty candidates, and deduplicate dictionary entries by Unicode NFC and case folding. No automatic correction.
 - Native regression assertions cover preflight rejection, formatting retention, case-folded dictionary deduplication and transposed spelling suggestions. Native CI pending.
+
+
+## Coordinated image enhancement and orientation safety
+
+- Add selectable robust grayscale contrast (percentile endpoints, bounded twofold gain, low-dynamic-range fallback) and mild color-preserving luminance sharpening (bounded per-channel offset and alpha retention). Persist new filter IDs through existing per-page OCR processing; bilingual controls explain that earlier grayscale cleanup cannot be reversed by the color filter. Source is unchanged. No measured OCR improvement claimed.
+- Reject oversized enhancement and cleanup rasters before allocating a converted image, keeping the existing 16-megapixel enhancement limit. Reject ambiguous duplicate orientation/confidence fields and embedded nulls in local OSD reports; retain manual orientation as fallback.
+- Native smoke covers contrast gain, flat input, color/alpha retention, unsupported filter IDs, unchanged source and ambiguous OSD. Native verification pending; full curved-page dewarping and automatic language recognition remain open.

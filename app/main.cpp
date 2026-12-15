@@ -502,6 +502,24 @@ int main(int argc, char *argv[])
         const QImage denoised = BookProject::enhanceScan(noisy, 1);
         const QImage thresholded = BookProject::enhanceScan(noisy, 3);
         const QImage sharpened = BookProject::enhanceScan(noisy, 2);
+        QImage faded(100,100,QImage::Format_Grayscale8);
+        for (int y = 0; y < faded.height(); ++y)
+            for (int x = 0; x < faded.width(); ++x) faded.scanLine(y)[x] = uchar(x < 50 ? 110 : 160);
+        const QImage contrasted = BookProject::enhanceScan(faded,4);
+        if (contrasted.isNull() || contrasted.constScanLine(20)[80]-contrasted.constScanLine(20)[20] <= 50 ||
+            faded.constScanLine(20)[20] != 110) return EXIT_FAILURE;
+        QImage flat(40,40,QImage::Format_Grayscale8);
+        flat.fill(125);
+        if (BookProject::enhanceScan(flat,4) != flat) return EXIT_FAILURE;
+        QImage chroma(40,40,QImage::Format_ARGB32);
+        chroma.fill(qRgba(130,100,80,180));
+        const QImage colorSharp = BookProject::enhanceScan(chroma,5);
+        if (colorSharp.isNull() || colorSharp.pixel(20,20) != chroma.pixel(20,20) ||
+            !BookProject::enhanceScan(chroma,6).isNull()) return EXIT_FAILURE;
+        chroma.setPixel(20,20,qRgba(160,130,110,180));
+        const QRgb enhancedPixel = BookProject::enhanceScan(chroma,5).pixel(20,20);
+        if (qRed(enhancedPixel) <= 160 || qRed(enhancedPixel)-qGreen(enhancedPixel) != 30 ||
+            qAlpha(enhancedPixel) != 180 || qRed(chroma.pixel(20,20)) != 160) return EXIT_FAILURE;
         if (denoised.isNull() || thresholded.isNull() || sharpened.isNull() ||
             denoised.constScanLine(10)[10] != 220 || denoised.constScanLine(50)[50] != 30 ||
             thresholded.constScanLine(50)[50] != 0 || thresholded.constScanLine(20)[20] != 255 ||
@@ -693,6 +711,9 @@ int main(int argc, char *argv[])
         if (osd.value(QStringLiteral("rotation")).toInt()!=90 ||
             !BookProject::orientationFromOsd(QStringLiteral("Rotate: 180\nOrientation confidence: 2.1\n")).isEmpty() ||
             !BookProject::orientationFromOsd(QStringLiteral("Rotate: 45\nOrientation confidence: 30\n")).isEmpty()) return EXIT_FAILURE;
+        if (!BookProject::orientationFromOsd(QStringLiteral("Rotate: 90\nRotate: 180\nOrientation confidence: 30\n")).isEmpty() ||
+            !BookProject::orientationFromOsd(QStringLiteral("Rotate: 90\nOrientation confidence: 30\nOrientation confidence: 31\n")).isEmpty())
+            return EXIT_FAILURE;
         QJsonArray columns;
         for (int row=0;row<2;++row) for (int col=0;col<2;++col)
             columns.append(QJsonObject{{QStringLiteral("type"),QStringLiteral("paragraph")},

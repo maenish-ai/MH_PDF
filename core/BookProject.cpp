@@ -1225,11 +1225,14 @@ QImage rectifyScan(const QImage &source, const QVariantList &corners) {
     return result;
 }
 QVariantMap orientationFromOsd(const QString &report) {
-    if (report.size()>8192) return {};
+    if (report.size()>8192 || report.contains(QChar(0))) return {};
     static const QRegularExpression rotation(QStringLiteral("^Rotate:[ \\t]*(0|90|180|270)[ \\t]*\\r?$"),QRegularExpression::MultilineOption);
     static const QRegularExpression confidence(QStringLiteral("^Orientation confidence:[ \\t]*([0-9]+(?:\\.[0-9]+)?)[ \\t]*\\r?$"),QRegularExpression::MultilineOption);
-    const auto r=rotation.match(report),c=confidence.match(report);
-    if (!r.hasMatch() || !c.hasMatch()) return {};
+    auto rotations = rotation.globalMatch(report);
+    auto confidences = confidence.globalMatch(report);
+    if (!rotations.hasNext() || !confidences.hasNext()) return {};
+    const auto r = rotations.next(), c = confidences.next();
+    if (rotations.hasNext() || confidences.hasNext()) return {};
     bool ok=false;
     const double score=c.captured(1).toDouble(&ok);
     if (!ok || !std::isfinite(score) || score<15 || score>10000) return {};
@@ -1275,14 +1278,63 @@ QImage flattenBow(const QImage &source, int percent) {
     return result;
 }
 QImage enhanceScan(const QImage &source, int mode) {
-    if (source.isNull() || mode < 0 || mode > 3) return {};
+    if (source.isNull() || mode < 0 || mode > 5) return {};
     if (mode == 0) return source;
+    if (qint64(source.width()) * source.height() > 16000000) return {};
+    // Mild luminance sharpening applies the same offset to each color
+    // channel, retaining chroma except where an output channel clips.
+    if (mode == 5) {
+        const QImage rgb = source.convertToFormat(QImage::Format_ARGB32);
+        QImage output(rgb.size(), QImage::Format_ARGB32);
+        if (rgb.isNull() || output.isNull()) return {};
+        const int w = rgb.width(), h = rgb.height();
+        for (int y = 0; y < h; ++y) {
+            const auto *row = reinterpret_cast<const QRgb *>(rgb.constScanLine(y));
+            const auto *above = reinterpret_cast<const QRgb *>(rgb.constScanLine(qMax(0,y-1)));
+            const auto *below = reinterpret_cast<const QRgb *>(rgb.constScanLine(qMin(h-1,y+1)));
+            auto *out = reinterpret_cast<QRgb *>(output.scanLine(y));
+            for (int x = 0; x < w; ++x) {
+                const QRgb p = row[x];
+                const int center = qGray(p);
+                const int neighbors = qGray(row[qMax(0,x-1)]) + qGray(row[qMin(w-1,x+1)])
+                    + qGray(above[x]) + qGray(below[x]);
+                const int delta = qBound(-32, (4*center-neighbors)/8, 32);
+                out[x] = qRgba(qBound(0,qRed(p)+delta,255), qBound(0,qGreen(p)+delta,255),
+                    qBound(0,qBlue(p)+delta,255), qAlpha(p));
+            }
+        }
+        return output;
+    }
     const QImage gray = source.convertToFormat(QImage::Format_Grayscale8);
-    if (gray.isNull() || qint64(gray.width()) * gray.height() > 16000000) return {};
+    if (gray.isNull()) return {};
     const int w = gray.width(), h = gray.height();
     QImage output(gray.size(), QImage::Format_Grayscale8);
     if (output.isNull()) return {};
-    if (mode == 1) {
+    if (mode == 4) {
+        // Robust grayscale contrast: ignore the darkest/lightest 1%,
+        // refuse nearly flat images, and use a bounded gain.
+        qint64 histogram[256]{};
+        const qint64 count = qint64(w) * h;
+        for (int y = 0; y < h; ++y) {
+            const uchar *row = gray.constScanLine(y);
+            for (int x = 0; x < w; ++x) ++histogram[row[x]];
+        }
+        const qint64 tail = count / 100;
+        int lo = 0, hi = 255;
+        qint64 sum = histogram[0];
+        while (lo < 255 && sum <= tail) sum += histogram[++lo];
+        sum = histogram[255];
+        while (hi > 0 && sum <= tail) sum += histogram[--hi];
+        if (hi - lo < 24) return gray;
+        const double gain = qMin(2.0, 255.0 / (hi-lo));
+        const double midpoint = (hi+lo)/2.0;
+        for (int y = 0; y < h; ++y) {
+            const uchar *in = gray.constScanLine(y);
+            uchar *out = output.scanLine(y);
+            for (int x = 0; x < w; ++x)
+                out[x] = uchar(qBound(0,qRound(127.5 + (in[x]-midpoint)*gain),255));
+        }
+    } else if (mode == 1) {
         // Median of 3x3 pixels: isolated speckle reduction, opt-in only.
         for (int y = 0; y < h; ++y) {
             uchar *out = output.scanLine(y);
@@ -1338,7 +1390,7 @@ QImage enhanceScan(const QImage &source, int mode) {
     return output;
 }
 QImage cleanScan(const QImage &source) {
-    if (source.isNull()) return {};
+    if (source.isNull() || qint64(source.width()) * source.height() > 16000000) return {};
     const QImage gray = source.convertToFormat(QImage::Format_Grayscale8);
     if (gray.isNull()) return {};
     // Estimate illumination with the 85th percentile of each local tile.

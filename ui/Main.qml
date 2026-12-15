@@ -2134,7 +2134,7 @@ ApplicationWindow {
             ComboBox {
                 id: bookEnhance
                 Layout.fillWidth: true
-                model: [tx("book.ocr_keep"), tx("book.enhance_none"), tx("book.enhance_denoise"), tx("book.enhance_sharp"), tx("book.enhance_binary")]
+                model: [tx("book.ocr_keep"), tx("book.enhance_none"), tx("book.enhance_denoise"), tx("book.enhance_sharp"), tx("book.enhance_binary"), tx("book.enhance_contrast"), tx("book.enhance_color_sharp")]
             }
             Label { text: tx("book.enhance_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             Label { text: tx("book.bow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }

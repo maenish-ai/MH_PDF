@@ -649,7 +649,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                existing.value(QStringLiteral("autoCrop")).toBool() != autoCrop) {
         fail(QStringLiteral("book.error.mismatch")); return false;
     }
-    if ((bow != 999 && (bow < -8 || bow > 8)) || enhancement < -1 || enhancement > 3 ||
+    if ((bow != 999 && (bow < -8 || bow > 8)) || enhancement < -1 || enhancement > 5 ||
         (rotation != -2 && rotation != -1 && rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270) ||
         (rotation == -2 && targetPage < 0) ||
         (resetCorners && (!corners.isEmpty() || targetPage < 0)) ||
@@ -694,7 +694,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 previous.value(QStringLiteral("corners")).toArray().toVariantList());
             const int selectedBow = bow == 999 ? qBound(-8, previous.value(QStringLiteral("bow")).toInt(), 8) : bow;
             const int storedEnhancement = previous.value(QStringLiteral("enhancement")).toInt();
-            const int selectedEnhancement = enhancement >= 0 ? enhancement : qBound(0, storedEnhancement, 3);
+            const int selectedEnhancement = enhancement >= 0 ? enhancement : qBound(0, storedEnhancement, 5);
             const int savedRotation = previous.value(QStringLiteral("rotation")).toInt();
             int selectedRotation = rotation >= 0 ? rotation :
                 (savedRotation == 90 || savedRotation == 180 || savedRotation == 270 ? savedRotation : 0);
