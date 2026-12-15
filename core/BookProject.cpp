@@ -686,7 +686,8 @@ int spreadSplitColumn(const QImage &source, int spreadOrder) {
     }
     return candidate < 0 ? center : qBound(1, qRound(double(candidate) * source.width() / w), source.width()-1);
 }
-bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained, const QVariantMap &settings) {
+bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained, const QVariantMap &settings, const std::function<bool()> &cancelled,
+                  const QHash<QString, QString> &entryNames) {
     retained.clear();
     if (inputs.isEmpty() || inputs.size() > 10000 || spreadOrder < 0 || spreadOrder > 4) return false;
     QDir project(folder);
@@ -695,6 +696,7 @@ bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOr
         QFileInfo(target).exists() || QFileInfo(target).isSymLink()) return false;
     qint64 total = 0;
     for (const QString &path : inputs) {
+        if (cancelled && cancelled()) return false;
         const QFileInfo info(path);
         if (!info.isFile() || !info.isReadable() || info.size() <= 0 ||
             info.size() > 256LL * 1024 * 1024 ||
@@ -713,6 +715,7 @@ bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOr
     qint64 copied = 0;
     int firstPage = 0;
     for (qsizetype i = 0; i < inputs.size(); ++i) {
+        if (cancelled && cancelled()) return false;
         const QString input = inputs.at(i);
         QImageReader probe(input);
         probe.setAutoTransform(true);
@@ -732,6 +735,7 @@ bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOr
         QCryptographicHash hash(QCryptographicHash::Sha256);
         qint64 fileBytes = 0;
         while (!source.atEnd()) {
+            if (cancelled && cancelled()) return false;
             const qint64 n = source.read(chunk.data(), chunk.size());
             if (n <= 0 || n > expected - fileBytes ||
                 n > 4LL * 1024 * 1024 * 1024 - copied ||
@@ -751,16 +755,18 @@ bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOr
         const bool split = spreadSplitColumn(image, spreadOrder) > 0;
         const int pages = split ? 2 : 1;
         entries.append(QJsonObject{{QStringLiteral("file"), name},
-            {QStringLiteral("name"), QFileInfo(input).fileName().left(512)},
+            {QStringLiteral("name"), entryNames.value(input, QFileInfo(input).fileName()).left(512)},
             {QStringLiteral("sha256"), QString::fromLatin1(hash.result().toHex())},
             {QStringLiteral("bytes"), double(fileBytes)},
             {QStringLiteral("firstPage"), firstPage}, {QStringLiteral("pages"), pages}});
         firstPage += pages;
         names.append(name);
     }
+    if (cancelled && cancelled()) return false;
     if (!writeObject(stage.filePath(QStringLiteral("index.json")),
             {{QStringLiteral("schema"), 1}, {QStringLiteral("spreadOrder"), spreadOrder},
              {QStringLiteral("photos"), entries}, {QStringLiteral("settings"), QJsonObject::fromVariantMap(settings)}})) return false;
+    if (cancelled && cancelled()) return false;
     if (!project.rename(QFileInfo(staging.path()).fileName(), QStringLiteral("originals"))) return false;
     staging.setAutoRemove(false);
     for (const QString &name : names) retained.append(QDir(target).filePath(name));

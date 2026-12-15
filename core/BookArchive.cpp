@@ -114,8 +114,10 @@ bool safeName(const QString &name) {
 
 namespace BookArchive {
 bool extractImages(const QString &archive, const QString &destination, QStringList &images,
-                   const std::function<bool()> &cancelled) {
+                   const std::function<bool()> &cancelled, QHash<QString, QString> *entryNames) {
     images.clear();
+    if (entryNames) entryNames->clear();
+    QHash<QString, QString> namesByPath;
     if (cancelled && cancelled()) return false;
     const QDir dir(destination);
     if (!QFileInfo(destination).isDir() || QFileInfo(destination).isSymLink() ||
@@ -201,9 +203,11 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
         const QSize size = probe.size();
         if (!probe.canRead() || size.isEmpty() ||
             qint64(size.width()) * size.height() > 64000000) return cleanup();
+        if (entryNames) namesByPath.insert(path, entry.name);
     }
     if (cancelled && cancelled()) return cleanup();
     images = completed;
+    if (entryNames) *entryNames = namesByPath;
     return true;
 }
 bool validSelection(const QStringList &available, const QStringList &ordered) {

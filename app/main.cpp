@@ -376,7 +376,10 @@ int main(int argc, char *argv[])
         QTemporaryDir destination;
         if (!destination.isValid()) return EXIT_FAILURE;
         QStringList images;
-        if (!BookArchive::extractImages(launchArguments.at(2), destination.path(), images) || images.size() != 2)
+        QHash<QString, QString> entryNames;
+        if (!BookArchive::extractImages(launchArguments.at(2), destination.path(), images, {}, &entryNames) || images.size() != 2 ||
+            entryNames.value(images.first()) != QStringLiteral("book/page2.png") ||
+            entryNames.value(images.last()) != QStringLiteral("book/page10.png"))
             return EXIT_FAILURE;
         if (!BookArchive::validSelection(images, {images.last(), images.first()}) ||
             !BookArchive::validSelection(images, {images.last()}) ||
@@ -399,6 +402,15 @@ int main(int argc, char *argv[])
             !cancelledImages.isEmpty() || !QDir(cancelled.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty())
             return EXIT_FAILURE;
         PdfToolsService tools;
+        const QVariantList inspected = tools.inspectBookImages(images, {}, entryNames);
+        if (inspected.size() != 2 || inspected.at(1).toMap().value(QStringLiteral("filenameGap")).toInt() != 7) return EXIT_FAILURE;
+        QTemporaryDir photoProject;
+        QStringList retained;
+        if (!photoProject.isValid() || BookProject::retainPhotos(images, photoProject.path(), 0, retained, {}, [] { return true; }, entryNames) ||
+            !retained.isEmpty() || !QDir(photoProject.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty()) return EXIT_FAILURE;
+        if (!BookProject::retainPhotos(images, photoProject.path(), 0, retained, {}, {}, entryNames)) return EXIT_FAILURE;
+        const QJsonArray retainedIndex = BookProject::readObject(photoProject.filePath(QStringLiteral("originals/index.json"))).value(QStringLiteral("photos")).toArray();
+        if (retainedIndex.size() != 2 || retainedIndex.first().toObject().value(QStringLiteral("name")).toString() != QStringLiteral("book/page2.png")) return EXIT_FAILURE;
         const QString path = destination.filePath(QStringLiteral("spread.pdf"));
         if (!tools.imagesToPdf(QStringList{images.at(1)}, path, 2)) return EXIT_FAILURE;
         QPdfDocument pdf;

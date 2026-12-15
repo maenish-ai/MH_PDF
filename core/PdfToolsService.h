@@ -5,6 +5,7 @@
 #include <QVariantMap>
 #include <QSize>
 #include <QStringList>
+#include <QHash>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -64,7 +65,8 @@ public:
     Q_INVOKABLE bool startCheckPdf(const QString &input);
     bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false, int targetPage = -1, const QVariantList &corners = QVariantList(), int segmentation = 0, int rotation = -1, bool resetCorners = false, int enhancement = -1, int bow = 999, bool autoCrop = false, const QString &pageLanguage = QString());
     Q_INVOKABLE bool startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean, bool autoCrop = false);
-    QVariantList inspectBookImages(const QStringList &images, const std::function<bool()> &cancelled = {});
+    QVariantList inspectBookImages(const QStringList &images, const std::function<bool()> &cancelled = {},
+                                  const QHash<QString, QString> &entryNames = {});
     Q_INVOKABLE bool startInspectBookImages(const QStringList &images);
     Q_INVOKABLE bool startInspectBookFolder(const QString &folder);
     Q_INVOKABLE bool startInspectBookZip(const QString &archive);
@@ -131,8 +133,10 @@ private:
     // Owned on the service/UI thread. Workers capture their own shared lifetime.
     std::shared_ptr<QTemporaryDir> m_archiveReview;
     QStringList m_archiveReviewImages;
+    QHash<QString, QString> m_archiveReviewNames;
     bool beginAsync(const QString &operation, std::function<void()> task);
     void finishAsync();
     bool batchOptimize(const QStringList &inputs, const QString &outputDirectory);
-    bool bookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false);
+    bool bookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false,
+                        const QHash<QString, QString> &entryNames = {});
 };

@@ -4,6 +4,8 @@
 #include <QVariantMap>
 #include <QStringList>
 #include <QImage>
+#include <QHash>
+#include <functional>
 
 namespace BookProject {
 QJsonObject readObject(const QString &path);
@@ -13,7 +15,8 @@ QJsonObject manifest(const QString &folder);
 QString sourceDigest(const QString &path);
 bool retainSource(const QString &input, const QString &folder, const QString &digest);
 bool publishSourceVersion(const QString &input, const QString &folder, const QString &name, const QString &digest);
-bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained, const QVariantMap &settings = {});
+bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained, const QVariantMap &settings = {},
+                  const std::function<bool()> &cancelled = {}, const QHash<QString, QString> &entryNames = {});
 QVariantMap pendingPhotoImport(const QString &folder);
 bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings);
 QString projectSource(const QString &folder, const QJsonObject &project);

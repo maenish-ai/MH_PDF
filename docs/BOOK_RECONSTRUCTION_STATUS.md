@@ -268,3 +268,9 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 
 - ZIP import now extracts once into an owned private temporary directory and opens the existing photo review dialog (reorder, remove, exact/similar duplicate and filename hints on generated names). Only a distinct subset of the exact staged paths is accepted; no arbitrary path substitution. Staging stays alive until the import worker completes, and cancellation/rejection releases it.
 - Native archive smoke checks permitted reorder/subset and rejection of empty, repeated and unknown paths. Existing direct ZIP import API remains available. Source archive is unchanged. Generated filenames do not preserve original entry names in review; archive UI lifecycle and native tests still require verification.
+
+## Batch 41: archive provenance and cancellable photo retention
+
+- Preserve validated archive entry names as display metadata and in the retained photo index, never as output paths. Filename gaps use original entry names and distinguish different parent folders. Reject oversized photos before inspection thumbnail decoding.
+- Observe cancellation while validating and streaming original-photo retention; an interrupted unpublished staging directory is removed, while a published original set remains recoverable. Decoding an individual image or PDF generation is not immediately interruptible.
+- Native archive smoke checks entry-name mapping, filename gap, pre-cancel cleanup and preserved provenance. Native verification pending.
