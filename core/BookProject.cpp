@@ -1224,6 +1224,17 @@ QImage rectifyScan(const QImage &source, const QVariantList &corners) {
     if (!painter.end()) return {};
     return result;
 }
+QVariantMap orientationFromOsd(const QString &report) {
+    if (report.size()>8192) return {};
+    static const QRegularExpression rotation(QStringLiteral("^Rotate:[ \\t]*(0|90|180|270)[ \\t]*\\r?$"),QRegularExpression::MultilineOption);
+    static const QRegularExpression confidence(QStringLiteral("^Orientation confidence:[ \\t]*([0-9]+(?:\\.[0-9]+)?)[ \\t]*\\r?$"),QRegularExpression::MultilineOption);
+    const auto r=rotation.match(report),c=confidence.match(report);
+    if (!r.hasMatch() || !c.hasMatch()) return {};
+    bool ok=false;
+    const double score=c.captured(1).toDouble(&ok);
+    if (!ok || !std::isfinite(score) || score<15 || score>10000) return {};
+    return {{QStringLiteral("rotation"),r.captured(1).toInt()},{QStringLiteral("confidence"),score}};
+}
 QImage rotateScan(const QImage &source, int degrees) {
     if (source.isNull() || (degrees != 0 && degrees != 90 && degrees != 180 && degrees != 270)) return {};
     if (degrees == 0) return source;
@@ -1591,14 +1602,15 @@ QVariantList reviewQueue(const QString &folder) {
         const int low = processed ? qMax(0, record.value(QStringLiteral("lowConfidence")).toInt()) : 0;
         const bool empty = processed && record.value(QStringLiteral("text")).toString().trimmed().isEmpty();
         const bool cropped = processed && record.value(QStringLiteral("autoCropApplied")).toBool();
+        const bool orientationReview=processed && record.value(QStringLiteral("orientationReview")).toBool();
         bool inferredTable = false;
         if (processed)
             for (const QJsonValue &region : record.value(QStringLiteral("layout")).toArray())
                 if (region.toObject().value(QStringLiteral("inferred")).toBool()) inferredTable = true;
-        if (!processed || (!reviewed && (low > 0 || empty || cropped || inferredTable)))
+        if (!processed || (!reviewed && (low > 0 || empty || cropped || inferredTable || orientationReview)))
             result.append(QVariantMap{{QStringLiteral("index"), i}, {QStringLiteral("processed"), processed},
                 {QStringLiteral("low"), low}, {QStringLiteral("empty"), empty}, {QStringLiteral("cropped"), cropped},
-                {QStringLiteral("inferredTable"), inferredTable}});
+                {QStringLiteral("inferredTable"), inferredTable},{QStringLiteral("orientationReview"),orientationReview}});
     }
     return result;
 }

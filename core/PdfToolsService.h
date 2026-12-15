@@ -63,17 +63,17 @@ public:
     Q_INVOKABLE bool startOcrToSearchablePdf(const QString &input, const QString &output, const QString &languages = QStringLiteral("eng+ara"), int dpi = 150, const QString &password = QString());
     Q_INVOKABLE bool startOfficeToPdf(const QString &input, const QString &outputDirectory);
     Q_INVOKABLE bool startCheckPdf(const QString &input);
-    bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false, int targetPage = -1, const QVariantList &corners = QVariantList(), int segmentation = 0, int rotation = -1, bool resetCorners = false, int enhancement = -1, int bow = 999, bool autoCrop = false, const QString &pageLanguage = QString());
-    Q_INVOKABLE bool startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean, bool autoCrop = false);
+    bool recognizeBook(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean = false, int targetPage = -1, const QVariantList &corners = QVariantList(), int segmentation = 0, int rotation = -1, bool resetCorners = false, int enhancement = -1, int bow = 999, bool autoCrop = false, const QString &pageLanguage = QString(), bool autoOrientation = false);
+    Q_INVOKABLE bool startBookOcr(const QString &input, const QString &folder, const QString &languages, int dpi, bool clean, bool autoCrop = false, bool autoOrientation = false);
     QVariantList inspectBookImages(const QStringList &images, const std::function<bool()> &cancelled = {},
                                   const QHash<QString, QString> &entryNames = {});
     Q_INVOKABLE bool startInspectBookImages(const QStringList &images);
     Q_INVOKABLE bool startInspectBookFolder(const QString &folder);
     Q_INVOKABLE bool startInspectBookZip(const QString &archive);
     Q_INVOKABLE void discardBookZipReview();
-    Q_INVOKABLE bool startBookFromReviewedZip(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false);
-    Q_INVOKABLE bool startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false);
-    Q_INVOKABLE bool startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false);
+    Q_INVOKABLE bool startBookFromReviewedZip(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false, bool autoOrientation = false);
+    Q_INVOKABLE bool startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false, bool autoOrientation = false);
+    Q_INVOKABLE bool startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false, bool autoOrientation = false);
     Q_INVOKABLE bool resumeBook(const QString &folder);
     bool appendBookPdf(const QString &folder, const QString &input);
     Q_INVOKABLE bool startAppendBookPdf(const QString &folder, const QString &input);
@@ -100,6 +100,7 @@ public:
     Q_INVOKABLE bool markBookReviewed(const QString &folder, int page, bool reviewed);
     Q_INVOKABLE bool saveBookPage(const QString &folder, int page, const QString &text);
     Q_INVOKABLE bool saveBookLayout(const QString &folder, int page, const QVariantList &regions);
+    Q_INVOKABLE QVariantList proposeBookColumns(const QVariantList &regions, bool rightFirst) const;
     Q_INVOKABLE QVariantList bookExportOrder(const QString &folder) const;
     Q_INVOKABLE bool saveBookExportOrder(const QString &folder, const QVariantList &order);
     Q_INVOKABLE bool saveBookMetadata(const QString &folder, const QVariantMap &metadata);
@@ -150,5 +151,5 @@ private:
     void finishAsync();
     bool batchOptimize(const QStringList &inputs, const QString &outputDirectory);
     bool bookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false,
-                        const QHash<QString, QString> &entryNames = {});
+                        const QHash<QString, QString> &entryNames = {}, bool autoOrientation = false);
 };

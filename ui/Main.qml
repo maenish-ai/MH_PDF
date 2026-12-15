@@ -1179,6 +1179,8 @@ ApplicationWindow {
             SpinBox { id: bookDpi; from: 100; to: 300; stepSize: 50; value: 300; editable: true }
             CheckBox { id: bookClean; text: tx("book.clean"); checked: true }
             Label { text: tx("book.clean_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            CheckBox { id: bookOrientationAuto; text: tx("book.orientation_auto"); checked: false }
+            Label { text: tx("book.orientation_note"); visible: bookOrientationAuto.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             CheckBox { id: bookAutoCrop; text: tx("book.auto_crop"); checked: false }
             Label { text: tx("book.auto_crop_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             ComboBox {
@@ -1342,9 +1344,9 @@ ApplicationWindow {
         onAccepted: {
             bookProgressText = ""
             if (bookInputMode === "archive")
-                pdfTools.startBookFromReviewedZip(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked)
+                pdfTools.startBookFromReviewedZip(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked)
             else
-                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked)
+                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked)
             bookInputImages = []
             bookInputArchive = ""
         }
@@ -1359,7 +1361,7 @@ ApplicationWindow {
         title: tx("book.create_folder")
         onAccepted: {
             bookProgressText = ""
-            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), bookLanguage.currentValue, bookDpi.value, bookClean.checked, bookAutoCrop.checked)
+            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), bookLanguage.currentValue, bookDpi.value, bookClean.checked, bookAutoCrop.checked, bookOrientationAuto.checked)
         }
     }
     FolderDialog {
@@ -2081,6 +2083,7 @@ ApplicationWindow {
                     required property var modelData
                     width: bookReviewList.width
                     text: (modelData.index + 1) + " — " + (!modelData.processed ? tx("book.not_processed") :
+                          modelData.orientationReview ? tx("book.orientation_review") :
                           modelData.cropped ? tx("book.auto_crop_review") :
                           modelData.empty ? tx("book.review_empty") :
                           modelData.inferredTable ? tx("book.review_inferred_table") : tx("book.low", [modelData.low]))
@@ -2125,7 +2128,7 @@ ApplicationWindow {
             ComboBox {
                 id: bookRotation
                 Layout.fillWidth: true
-                model: [tx("book.ocr_keep"), "0°", "90°", "180°", "270°"]
+                model: [tx("book.ocr_keep"), "0°", "90°", "180°", "270°", tx("book.orientation_auto")]
             }
             Label { text: tx("book.enhancement") }
             ComboBox {
@@ -2152,7 +2155,7 @@ ApplicationWindow {
         }
         onAccepted: {
             var modes = [0, 3, 6, 11]
-            var rotations = [-1, 0, 90, 180, 270]
+            var rotations = [-1, 0, 90, 180, 270, -2]
             if (bookEditorDlg.savePage() && requireProvider("tesseract") &&
                 pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1, keepBookBow.checked ? 999 : bookBow.value, bookPageLanguage.currentValue))
                 bookEditorDlg.close()
@@ -2302,6 +2305,13 @@ ApplicationWindow {
             if (index >= 0) loadRegion(index)
             else regionText.text = ""
         }
+        function proposeColumns(rightFirst) {
+            saveRegion()
+            var result=pdfTools.proposeBookColumns(regions,rightFirst)
+            if (!result.length) { columnFeedback.text=tx("book.columns_unavailable"); return }
+            columnFeedback.text=tx("book.columns_proposed")
+            changeRegions(result,0)
+        }
         function moveRegion(delta) {
             var next = selectedRegion + delta
             if (selectedRegion < 0 || next < 0 || next >= regions.length) return
@@ -2328,6 +2338,7 @@ ApplicationWindow {
             changeRegions(rows, Math.min(selectedRegion, rows.length - 1))
         }
         function begin(data) {
+            columnFeedback.text = ""
             selectedRegion = -1
             regions = JSON.parse(JSON.stringify(data))
             regionPicker.currentIndex = regions.length ? 0 : -1
@@ -2357,7 +2368,10 @@ ApplicationWindow {
                 Button { text: tx("book.move_up"); enabled: bookLayoutDlg.selectedRegion > 0; onClicked: bookLayoutDlg.moveRegion(-1) }
                 Button { text: tx("book.move_down"); enabled: bookLayoutDlg.selectedRegion >= 0 && bookLayoutDlg.selectedRegion + 1 < bookLayoutDlg.regions.length; onClicked: bookLayoutDlg.moveRegion(1) }
                 Button { text: tx("book.remove_region"); enabled: bookLayoutDlg.regions.length > 1 && bookLayoutDlg.selectedRegion >= 0; onClicked: bookLayoutDlg.removeRegion() }
+                Button { text: tx("book.columns_ltr"); enabled: bookLayoutDlg.regions.length>=4; onClicked: bookLayoutDlg.proposeColumns(false) }
+                Button { text: tx("book.columns_rtl"); enabled: bookLayoutDlg.regions.length>=4; onClicked: bookLayoutDlg.proposeColumns(true) }
             }
+            Label { id: columnFeedback; text: ""; visible: text.length>0; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             ComboBox {
                 id: kindBox
                 Layout.fillWidth: true
@@ -2624,6 +2638,7 @@ ApplicationWindow {
             anchors.fill: parent
             Label { text: tx("book.note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.auto_crop_review"); visible: !!bookEditorDlg.pageData.autoCropApplied && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.orientation_review"); visible: !!bookEditorDlg.pageData.orientationReview && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label {
                 visible: bookEditorDlg.pageData.meanConfidence !== undefined
                 text: tx("book.ocr_stats", [Math.round(bookEditorDlg.pageData.meanConfidence || 0),
@@ -2670,6 +2685,12 @@ ApplicationWindow {
                     }
                 }
                 CheckBox { id: showCleanBook; text: tx("book.cleaned_preview"); visible: !!bookEditorDlg.pageData.cleanPreview; checked: false }
+                CheckBox {
+                    id: showOcrBoxes
+                    text: tx("book.ocr_boxes")
+                    enabled: !!bookEditorDlg.pageData.ocrWidth && (!bookEditorDlg.pageData.cleanPreview || showCleanBook.checked)
+                    checked: false
+                }
                 Item { Layout.fillWidth: true }
                 Button { text: tx("book.save"); enabled: bookEditorDlg.dirty; onClicked: bookEditorDlg.savePage() }
                 Button { text: tx("book.layout_review"); enabled: !bookEditorDlg.dirty && bookEditorDlg.pageData.text !== undefined; onClicked: {
@@ -2752,6 +2773,7 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 Layout.fillWidth: true
                 Image {
+                    id: bookScanImage
                     Layout.fillHeight: true
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
@@ -2759,6 +2781,37 @@ ApplicationWindow {
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     cache: false
+                    Canvas {
+                        id: bookWordOverlay
+                        anchors.fill: parent
+                        visible: showOcrBoxes.checked && showOcrBoxes.enabled && bookScanImage.status===Image.Ready
+                        property var pageRecord: bookEditorDlg.pageData
+                        property real imageW: bookScanImage.paintedWidth
+                        property real imageH: bookScanImage.paintedHeight
+                        onPageRecordChanged: requestPaint()
+                        onImageWChanged: requestPaint()
+                        onImageHChanged: requestPaint()
+                        onVisibleChanged: requestPaint()
+                        onPaint: {
+                            var ctx=getContext("2d")
+                            ctx.clearRect(0,0,width,height)
+                            if (!visible || !pageRecord.ocrWidth || !pageRecord.ocrHeight) return
+                            var sx=imageW/pageRecord.ocrWidth, sy=imageH/pageRecord.ocrHeight
+                            var dx=(width-imageW)/2, dy=(height-imageH)/2
+                            var words=pageRecord.words || []
+                            ctx.strokeStyle="#d97706"
+                            ctx.lineWidth=1.5
+                            var drawn=0
+                            for (var i=0;i<words.length && drawn<2000;++i) {
+                                var w=words[i]
+                                if (w.confidence>=70 || w.width<=0 || w.height<=0 ||
+                                    w.x<0 || w.y<0 || w.x+w.width>pageRecord.ocrWidth ||
+                                    w.y+w.height>pageRecord.ocrHeight) continue
+                                ctx.strokeRect(dx+w.x*sx,dy+w.y*sy,w.width*sx,w.height*sy)
+                                ++drawn
+                            }
+                        }
+                    }
                 }
                 ScrollView {
                     Layout.fillHeight: true

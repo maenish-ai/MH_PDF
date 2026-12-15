@@ -663,6 +663,22 @@ int main(int argc, char *argv[])
         }
         for (const QJsonValue &region:BookLayout::analyze(nonnumeric,blankGrid))
             if (region.toObject().value(QStringLiteral("inferred")).toBool()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_ORIENTATION_COLUMNS"));
+        const auto osd=BookProject::orientationFromOsd(QStringLiteral("Orientation in degrees: 270\nRotate: 90\nOrientation confidence: 18.5\n"));
+        if (osd.value(QStringLiteral("rotation")).toInt()!=90 ||
+            !BookProject::orientationFromOsd(QStringLiteral("Rotate: 180\nOrientation confidence: 2.1\n")).isEmpty() ||
+            !BookProject::orientationFromOsd(QStringLiteral("Rotate: 45\nOrientation confidence: 30\n")).isEmpty()) return EXIT_FAILURE;
+        QJsonArray columns;
+        for (int row=0;row<2;++row) for (int col=0;col<2;++col)
+            columns.append(QJsonObject{{QStringLiteral("type"),QStringLiteral("paragraph")},
+                {QStringLiteral("text"),QStringLiteral("%1-%2").arg(col).arg(row)},
+                {QStringLiteral("x"),20+col*220},{QStringLiteral("y"),30+row*60},
+                {QStringLiteral("width"),140},{QStringLiteral("height"),40}});
+        const QJsonArray ltrColumns=BookLayout::proposeColumns(columns,false);
+        const QJsonArray rtlColumns=BookLayout::proposeColumns(columns,true);
+        if (BookLayout::toText(ltrColumns)!=QStringLiteral("0-0\n0-1\n1-0\n1-1") ||
+            BookLayout::toText(rtlColumns)!=QStringLiteral("1-0\n1-1\n0-0\n0-1") ||
+            !BookLayout::proposeColumns(BookLayout::plain(QStringLiteral("a\nb\nc\nd")),false).isEmpty()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_RECOGNIZE"));
         const QString folder = launchArguments.at(3);
         if (!tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150)) return EXIT_FAILURE;
@@ -682,7 +698,9 @@ int main(int argc, char *argv[])
             first.value(QStringLiteral("ocrWordCount")).toInt()!=first.value(QStringLiteral("words")).toList().size() ||
             first.value(QStringLiteral("meanConfidence")).toDouble()<0 ||
             first.value(QStringLiteral("meanConfidence")).toDouble()>100 ||
-            first.value(QStringLiteral("latinWordCount")).toInt()<1) return EXIT_FAILURE;
+            first.value(QStringLiteral("latinWordCount")).toInt()<1 ||
+            first.value(QStringLiteral("ocrWidth")).toInt()<1 ||
+            first.value(QStringLiteral("ocrHeight")).toInt()<1) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_REGION_OCR"));
         const QString originalRecordPath = BookProject::pagePath(folder,0,QStringLiteral("json"));
         const QJsonObject originalRecord = BookProject::readObject(originalRecordPath);

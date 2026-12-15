@@ -288,6 +288,49 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
     flush();
     return result;
 }
+QJsonArray proposeColumns(const QJsonArray &regions, bool rightFirst) {
+    if (regions.size()<4 || regions.size()>1000 || !valid(regions)) return {};
+    struct Box { QJsonObject region; QRect rect; };
+    QList<Box> boxes;
+    for (const QJsonValue &value:regions) {
+        const QJsonObject obj=value.toObject();
+        int coords[4];
+        int k=0;
+        for (const QString &key:{QStringLiteral("x"),QStringLiteral("y"),QStringLiteral("width"),QStringLiteral("height")}) {
+            const QJsonValue v=obj.value(key);
+            if (!v.isDouble() || v.toDouble()<0 || v.toDouble()>100000 || v.toDouble()!=v.toInt()) return {};
+            coords[k++]=v.toInt();
+        }
+        if (coords[2]<1 || coords[3]<1) return {};
+        boxes.append({obj,QRect(coords[0],coords[1],coords[2],coords[3])});
+    }
+    std::stable_sort(boxes.begin(),boxes.end(),[](const Box &a,const Box &b){return a.rect.left()<b.rect.left();});
+    int farRight=boxes.first().rect.right(), cut=0, bestGap=0;
+    QRect extent;
+    for (const Box &box:boxes) extent=extent.united(box.rect);
+    for (int i=1;i<boxes.size();++i) {
+        const int gap=boxes.at(i).rect.left()-farRight-1;
+        if (i>=2 && boxes.size()-i>=2 && gap>bestGap) {bestGap=gap;cut=i;}
+        farRight=qMax(farRight,boxes.at(i).rect.right());
+    }
+    if (cut==0 || bestGap<qMax(12,extent.width()/25)) return {};
+    QList<Box> left=boxes.mid(0,cut),right=boxes.mid(cut);
+    QRect l,r;
+    for (const Box &box:left) l=l.united(box.rect);
+    for (const Box &box:right) r=r.united(box.rect);
+    const int overlap=qMin(l.bottom(),r.bottom())-qMax(l.top(),r.top())+1;
+    if (overlap<qMin(l.height(),r.height())/2 || overlap<=0) return {};
+    auto byRow=[](const Box &a,const Box &b){
+        if (a.rect.top()!=b.rect.top()) return a.rect.top()<b.rect.top();
+        return a.rect.left()<b.rect.left();
+    };
+    std::stable_sort(left.begin(),left.end(),byRow);
+    std::stable_sort(right.begin(),right.end(),byRow);
+    QJsonArray result;
+    const auto append=[&](const QList<Box> &column){for (const Box &box:column) result.append(box.region);};
+    if (rightFirst) {append(right);append(left);} else {append(left);append(right);}
+    return result;
+}
 QJsonArray plain(const QString &text) {
     QJsonArray regions;
     for (const QString &line : text.split(QLatin1Char('\n')))
