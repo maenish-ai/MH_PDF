@@ -1904,6 +1904,30 @@ QImage enhanceScan(const QImage &source, int mode) {
     }
     return output;
 }
+QVariantMap scanFilterPreview(const QImage &source,int mode) {
+    if (source.isNull() || mode<0 || mode>9 ||
+        qint64(source.width())*source.height()>16000000) return {};
+    constexpr int maxSide=640;
+    const QImage before=(source.width()>maxSide || source.height()>maxSide)?
+        source.scaled(maxSide,maxSide,Qt::KeepAspectRatio,Qt::SmoothTransformation):source;
+    if (before.isNull()) return {};
+    const QImage after=enhanceScan(before,mode);
+    if (after.isNull() || after.size()!=before.size()) return {};
+    auto encoded=[](const QImage &image) {
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer,"PNG") ||
+            bytes.isEmpty() || bytes.size()>2*1024*1024) return QString();
+        return QStringLiteral("data:image/png;base64,")+QString::fromLatin1(bytes.toBase64());
+    };
+    const QString first=encoded(before),second=encoded(after);
+    if (first.isEmpty() || second.isEmpty()) return {};
+    return {{QStringLiteral("before"),first},{QStringLiteral("after"),second},
+        {QStringLiteral("beforeQuality"),scanQuality(before).toVariantMap()},
+        {QStringLiteral("afterQuality"),scanQuality(after).toVariantMap()},
+        {QStringLiteral("width"),before.width()},{QStringLiteral("height"),before.height()},
+        {QStringLiteral("mode"),mode},{QStringLiteral("changed"),before!=after}};
+}
 QImage cleanScan(const QImage &source) {
     if (source.isNull() || qint64(source.width()) * source.height() > 16000000) return {};
     const QImage gray = source.convertToFormat(QImage::Format_Grayscale8);

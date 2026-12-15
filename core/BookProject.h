@@ -39,6 +39,8 @@ QVariantMap orientationFromOsd(const QString &report);
 // Conservative script hint; both recognition languages remain enabled.
 QString bilingualOrderFromOsd(const QString &report);
 QImage enhanceScan(const QImage &source, int mode);
+// Read-only, bounded preview of one filter; geometry and project state unchanged.
+QVariantMap scanFilterPreview(const QImage &source,int mode);
 // Conservative estimate for a symmetric line bow; zero means no reliable correction.
 int suggestBow(const QImage &source);
 QImage flattenBow(const QImage &source, int percent);
