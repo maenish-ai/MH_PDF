@@ -432,6 +432,10 @@ ApplicationWindow {
             bookSearchDlg.searchResults = results
             bookSearchDlg.open()
         }
+        function onBookExportReadinessReady(results) {
+            bookExportCheckDlg.exportCheckResults=results
+            bookExportCheckDlg.open()
+        }
         function onBookAuditReady(results) {
             bookAuditDlg.auditResults = results
             bookAuditDlg.open()
@@ -1496,6 +1500,7 @@ ApplicationWindow {
             format = kind
             publication = ({})
             omitMargins.checked=false
+            requireReviewed.checked=false
             outputCount = pdfTools.bookExportOrder(bookEditorDlg.folder).length
             if (!outputCount) { bookOutputOrderDlg.begin(); return }
             rangeStart.value = 1
@@ -1512,6 +1517,13 @@ ApplicationWindow {
                 Label { text: tx("book.last_page") }
                 SpinBox { id: rangeEnd; from: 1; to: Math.max(1, bookExportOptions.outputCount); editable: true }
             }
+            Button {
+                text: tx("book.export_preflight")
+                visible: bookExportOptions.format!=="zip"
+                enabled: !pdfTools.busy && rangeStart.value<=rangeEnd.value
+                onClicked: pdfTools.startBookExportReadiness(bookEditorDlg.folder,rangeStart.value,rangeEnd.value)
+            }
+            CheckBox { id: requireReviewed; text: tx("book.require_reviewed"); visible: bookExportOptions.format!=="zip" }
             Button { text: tx("book.metadata"); visible: bookExportOptions.format !== "zip"; onClicked: bookMetadataDlg.open() }
             Button { text: tx("book.publication_options"); visible: bookExportOptions.word || bookExportOptions.webBook; onClicked: bookPublicationDlg.open() }
             CheckBox { id: exportProcessedImages; text: tx("book.export_processed_images"); visible: bookExportOptions.format === "zip"; checked: false }
@@ -1566,7 +1578,8 @@ ApplicationWindow {
                         orientation: bookExportOptions.paged && exportOrientation.currentIndex === 1 ? "landscape" : "portrait",
                         cleanEdition: exportCleanEdition.visible && exportCleanEdition.checked,
                         processedImages: exportProcessedImages.visible && exportProcessedImages.checked,
-                        omitMargins: omitMargins.visible && omitMargins.checked
+                        omitMargins: omitMargins.visible && omitMargins.checked,
+                        requireReviewed: requireReviewed.visible && requireReviewed.checked
                     }
                     var combined = bookExportDlg.bookExportSettings
                     var extra = bookExportOptions.publication
@@ -1577,6 +1590,61 @@ ApplicationWindow {
                 }
             }
             Button { text: tx("dialog.cancel"); onClicked: bookExportOptions.close() }
+        }
+    }
+    Dialog {
+        id: bookExportCheckDlg
+        property var exportCheckResults: ({})
+        title: tx("book.export_preflight")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width-50,650)
+        height: Math.min(win.height-50,580)
+        standardButtons: Dialog.Close
+        function reasonLabel(code) {
+            var keys={missing:"book.not_processed",invalid:"book.overview_invalid",
+                unreviewed:"book.overview_unreviewed",blank:"book.review_empty",
+                low:"book.preflight_low",staleLayout:"book.preflight_layout",
+                flagged:"book.preflight_flagged",processedMissing:"book.preflight_processed"}
+            return tx(keys[code] || "book.overview_invalid")
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.preflight_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label {
+                visible: bookExportCheckDlg.exportCheckResults.count!==undefined
+                text: visible?tx("book.preflight_counts",[bookExportCheckDlg.exportCheckResults.count,
+                    bookExportCheckDlg.exportCheckResults.reviewed,bookExportCheckDlg.exportCheckResults.missing,
+                    bookExportCheckDlg.exportCheckResults.invalid,bookExportCheckDlg.exportCheckResults.blank,
+                    bookExportCheckDlg.exportCheckResults.low,bookExportCheckDlg.exportCheckResults.staleLayout,
+                    bookExportCheckDlg.exportCheckResults.flagged,bookExportCheckDlg.exportCheckResults.processedMissing,
+                    bookExportCheckDlg.exportCheckResults.figurePages]):""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            ListView {
+                id: exportIssueList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookExportCheckDlg.exportCheckResults.issues || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: exportIssueList.width
+                    contentItem: Label {
+                        text: tx("book.overview_page",[modelData.source,modelData.output])+" — "+
+                            modelData.reasons.map(function(code){return bookExportCheckDlg.reasonLabel(code)}).join(" · ")
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                    }
+                    onClicked: {
+                        if (pdfTools.busy || !bookEditorDlg.savePage()) return
+                        bookExportCheckDlg.close()
+                        bookExportOptions.close()
+                        bookEditorDlg.loadPage(modelData.source-1)
+                    }
+                }
+            }
         }
     }
     Dialog {

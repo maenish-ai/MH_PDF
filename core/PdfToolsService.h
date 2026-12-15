@@ -111,6 +111,7 @@ public:
     Q_INVOKABLE bool saveBookExportOrder(const QString &folder, const QVariantList &order);
     Q_INVOKABLE bool saveBookMetadata(const QString &folder, const QVariantMap &metadata);
     Q_INVOKABLE bool startBookExport(const QString &folder, const QString &output, const QString &format, const QVariantMap &options);
+    Q_INVOKABLE bool startBookExportReadiness(const QString &folder,int first,int last);
     bool exportBook(const QString &folder, const QString &output, const QString &format, const QVariantMap &options = {});
     Q_INVOKABLE bool startBatchOptimize(const QStringList &inputs, const QString &outputDirectory);
 
@@ -123,6 +124,7 @@ signals:
     void bookMarginCandidatesReady(QVariantMap result);
     void bookPageOverviewReady(QVariantMap result);
     void bookAuditReady(QVariantMap results);
+    void bookExportReadinessReady(QVariantMap results);
     void bookSearchReady(QVariantMap results);
     void bookReplacementPreviewReady(QVariantMap results);
     void bookRegionReady(QString folder, int page, QString text);

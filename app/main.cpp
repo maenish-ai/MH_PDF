@@ -1277,6 +1277,26 @@ int main(int argc, char *argv[])
             tools.saveBookExportOrder(folder, {1, 1}) || tools.saveBookExportOrder(folder, {2}) ||
             tools.saveBookExportOrder(folder, {0.5}) || tools.bookExportOrder(folder) != originalOrder ||
             !tools.saveBookExportOrder(folder, {1})) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_EXPORT_PREFLIGHT"));
+        const QJsonObject beforePreflight=BookProject::readObject(BookProject::pagePath(folder,1,QStringLiteral("json")));
+        const QVariantMap readiness=BookProject::exportReadiness(folder,1,1);
+        if (readiness.value(QStringLiteral("count")).toInt()!=1 ||
+            readiness.value(QStringLiteral("invalid")).toInt()!=0 ||
+            readiness.value(QStringLiteral("missing")).toInt()!=0 ||
+            !BookProject::exportReadiness(folder,1,2).isEmpty() ||
+            BookProject::readObject(BookProject::pagePath(folder,1,QStringLiteral("json")))!=beforePreflight)
+            return EXIT_FAILURE;
+        if (!tools.markBookReviewed(folder,1,false)) return EXIT_FAILURE;
+        const QString strictPath=QDir(folder).filePath(QStringLiteral("strict-export.txt"));
+        const QVariantMap strictOptions{{QStringLiteral("requireReviewed"),true}};
+        if (tools.exportBook(folder,strictPath,QStringLiteral("txt"),strictOptions) ||
+            QFileInfo::exists(strictPath) ||
+            !tools.markBookReviewed(folder,1,true) ||
+            !tools.exportBook(folder,strictPath,QStringLiteral("txt"),strictOptions) ||
+            tools.exportBook(folder,strictPath,QStringLiteral("txt"),{{QStringLiteral("first"),1.5}}) ||
+            tools.exportBook(folder,strictPath,QStringLiteral("txt"),{{QStringLiteral("requireReviewed"),QStringLiteral("true")}}) ||
+            !tools.markBookReviewed(folder,1,beforePreflight.value(QStringLiteral("reviewed")).toBool()))
+            return EXIT_FAILURE;
         const QString orderedTxt = QDir(folder).filePath(QStringLiteral("ordered.txt"));
         if (!tools.exportBook(folder, orderedTxt, QStringLiteral("txt"))) return EXIT_FAILURE;
         QFile orderedFile(orderedTxt);

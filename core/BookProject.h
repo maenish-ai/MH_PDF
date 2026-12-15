@@ -70,5 +70,6 @@ bool addDictionaryWord(const QString &folder, const QString &word);
 QVariantMap previewReplacement(const QString &folder, const QString &needle, const QString &replacement, const QVariantMap &options);
 bool replaceAll(const QString &folder, const QString &needle, const QString &replacement, int &occurrences, int &changedPages, const QVariantMap &options = {});
 bool editLayout(const QString &folder, int index, const QVariantList &regions);
+QVariantMap exportReadiness(const QString &folder,int first,int last);
 bool exportDocument(const QString &folder, const QString &output, const QString &format, const QVariantMap &options = {});
 }

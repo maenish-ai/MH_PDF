@@ -1770,6 +1770,13 @@ bool PdfToolsService::exportBook(const QString &folder, const QString &outputPat
     done(QStringLiteral("book.done.export"));
     return true;
 }
+bool PdfToolsService::startBookExportReadiness(const QString &folder,int first,int last) {
+    return beginAsync(QStringLiteral("bookExportReadiness"),[this,folder,first,last] {
+        const QVariantMap report=BookProject::exportReadiness(normalizePath(folder),first,last);
+        if (report.isEmpty()) fail(QStringLiteral("book.error.export"));
+        emit bookExportReadinessReady(report);
+    });
+}
 bool PdfToolsService::startBookExport(const QString &folder, const QString &output, const QString &format, const QVariantMap &options) {
     return beginAsync(QStringLiteral("bookExport"), [this, folder, output, format, options] {
         exportBook(folder, output, format, options);

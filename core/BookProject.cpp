@@ -12,6 +12,7 @@
 #include <QTemporaryDir>
 #include <QStorageInfo>
 #include <QPdfWriter>
+#include <QPdfDocument>
 #include <QPageSize>
 #include <QPageLayout>
 #include <QTextDocument>
@@ -64,6 +65,7 @@ struct ExportSettings {
     bool monochrome = false;
     bool pageBreaks = true;
     bool cleanEdition = false;
+    bool requireReviewed = false;
     QString title = QStringLiteral("MaenPDF book");
     QString author, subject;
     bool runningHeader=false, pageNumbers=false, contents=false, sourceLabels=false, omitMargins=false;
@@ -85,6 +87,17 @@ bool validBookMetadata(const QJsonObject &metadata) {
     return true;
 }
 bool parseExportSettings(const QVariantMap &options, int count, ExportSettings &settings) {
+    const QJsonObject values=QJsonObject::fromVariantMap(options);
+    for (const QString &key:{QStringLiteral("first"),QStringLiteral("last"),QStringLiteral("pageStart")}) {
+        if (!values.contains(key)) continue;
+        const QJsonValue v=values.value(key);
+        if (!v.isDouble() || v.toDouble()!=v.toInt()) return false;
+    }
+    for (const QString &key:{QStringLiteral("monochrome"),QStringLiteral("pageBreaks"),QStringLiteral("cleanEdition"),
+        QStringLiteral("runningHeader"),QStringLiteral("pageNumbers"),QStringLiteral("contents"),QStringLiteral("sourceLabels"),
+        QStringLiteral("omitMargins"),QStringLiteral("processedImages"),QStringLiteral("requireReviewed")})
+        if (values.contains(key) && !values.value(key).isBool()) return false;
+    settings.requireReviewed=values.value(QStringLiteral("requireReviewed")).toBool();
     bool okFirst = false, okLast = false, okMargin = false;
     settings.first = options.value(QStringLiteral("first"), 1).toInt(&okFirst);
     settings.last = options.value(QStringLiteral("last"), count).toInt(&okLast);
@@ -2707,6 +2720,62 @@ bool editLayout(const QString &folder, int index, const QVariantList &regions) {
     record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
 }
+QVariantMap exportReadiness(const QString &folder,int first,int last) {
+    const QJsonObject project=manifest(folder);
+    const QJsonArray order=exportPageOrder(project);
+    if (project.isEmpty() || first<1 || last<first || last>order.size()) return {};
+    int missing=0,invalid=0,reviewed=0,blank=0,low=0,staleLayout=0,figurePages=0,processedMissing=0,flagged=0;
+    QVariantList issues;
+    for (int p=first-1;p<last;++p) {
+        const int i=order.at(p).toInt();
+        const QString path=pagePath(folder,i,QStringLiteral("json"));
+        const QFileInfo info(path), preview(pagePath(folder,i,QStringLiteral("png")));
+        const QJsonObject record=readObject(path);
+        QStringList reasons;
+        if (!info.exists() && !info.isSymLink()) {
+            ++missing; reasons.append(QStringLiteral("missing"));
+        } else if (!info.isFile() || info.isSymLink() || !validPageRecord(record,i) ||
+                   !preview.isFile() || preview.isSymLink()) {
+            ++invalid; reasons.append(QStringLiteral("invalid"));
+        } else {
+            if (record.value(QStringLiteral("reviewed")).toBool()) ++reviewed;
+            else reasons.append(QStringLiteral("unreviewed"));
+            if (record.value(QStringLiteral("text")).toString().trimmed().isEmpty()) {
+                ++blank; reasons.append(QStringLiteral("blank"));
+            }
+            if (record.value(QStringLiteral("lowConfidence")).toInt()>0) {
+                ++low; reasons.append(QStringLiteral("low"));
+            }
+            if (!record.value(QStringLiteral("layoutEdited")).toBool() &&
+                record.value(QStringLiteral("text"))!=record.value(QStringLiteral("originalText"))) {
+                ++staleLayout; reasons.append(QStringLiteral("staleLayout"));
+            }
+            if (!record.value(QStringLiteral("figures")).toArray().isEmpty()) ++figurePages;
+            if (record.value(QStringLiteral("qualityReview")).toBool() ||
+                record.value(QStringLiteral("orientationReview")).toBool() ||
+                record.value(QStringLiteral("bowReview")).toBool()) {
+                ++flagged; reasons.append(QStringLiteral("flagged"));
+            }
+            const QString processed=record.value(QStringLiteral("processedFile")).toString();
+            if (!processed.isEmpty()) {
+                const QString expected=QStringLiteral("^page-%1\\.processed-[a-f0-9-]{36}\\.png$")
+                    .arg(i+1,6,10,QLatin1Char('0'));
+                const QFileInfo file(QDir(folder).filePath(processed));
+                if (!QRegularExpression(expected).match(processed).hasMatch() || !file.isFile() || file.isSymLink()) {
+                    ++processedMissing; reasons.append(QStringLiteral("processedMissing"));
+                }
+            }
+        }
+        if (!reasons.isEmpty() && issues.size()<100)
+            issues.append(QVariantMap{{QStringLiteral("source"),i+1},{QStringLiteral("output"),p+1},
+                {QStringLiteral("reasons"),reasons}});
+    }
+    return {{QStringLiteral("first"),first},{QStringLiteral("last"),last},{QStringLiteral("count"),last-first+1},
+        {QStringLiteral("missing"),missing},{QStringLiteral("invalid"),invalid},{QStringLiteral("reviewed"),reviewed},
+        {QStringLiteral("blank"),blank},{QStringLiteral("low"),low},{QStringLiteral("staleLayout"),staleLayout},
+        {QStringLiteral("figurePages"),figurePages},{QStringLiteral("processedMissing"),processedMissing},
+        {QStringLiteral("flagged"),flagged},{QStringLiteral("issues"),issues}};
+}
 bool exportDocument(const QString &folder, const QString &output, const QString &format, const QVariantMap &options) {
     const QJsonObject project = manifest(folder);
     if (project.isEmpty() || output.isEmpty() || QFileInfo(output).isSymLink()) return false;
@@ -2743,7 +2812,7 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     // Export scan images in output order as a separate raster product.
     // Never treat this archive as an editable reconstruction.
     if (format==QStringLiteral("zip")) {
-        if (settings.omitMargins) return false;
+        if (settings.omitMargins || settings.requireReviewed) return false;
         QVector<ZipEntry> entries;
         qint64 totalBytes=0;
         const bool processed=options.value(QStringLiteral("processedImages"),false).toBool();
@@ -2804,7 +2873,7 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         const int i = order.at(position).toInt();
         settings.sourcePages.append(i+1);
         const QVariantMap record = page(folder, i);
-        if (record.isEmpty()) return false;
+        if (record.isEmpty() || (settings.requireReviewed && !record.value(QStringLiteral("reviewed")).toBool())) return false;
         const QString text = record.value(QStringLiteral("text")).toString();
         total += text.size() * 2;
         if (total > maxBookText) return false;
@@ -2856,7 +2925,9 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         const QVariantList regions = record.value(QStringLiteral("figures")).toList();
         if (regions.size() > 16) return false;
         if (!regions.isEmpty() && format != QStringLiteral("txt")) {
-            QImageReader reader(pagePath(folder, i, QStringLiteral("png")));
+            const QFileInfo preview(pagePath(folder,i,QStringLiteral("png")));
+            if (!preview.isFile() || preview.isSymLink()) return false;
+            QImageReader reader(preview.absoluteFilePath());
             const QSize size = reader.size();
             if (!size.isValid() || qint64(size.width()) * size.height() > 16000000) return false;
             const QImage source = reader.read();
@@ -2897,7 +2968,12 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         return writeEpub(output, structuredPages, project.value(QStringLiteral("languages")).toString(), figures, settings);
     const bool odt = format == QStringLiteral("odt");
     if (!odt && !format.endsWith(QStringLiteral("pdf"))) return false;
-    QSaveFile file(output);
+    // Verify the actual staged PDF before replacing the user's destination.
+    // The staging directory is on the destination volume and is auto-cleaned.
+    QTemporaryDir stage(target.dir().filePath(QStringLiteral(".maenpdf-export-XXXXXX")));
+    if (!stage.isValid()) return false;
+    const QString staged=stage.filePath(QStringLiteral("document.pdf"));
+    QSaveFile file(odt?output:staged);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly)) return false;
     {
@@ -3019,6 +3095,34 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
             doc.print(&writer);
         }
     }
-    return file.commit();
+    if (!file.commit()) return false;
+    if (odt) return true;
+    {
+        QPdfDocument verification;
+        if (verification.load(staged)!=QPdfDocument::Error::None ||
+            verification.pageCount()<1 || verification.pageCount()>100000) return false;
+        for (int i=0;i<verification.pageCount();++i) {
+            const QSizeF size=verification.pagePointSize(i);
+            const double expectedW=settings.paperMm.width()*72.0/25.4;
+            const double expectedH=settings.paperMm.height()*72.0/25.4;
+            if (!size.isValid() || qAbs(size.width()-expectedW)>3.0 ||
+                qAbs(size.height()-expectedH)>3.0) return false;
+        }
+    }
+    QFile input(staged);
+    if (!input.open(QIODevice::ReadOnly) || input.size()<=0 ||
+        input.size()>512LL*1024*1024 || QFileInfo(output).isSymLink()) return false;
+    QSaveFile published(output);
+    published.setDirectWriteFallback(false);
+    if (!published.open(QIODevice::WriteOnly)) return false;
+    const qint64 expected=input.size();
+    qint64 copied=0;
+    QByteArray chunk(1024*1024,Qt::Uninitialized);
+    while (!input.atEnd()) {
+        const qint64 n=input.read(chunk.data(),chunk.size());
+        if (n<=0 || n>expected-copied || published.write(chunk.constData(),n)!=n) return false;
+        copied+=n;
+    }
+    return copied==expected && !QFileInfo(output).isSymLink() && published.commit();
 }
 }
