@@ -723,6 +723,8 @@
   "book.output_toggle": "Include / exclude",
   "book.output_reset": "Restore original order",
   "book.error.export_order": "Invalid output page order. Include at least one distinct source page.",
+  "book.append_folder": "Append images from folder",
+  "book.append_archive": "Append images from ZIP",
   "book.append_images": "Append photos",
   "book.append_images_note": "New photos use the existing project's OCR and cleanup settings. The original photo files are copied into the project and checked by its integrity audit.",
   "book.error.append_images": "Could not prepare the selected photos. The existing project is unchanged.",

@@ -1237,7 +1237,7 @@ ApplicationWindow {
         property int selected: 0
         property bool proceed: false
         onClosed: {
-            if (!proceed && bookInputMode === "archive") pdfTools.discardBookZipReview()
+            if (!proceed && (bookInputMode === "archive" || bookInputMode === "append-archive")) pdfTools.discardBookZipReview()
             images = []
             originalImages = []
             history = []
@@ -1395,7 +1395,7 @@ ApplicationWindow {
                     bookInputImages = ordered
                     bookOrderDlg.proceed = true
                     bookOrderDlg.close()
-                    if (bookInputMode === "append-images")
+                    if (bookInputMode === "append-images" || bookInputMode === "append-archive")
                         bookAppendImagesOptions.open()
                     else
                         bookOptionsDlg.open()
@@ -1921,6 +1921,24 @@ ApplicationWindow {
             pdfTools.startInspectBookImages(paths)
         }
     }
+    FolderDialog {
+        id: bookAppendFolderDlg
+        title: tx("book.append_folder")
+        onAccepted: {
+            bookInputMode = "append-images"
+            pdfTools.startInspectBookFolder(selectedFolder.toString())
+        }
+    }
+    FileDialog {
+        id: bookAppendArchiveDlg
+        title: tx("book.append_archive")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [tx("book.archive_filter")]
+        onAccepted: {
+            bookInputMode = "append-archive"
+            pdfTools.startInspectBookZip(selectedFile.toString())
+        }
+    }
     Dialog {
         id: bookAppendImagesOptions
         title: tx("book.append_images")
@@ -1938,11 +1956,21 @@ ApplicationWindow {
             }
         }
         onAccepted: {
-            if (bookEditorDlg.savePage() && pdfTools.startAppendBookImages(bookEditorDlg.folder, bookInputImages, appendSpread.currentIndex))
-                bookEditorDlg.close()
+            var archived = bookInputMode === "append-archive"
+            var started = false
+            if (bookEditorDlg.savePage()) {
+                started = archived
+                    ? pdfTools.startAppendBookReviewedZip(bookEditorDlg.folder, bookInputImages, appendSpread.currentIndex)
+                    : pdfTools.startAppendBookImages(bookEditorDlg.folder, bookInputImages, appendSpread.currentIndex)
+            }
+            if (started) bookEditorDlg.close()
+            else if (archived) pdfTools.discardBookZipReview()
             bookInputImages = []
         }
-        onRejected: bookInputImages = []
+        onRejected: {
+            if (bookInputMode === "append-archive") pdfTools.discardBookZipReview()
+            bookInputImages = []
+        }
     }
     FileDialog {
         id: bookAppendDlg
@@ -3613,7 +3641,13 @@ ApplicationWindow {
                 enabled: !pdfTools.busy
                 onClicked: {
                     if (bookEditorDlg.savePage() && requireProvider("qpdf") && requireProvider("tesseract"))
-                        bookAppendImagesDlg.open()
+                        bookAppendPhotoMenu.open()
+                }
+                Menu {
+                    id: bookAppendPhotoMenu
+                    MenuItem { text: tx("book.append_images"); onTriggered: bookAppendImagesDlg.open() }
+                    MenuItem { text: tx("book.append_folder"); onTriggered: bookAppendFolderDlg.open() }
+                    MenuItem { text: tx("book.append_archive"); onTriggered: bookAppendArchiveDlg.open() }
                 }
             }
             Button { text: tx("book.export_docx"); onClicked: bookEditorDlg.exportAs("docx") }

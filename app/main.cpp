@@ -1508,6 +1508,25 @@ int main(int argc, char *argv[])
         if (!tamperedPhoto.open(QIODevice::ReadWrite) || !tamperedPhoto.resize(tamperedPhoto.size()-1)) return EXIT_FAILURE;
         tamperedPhoto.close();
         if (!BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_APPEND_ZIP"));
+        // The earlier raster export is a valid ZIP; append it to the existing project.
+        const QJsonObject zipBefore=BookProject::manifest(folder);
+        const int zipOldCount=zipBefore.value(QStringLiteral("pageCount")).toInt();
+        const QJsonObject oldEdit=BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json")));
+        if (tools.appendBookZip(folder,QDir(folder).filePath(QStringLiteral("missing.zip"))) ||
+            BookProject::manifest(folder)!=zipBefore ||
+            !tools.appendBookZip(folder,imageArchive)) return EXIT_FAILURE;
+        const QJsonObject zipAfter=BookProject::manifest(folder);
+        const QJsonArray zipBatches=zipAfter.value(QStringLiteral("appendedPhotoBatches")).toArray();
+        if (zipBatches.size()!=2 || zipAfter.value(QStringLiteral("pageCount")).toInt()!=zipOldCount+1 ||
+            BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json")))!=oldEdit ||
+            BookProject::page(folder,zipOldCount).isEmpty() ||
+            !BookProject::verifyAppendedPhotoBatches(folder,zipAfter)) return EXIT_FAILURE;
+        const QDir zipFolder(QDir(folder).filePath(zipBatches.last().toObject().value(QStringLiteral("folder")).toString()));
+        const QJsonArray zipPhotos=BookProject::readObject(zipFolder.filePath(QStringLiteral("originals/index.json")))
+            .value(QStringLiteral("photos")).toArray();
+        if (zipPhotos.size()!=1 || zipPhotos.first().toObject().value(QStringLiteral("name")).toString()!=
+                QStringLiteral("page-000001.png")) return EXIT_FAILURE;
         AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_SMOKE_PASS"));
         return EXIT_SUCCESS;
     }

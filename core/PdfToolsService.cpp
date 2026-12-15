@@ -1415,7 +1415,8 @@ bool PdfToolsService::startAppendBookPdf(const QString &folder, const QString &i
         }
     });
 }
-bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringList &images, int spreadOrder) {
+bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringList &images, int spreadOrder,
+                                       const QHash<QString, QString> &entryNames) {
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     if (!busy()) m_cancelBook.store(false);
@@ -1433,7 +1434,7 @@ bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringL
     for (const QString &image : images)
         inputs.append(image.trimmed().isEmpty() ? QString() : normalizePath(image));
     if (!BookProject::retainPhotos(inputs, stage.path(), spreadOrder, retained, {},
-                                   [this] { return m_cancelBook.load(); })) {
+                                   [this] { return m_cancelBook.load(); }, entryNames)) {
         if (m_cancelBook.load()) { emit bookReady(folder, project.value(QStringLiteral("pageCount")).toInt()); done(QStringLiteral("book.done.paused")); return true; }
         fail(QStringLiteral("book.error.append_images")); return false;
     }
@@ -1447,6 +1448,51 @@ bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringL
         done(QStringLiteral("book.done.paused")); return true;
     }
     return appendBookPdfInternal(folder, addition, &stage);
+}
+bool PdfToolsService::appendBookZip(const QString &folderPath, const QString &archive, int spreadOrder) {
+    if (!busy()) m_cancelBook.store(false);
+    const QString folder=normalizePath(folderPath);
+    const QJsonObject project=BookProject::manifest(folder);
+    if (folderPath.trimmed().isEmpty() || project.isEmpty()) {
+        fail(QStringLiteral("book.error.folder")); return false;
+    }
+    if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
+    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
+    QTemporaryDir stage;
+    if (!stage.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
+    QStringList images;
+    QHash<QString,QString> names;
+    if (!BookArchive::extractImages(normalizePath(archive),stage.path(),images,
+            [this] { return m_cancelBook.load(); }, &names)) {
+        if (m_cancelBook.load()) {
+            emit bookReady(folder,project.value(QStringLiteral("pageCount")).toInt());
+            done(QStringLiteral("book.done.paused")); return true;
+        }
+        fail(QStringLiteral("book.error.archive")); return false;
+    }
+    return appendBookImages(folder,images,spreadOrder,names);
+}
+bool PdfToolsService::startAppendBookReviewedZip(const QString &folder, const QStringList &images, int spreadOrder) {
+    if (busy()) return false;
+    if (!m_archiveReview || !m_archiveReview->isValid() ||
+        !BookArchive::validSelection(m_archiveReviewImages,images)) {
+        fail(QStringLiteral("book.error.archive")); return false;
+    }
+    if (folder.trimmed().isEmpty() || BookProject::manifest(normalizePath(folder)).isEmpty()) {
+        fail(QStringLiteral("book.error.folder")); return false;
+    }
+    const auto stage=m_archiveReview;
+    const auto names=m_archiveReviewNames;
+    m_cancelBook.store(false);
+    const bool started=beginAsync(QStringLiteral("bookOcr"),[this,stage,names,folder,images,spreadOrder] {
+        if (!stage->isValid() || !appendBookImages(folder,images,spreadOrder,names)) {
+            const QString path=normalizePath(folder);
+            const QJsonObject project=BookProject::manifest(path);
+            if (!project.isEmpty()) emit bookReady(path,project.value(QStringLiteral("pageCount")).toInt());
+        }
+    });
+    if (started) discardBookZipReview();
+    return started;
 }
 bool PdfToolsService::startAppendBookImages(const QString &folder, const QStringList &images, int spreadOrder) {
     if (busy()) return false;
