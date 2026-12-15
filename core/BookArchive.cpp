@@ -1,6 +1,7 @@
 #include "BookArchive.h"
 #include "miniz.h"
 #include <QByteArray>
+#include <QByteArrayView>
 #include <QCollator>
 #include <QDir>
 #include <QFile>
@@ -116,6 +117,40 @@ bool safeName(const QString &name) {
 }
 
 namespace BookArchive {
+bool copyExact(QIODevice &source,QIODevice &destination,qint64 expected) {
+    if (!source.isReadable() || !destination.isWritable() || expected<=0) return false;
+    QByteArray buffer(256*1024,'\0');
+    qint64 remaining=expected;
+    while (remaining>0) {
+        const qint64 n=source.read(buffer.data(),qMin<qint64>(remaining,buffer.size()));
+        if (n<=0 || destination.write(buffer.constData(),n)!=n) return false;
+        remaining-=n;
+    }
+    char extra=0;
+    return source.read(&extra,1)==0 && source.atEnd();
+}
+bool sameStream(QIODevice &source,QIODevice &destination,qint64 expected) {
+    if (!source.isReadable() || !destination.isReadable() || expected<=0) return false;
+    QByteArray left(256*1024,'\0'),right(256*1024,'\0');
+    auto fill=[](QIODevice &device,char *buffer,qint64 count) {
+        qint64 total=0;
+        while(total<count) {
+            const qint64 n=device.read(buffer+total,count-total);
+            if (n<=0) return false;
+            total+=n;
+        }
+        return true;
+    };
+    while (expected>0) {
+        const qint64 n=qMin<qint64>(expected,left.size());
+        if (!fill(source,left.data(),n) || !fill(destination,right.data(),n) ||
+            QByteArrayView(left.constData(),n)!=QByteArrayView(right.constData(),n)) return false;
+        expected-=n;
+    }
+    char extra=0;
+    return source.read(&extra,1)==0 && destination.read(&extra,1)==0 &&
+        source.atEnd() && destination.atEnd();
+}
 bool copyBounded(QIODevice &source,const QString &destination,qint64 limit,
                  const std::function<bool()> &cancelled) {
     if (!source.isReadable() || limit<=0 || QFileInfo(destination).exists() ||

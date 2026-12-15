@@ -1630,6 +1630,7 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill: parent
             Label { text: tx("book.output_range_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            Label { text:tx("book.external_export_note"); visible:Qt.platform.os==="android"; wrapMode:Text.WordWrap; Layout.preferredWidth:350 }
             Button { text: tx("book.output_order"); onClicked: { bookExportOptions.close(); bookOutputOrderDlg.begin() } }
             RowLayout {
                 Label { text: tx("book.first_page") }
@@ -2374,7 +2375,7 @@ ApplicationWindow {
                 text: tx("book.geometry_apply")
                 enabled: bookGeometryDlg.points.length === 8 && !pdfTools.busy
                 onClicked: {
-                    if (!bookEditorDlg.savePage() || !requireProvider("tesseract")) return
+                    if (!bookEditorDlg.savePage() || (bookEditorDlg.pageData.textSource!=="embedded" && !requireProvider("tesseract"))) return
                     if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points, 0, -1, false, -1, 999, "")) {
                         bookGeometryDlg.close()
                         bookEditorDlg.close()
@@ -2763,15 +2764,17 @@ ApplicationWindow {
     }
     Dialog {
         id: bookRerunDlg
+        property bool embedded: bookEditorDlg.pageData.textSource==="embedded"
         title: tx("book.rerun")
         modal: true
         anchors.centerIn: parent
         standardButtons: Dialog.Ok | Dialog.Cancel
         ColumnLayout {
-            Label { text: tx("book.rerun_warning"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
-            Label { text: tx("book.page_language") }
+            Label { text: tx(bookRerunDlg.embedded?"book.embedded_geometry_note":"book.rerun_warning"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.page_language"); visible:!bookRerunDlg.embedded }
             ComboBox {
                 id: bookPageLanguage
+                visible:!bookRerunDlg.embedded
                 Layout.fillWidth: true
                 textRole: "label"
                 valueRole: "code"
@@ -2785,9 +2788,10 @@ ApplicationWindow {
                 ]
             }
             Label { text: tx("book.lang_auto_note"); visible: bookPageLanguage.currentValue === "auto"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
-            Label { text: tx("book.ocr_mode") }
+            Label { text: tx("book.ocr_mode"); visible:!bookRerunDlg.embedded }
             ComboBox {
                 id: bookOcrMode
+                visible:!bookRerunDlg.embedded
                 Layout.fillWidth: true
                 model: [tx("book.ocr_keep"), tx("book.ocr_auto"), tx("book.ocr_block"), tx("book.ocr_sparse")]
             }
@@ -2795,7 +2799,7 @@ ApplicationWindow {
             ComboBox {
                 id: bookRotation
                 Layout.fillWidth: true
-                model: [tx("book.ocr_keep"), "0°", "90°", "180°", "270°", tx("book.orientation_auto")]
+                model: [tx("book.ocr_keep"), "0°", "90°", "180°", "270°"].concat(bookRerunDlg.embedded?[]:[tx("book.orientation_auto")])
             }
             Label { text: tx("book.enhancement") }
             ComboBox {
@@ -2826,8 +2830,8 @@ ApplicationWindow {
         onAccepted: {
             var modes = [0, 3, 6, 11]
             var rotations = [-1, 0, 90, 180, 270, -2]
-            if (bookEditorDlg.savePage() && requireProvider("tesseract") &&
-                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1, autoBookBow.checked ? 998 : (keepBookBow.checked ? 999 : bookBow.value), bookPageLanguage.currentValue))
+            if (bookEditorDlg.savePage() && (bookRerunDlg.embedded || requireProvider("tesseract")) &&
+                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1, autoBookBow.checked ? 998 : (keepBookBow.checked ? 999 : bookBow.value), bookRerunDlg.embedded?"project":bookPageLanguage.currentValue))
                 bookEditorDlg.close()
         }
     }
@@ -3742,7 +3746,7 @@ ApplicationWindow {
                 text: tx("book.append")
                 enabled: !pdfTools.busy
                 onClicked: {
-                    if (bookEditorDlg.savePage() && requireProvider("qpdf") && requireProvider("tesseract"))
+                    if (bookEditorDlg.savePage() && requireProvider("qpdf") && (pdfTools.bookInfo(bookEditorDlg.folder).languages==="embedded" || requireProvider("tesseract")))
                         bookAppendDlg.open()
                 }
             }
@@ -3750,7 +3754,7 @@ ApplicationWindow {
                 text: tx("book.append_images")
                 enabled: !pdfTools.busy
                 onClicked: {
-                    if (bookEditorDlg.savePage() && requireProvider("qpdf") && requireProvider("tesseract"))
+                    if (bookEditorDlg.savePage() && requireProvider("qpdf") && (pdfTools.bookInfo(bookEditorDlg.folder).languages==="embedded" || requireProvider("tesseract")))
                         bookAppendPhotoMenu.open()
                 }
                 Menu {

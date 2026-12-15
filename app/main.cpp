@@ -233,6 +233,14 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     if (!copied.open(QIODevice::ReadOnly) || copied.readAll()!=bytes) return false;
     copied.close();
     if (!QFile::remove(copy)) return false;
+    QByteArray received;
+    QBuffer target(&received);
+    if (!stream.seek(0) || !target.open(QIODevice::ReadWrite) ||
+        !BookArchive::copyExact(stream,target,bytes.size()) ||
+        !stream.seek(0) || !target.seek(0) || !BookArchive::sameStream(stream,target,bytes.size())) return false;
+    received[0]='X';
+    if (!stream.seek(0) || !target.seek(0) || BookArchive::sameStream(stream,target,bytes.size())) return false;
+    if (!stream.seek(0) || !target.seek(0) || BookArchive::copyExact(stream,target,bytes.size()+1)) return false;
     QStringList images;
     // Reverse input order intentionally; numeric sorting must restore page 1..1000.
     for (int i = 1000; i >= 1; --i) {
@@ -276,6 +284,17 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         !tools.saveBookPage(manualProject.path(),0,QStringLiteral("Manual transcription")) ||
         !tools.recognizeBook(manualSource,manualProject.path(),QStringLiteral("embedded"),100,false,0,{},0,90) ||
         BookProject::page(manualProject.path(),0).value(QStringLiteral("text")).toString()!=QStringLiteral("Manual transcription")) return false;
+    const QString manualExport=dir.filePath(QStringLiteral("manual-output.txt"));
+    if (!tools.exportBook(manualProject.path(),manualExport,QStringLiteral("txt"))) return false;
+    QFile manualText(manualExport);
+    if (!manualText.open(QIODevice::ReadOnly) || !manualText.readAll().contains("Manual transcription")) return false;
+    manualText.close();
+    if (tools.providers().value(QStringLiteral("qpdf")).toBool()) {
+        const QJsonObject original=BookProject::readObject(BookProject::pagePath(manualProject.path(),0,QStringLiteral("json")));
+        if (!tools.appendBookPdf(manualProject.path(),digitalSource) ||
+            BookProject::readObject(BookProject::pagePath(manualProject.path(),0,QStringLiteral("json")))!=original ||
+            !BookProject::page(manualProject.path(),1).value(QStringLiteral("text")).toString().contains(QStringLiteral("Embedded native text 123"))) return false;
+    }
     QTemporaryDir retainedProject;
     QStringList retainedPhotos;
     if (!retainedProject.isValid() ||

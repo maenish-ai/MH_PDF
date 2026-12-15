@@ -1382,17 +1382,35 @@ bool PdfToolsService::startBookFromZip(const QString &archive, const QString &fo
     });
 }
 bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &inputPath) {
-    return appendBookPdfInternal(folderPath,inputPath,nullptr);
+    if (!busy()) m_cancelBook.store(false);
+    if (!contentUri(inputPath)) return appendBookPdfInternal(folderPath,inputPath,nullptr);
+    QTemporaryDir stage;
+    QFile input(inputPath);
+    if (!stage.isValid() || !input.open(QIODevice::ReadOnly)) {fail(QStringLiteral("error.content_read"));return false;}
+    const QString path=stage.filePath(QStringLiteral("addition.pdf"));
+    if (!BookArchive::copyBounded(input,path,8LL*1024*1024*1024,[this]{return m_cancelBook.load();})) {
+        if (m_cancelBook.load()) {
+            const QString folder=normalizePath(folderPath);
+            const QJsonObject project=BookProject::manifest(folder);
+            if (!project.isEmpty()) emit bookReady(folder,project.value(QStringLiteral("pageCount")).toInt());
+            done(QStringLiteral("book.done.paused"));return true;
+        }
+        fail(QStringLiteral("error.content_read"));return false;
+    }
+    input.close();
+    return appendBookPdfInternal(folderPath,path,nullptr);
 }
 bool PdfToolsService::appendBookPdfInternal(const QString &folderPath, const QString &inputPath, QTemporaryDir *photoStage) {
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
-    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     if (!busy()) m_cancelBook.store(false);
     const QString folder = normalizePath(folderPath);
     const QString input = normalizePath(inputPath);
     QJsonObject project = BookProject::manifest(folder);
     if (project.isEmpty() || !QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink()) {
         fail(QStringLiteral("book.error.folder")); return false;
+    }
+    if (project.value(QStringLiteral("languages")).toString()!=QStringLiteral("embedded") && m_tesseract.isEmpty()) {
+        fail(QStringLiteral("tools.error.tesseract_missing"));return false;
     }
     const QString current = BookProject::projectSource(folder, project);
     const QFileInfo oldFile(current), addition(input);
@@ -1534,12 +1552,14 @@ bool PdfToolsService::startAppendBookPdf(const QString &folder, const QString &i
 bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringList &images, int spreadOrder,
                                        const QHash<QString, QString> &entryNames) {
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
-    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     if (!busy()) m_cancelBook.store(false);
     const QString folder = folderPath.trimmed().isEmpty() ? QString() : normalizePath(folderPath);
     const QJsonObject project = BookProject::manifest(folder);
     if (folder.isEmpty() || project.isEmpty() || QFileInfo(folder).isSymLink()) {
         fail(QStringLiteral("book.error.folder")); return false;
+    }
+    if (project.value(QStringLiteral("languages")).toString()!=QStringLiteral("embedded") && m_tesseract.isEmpty()) {
+        fail(QStringLiteral("tools.error.tesseract_missing"));return false;
     }
     // A separate immutable photo batch is published by the same manifest
     // commit as the new source PDF. Failure before publication cleans it up.
@@ -1573,7 +1593,9 @@ bool PdfToolsService::appendBookZip(const QString &folderPath, const QString &ar
         fail(QStringLiteral("book.error.folder")); return false;
     }
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
-    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
+    if (project.value(QStringLiteral("languages")).toString()!=QStringLiteral("embedded") && m_tesseract.isEmpty()) {
+        fail(QStringLiteral("tools.error.tesseract_missing"));return false;
+    }
     QTemporaryDir stage;
     if (!stage.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
     QStringList images;
@@ -1985,9 +2007,34 @@ bool PdfToolsService::exportBook(const QString &folder, const QString &outputPat
         format != QStringLiteral("odt") && format != QStringLiteral("zip"))) {
         fail(QStringLiteral("tools.error.path")); return false;
     }
+    const QString suffix = QStringLiteral(".") + (format.startsWith(QStringLiteral("structured-")) ? format.mid(11) : format);
+    if (contentUri(outputPath)) {
+        // Validate the complete export before opening the externally selected
+        // destination. SAF providers do not guarantee atomic replacement.
+        QTemporaryDir stage;
+        const QString local=stage.filePath(QStringLiteral("document")+suffix);
+        if (!stage.isValid() || !BookProject::exportDocument(normalizePath(folder),local,format,options)) {
+            fail(QStringLiteral("book.error.export"));return false;
+        }
+        QFile source(local);
+        const qint64 size=QFileInfo(local).size();
+        if (size<=0 || size>8LL*1024*1024*1024 || !source.open(QIODevice::ReadOnly)) {
+            fail(QStringLiteral("book.error.export"));return false;
+        }
+        QFile external(outputPath);
+        if (!external.open(QIODevice::WriteOnly|QIODevice::Truncate) ||
+            !BookArchive::copyExact(source,external,size) || !external.flush()) {
+            fail(QStringLiteral("book.error.external_export"));return false;
+        }
+        external.close();
+        if (!source.seek(0) || !external.open(QIODevice::ReadOnly) ||
+            !BookArchive::sameStream(source,external,size)) {
+            fail(QStringLiteral("book.error.external_export"));return false;
+        }
+        done(QStringLiteral("book.done.export"));return true;
+    }
     QString output = normalizePath(outputPath);
     if (output.isEmpty()) { fail(QStringLiteral("tools.error.path")); return false; }
-    const QString suffix = QStringLiteral(".") + (format.startsWith(QStringLiteral("structured-")) ? format.mid(11) : format);
     if (!output.endsWith(suffix, Qt::CaseInsensitive)) output += suffix;
     if (!ensureParent(output) || !BookProject::exportDocument(normalizePath(folder), output, format, options)) {
         fail(QStringLiteral("book.error.export")); return false;
