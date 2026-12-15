@@ -436,6 +436,9 @@ ApplicationWindow {
             bookAuditDlg.auditResults = results
             bookAuditDlg.open()
         }
+        function onBookPageOverviewReady(result) {
+            bookOverviewDlg.result = result
+        }
         function onBookReviewReady(pages) {
             bookReviewDlg.pages = pages
             bookReviewDlg.open()
@@ -2207,6 +2210,152 @@ ApplicationWindow {
         footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookAuditDlg.close() } }
     }
     Dialog {
+        id: bookMemoDlg
+        title: tx("book.page_memo")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.NoButton
+        property int pageIndex: -1
+        function begin(index) {
+            var value = pdfTools.bookPageMemo(bookEditorDlg.folder,index)
+            if (value.note === undefined) { showToast("book.error.save",[]); return }
+            pageIndex=index
+            memoBookmark.checked=value.bookmark
+            memoPriority.currentIndex=value.priority
+            memoNote.text=value.note
+            open()
+        }
+        ColumnLayout {
+            Label { text: tx("book.memo_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            CheckBox { id: memoBookmark; text: tx("book.bookmarked") }
+            Label { text: tx("book.memo_priority") }
+            ComboBox {
+                id: memoPriority
+                model: [tx("book.priority_normal"),tx("book.priority_medium"),tx("book.priority_high")]
+                Layout.fillWidth: true
+            }
+            ScrollView {
+                Layout.preferredWidth: 380
+                Layout.preferredHeight: 140
+                TextArea { id: memoNote; wrapMode: TextEdit.Wrap; placeholderText: tx("book.memo_placeholder") }
+            }
+            Label { text: memoNote.length + " / 1000" }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.save")
+                enabled: !pdfTools.busy && memoNote.length<=1000
+                onClicked: {
+                    if (pdfTools.saveBookPageMemo(bookEditorDlg.folder,bookMemoDlg.pageIndex,
+                        {note:memoNote.text,bookmark:memoBookmark.checked,priority:memoPriority.currentIndex})) {
+                        bookMemoDlg.close()
+                        if (bookOverviewDlg.visible) bookOverviewDlg.refresh()
+                    }
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookMemoDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookOverviewDlg
+        title: tx("book.page_overview")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width-50,760)
+        height: Math.min(win.height-50,650)
+        standardButtons: Dialog.NoButton
+        property var result: ({})
+        property int first: 1
+        property int batch: 250
+        function refresh() {
+            if (pdfTools.busy) return
+            result=({})
+            pdfTools.startBookPageOverview(bookEditorDlg.folder,first,Math.min(bookEditorDlg.total,first+batch-1),
+                ["all","review","reviewed","missing","invalid","bookmarked","noted","priority","excluded"][overviewFilter.currentIndex],
+                overviewPriority.checked)
+        }
+        function begin() {
+            first=Math.floor(bookEditorDlg.index/batch)*batch+1
+            overviewFilter.currentIndex=0
+            overviewPriority.checked=false
+            open()
+            refresh()
+        }
+        function reason(row) {
+            var list=[]
+            if (row.missing) list.push(tx("book.not_processed"))
+            else if (row.invalid) list.push(tx("book.overview_invalid"))
+            else if (row.reviewed) list.push(tx("book.overview_reviewed"))
+            else {
+                if (row.low>0) list.push(tx("book.low",[row.low]))
+                if (row.empty) list.push(tx("book.review_empty"))
+                if (row.inferred) list.push(tx("book.review_inferred_table"))
+                if (row.quality) list.push(tx("book.quality_flag"))
+                if (row.geometry) list.push(tx("book.overview_geometry"))
+                if (!list.length) list.push(tx("book.overview_unreviewed"))
+            }
+            return list.join(" · ")
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            RowLayout {
+                Button { text: tx("book.previous"); enabled: !pdfTools.busy && bookOverviewDlg.first>1; onClicked: { bookOverviewDlg.first=Math.max(1,bookOverviewDlg.first-bookOverviewDlg.batch); bookOverviewDlg.refresh() } }
+                Label { text: tx("book.overview_range",[bookOverviewDlg.first,Math.min(bookEditorDlg.total,bookOverviewDlg.first+bookOverviewDlg.batch-1),bookEditorDlg.total]); Layout.fillWidth: true }
+                Button { text: tx("book.next"); enabled: !pdfTools.busy && bookOverviewDlg.first+bookOverviewDlg.batch<=bookEditorDlg.total; onClicked: { bookOverviewDlg.first+=bookOverviewDlg.batch; bookOverviewDlg.refresh() } }
+            }
+            RowLayout {
+                ComboBox {
+                    id: overviewFilter
+                    Layout.fillWidth: true
+                    model: [tx("book.overview_all"),tx("book.review_queue"),tx("book.overview_reviewed"),tx("book.not_processed"),
+                        tx("book.overview_invalid"),tx("book.bookmarked"),tx("book.overview_noted"),tx("book.memo_priority"),tx("book.overview_excluded")]
+                    enabled: !pdfTools.busy
+                    onActivated: bookOverviewDlg.refresh()
+                }
+                CheckBox { id: overviewPriority; text: tx("book.priority_first"); enabled: !pdfTools.busy; onToggled: bookOverviewDlg.refresh() }
+                Button { text: tx("dialog.refresh"); enabled: !pdfTools.busy; onClicked: bookOverviewDlg.refresh() }
+            }
+            Label {
+                visible: bookOverviewDlg.result.total!==undefined
+                text: visible?tx("book.overview_counts",[bookOverviewDlg.result.reviewed,bookOverviewDlg.result.review,
+                    bookOverviewDlg.result.missing,bookOverviewDlg.result.invalid,bookOverviewDlg.result.bookmarks,bookOverviewDlg.result.excluded]):""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            ListView {
+                id: overviewList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookOverviewDlg.result.rows || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: overviewList.width
+                    contentItem: RowLayout {
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Label {
+                                text: tx("book.overview_page",[modelData.index+1,modelData.output?String(modelData.output):tx("book.overview_excluded")])+
+                                    (modelData.bookmark?" ★":"")+(modelData.priority===2?" !":modelData.priority===1?" •":"")
+                                font.bold: true
+                                Layout.fillWidth: true
+                            }
+                            Label { text: bookOverviewDlg.reason(modelData); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            Label { text: modelData.note; visible: text.length>0; textFormat: Text.PlainText; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        }
+                        Button { text: tx("book.page_memo"); enabled: !pdfTools.busy; onClicked: bookMemoDlg.begin(modelData.index) }
+                    }
+                    onClicked: {
+                        if (pdfTools.busy || !bookEditorDlg.savePage()) return
+                        bookEditorDlg.loadPage(modelData.index)
+                        bookOverviewDlg.close()
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookOverviewDlg.close() } }
+    }
+    Dialog {
         id: bookReviewDlg
         property var pages: []
         title: tx("book.review_queue")
@@ -2901,6 +3050,16 @@ ApplicationWindow {
                     text: tx("book.review_queue")
                     enabled: !pdfTools.busy
                     onClicked: { if (bookEditorDlg.savePage()) pdfTools.startBookReviewQueue(bookEditorDlg.folder) }
+                }
+                Button {
+                    text: tx("book.page_overview")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) bookOverviewDlg.begin() }
+                }
+                Button {
+                    text: tx("book.page_memo")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) bookMemoDlg.begin(bookEditorDlg.index) }
                 }
                 Button {
                     text: bookEditorDlg.pageData.reviewed ? tx("book.review_reopen") : tx("book.review_mark")

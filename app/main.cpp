@@ -665,6 +665,26 @@ int main(int argc, char *argv[])
             BookProject::auditProject(cropProject).value(QStringLiteral("invalid")).toInt()!=1 ||
             !BookProject::writeObject(auditRecordPath,savedAuditRecord)) return EXIT_FAILURE;
         if (!BookProject::auditProject(cropProject).value(QStringLiteral("outputOrderValid")).toBool()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_WORKSPACE_OVERVIEW"));
+        const QJsonObject beforeMemoRecord=BookProject::readObject(cropRecordPath);
+        const QVariantMap memo{{QStringLiteral("bookmark"),true},{QStringLiteral("priority"),2},
+            {QStringLiteral("note"),QStringLiteral("Private note & review")}};
+        if (!tools.saveBookPageMemo(cropProject,0,memo) || tools.bookPageMemo(cropProject,0)!=memo ||
+            BookProject::readObject(cropRecordPath)!=beforeMemoRecord ||
+            tools.saveBookPageMemo(cropProject,2,memo) ||
+            tools.saveBookPageMemo(cropProject,0,{{QStringLiteral("priority"),3}}) ||
+            tools.saveBookPageMemo(cropProject,0,{{QStringLiteral("note"),QString(1001,QLatin1Char('x'))}}))
+            return EXIT_FAILURE;
+        if (!tools.saveBookExportOrder(cropProject,{1})) return EXIT_FAILURE;
+        const QVariantMap overview=BookProject::pageOverview(cropProject,1,2,QStringLiteral("bookmarked"),true);
+        const QVariantList overviewRows=overview.value(QStringLiteral("rows")).toList();
+        if (overviewRows.size()!=1 || overviewRows.first().toMap().value(QStringLiteral("index")).toInt()!=0 ||
+            overviewRows.first().toMap().value(QStringLiteral("output")).toInt()!=0 ||
+            overview.value(QStringLiteral("bookmarks")).toInt()!=1 || overview.value(QStringLiteral("excluded")).toInt()!=1 ||
+            !BookProject::pageOverview(cropProject,1,3,QStringLiteral("all"),false).isEmpty() ||
+            !tools.saveBookExportOrder(cropProject,{0,1}) || !tools.saveBookPageMemo(cropProject,0,{}) ||
+            tools.bookPageMemo(cropProject,0).value(QStringLiteral("bookmark")).toBool() ||
+            !tools.bookPageMemo(cropProject,0).value(QStringLiteral("note")).toString().isEmpty()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_CONTINUOUS_FLOW"));
         if (!tools.saveBookPage(cropProject,0,QStringLiteral("First source page")) ||
             !tools.saveBookPage(cropProject,1,QStringLiteral("Second source page"))) return EXIT_FAILURE;

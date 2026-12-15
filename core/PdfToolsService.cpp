@@ -1601,6 +1601,22 @@ bool PdfToolsService::startBookReviewQueue(const QString &folder) {
         emit bookReviewReady(BookProject::reviewQueue(path));
     });
 }
+bool PdfToolsService::startBookPageOverview(const QString &folder,int first,int last,const QString &filter,bool priorityFirst) {
+    return beginAsync(QStringLiteral("bookOverview"),[this,folder,first,last,filter,priorityFirst] {
+        const QVariantMap result=BookProject::pageOverview(normalizePath(folder),first,last,filter,priorityFirst);
+        if (result.isEmpty()) fail(QStringLiteral("book.error.folder"));
+        emit bookPageOverviewReady(result);
+    });
+}
+QVariantMap PdfToolsService::bookPageMemo(const QString &folder,int page) const {
+    return BookProject::pageMemo(normalizePath(folder),page);
+}
+bool PdfToolsService::saveBookPageMemo(const QString &folder,int page,const QVariantMap &memo) {
+    if (busy() || !BookProject::savePageMemo(normalizePath(folder),page,memo)) {
+        fail(QStringLiteral("book.error.save")); return false;
+    }
+    return true;
+}
 bool PdfToolsService::addBookFigure(const QString &folder, int page, const QVariantList &rect) {
     if (busy() || !BookProject::addFigure(normalizePath(folder), page, rect)) {
         fail(QStringLiteral("book.error.figure")); return false;

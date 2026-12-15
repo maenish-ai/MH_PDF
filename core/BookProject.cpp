@@ -1960,6 +1960,126 @@ QVariantList reviewQueue(const QString &folder) {
     }
     return result;
 }
+namespace {
+bool validMemo(const QJsonObject &memo) {
+    for (auto it=memo.begin();it!=memo.end();++it) {
+        if (it.key()==QStringLiteral("bookmark")) {
+            if (!it.value().isBool()) return false;
+        } else if (it.key()==QStringLiteral("priority")) {
+            if (!it.value().isDouble() || it.value().toDouble()!=it.value().toInt() ||
+                it.value().toInt()<0 || it.value().toInt()>2) return false;
+        } else if (it.key()==QStringLiteral("note")) {
+            if (!it.value().isString() || it.value().toString().size()>1000) return false;
+            for (QChar c:it.value().toString())
+                if (c.unicode()==0 || c.unicode()==0xfffe || c.unicode()==0xffff ||
+                    (c.unicode()<32 && c!=QLatin1Char('\n') && c!=QLatin1Char('\t'))) return false;
+        } else return false;
+    }
+    return true;
+}
+bool validMemos(const QJsonObject &project,QJsonObject &memos) {
+    const QJsonValue v=project.value(QStringLiteral("pageMemos"));
+    if (!v.isUndefined() && !v.isObject()) return false;
+    memos=v.toObject();
+    if (memos.size()>10000) return false;
+    const int count=project.value(QStringLiteral("pageCount")).toInt();
+    for (auto it=memos.begin();it!=memos.end();++it) {
+        bool ok=false;
+        const int index=it.key().toInt(&ok);
+        if (!ok || index<0 || index>=count || QString::number(index)!=it.key() ||
+            !it.value().isObject() || !validMemo(it.value().toObject())) return false;
+    }
+    return QJsonDocument(memos).toJson(QJsonDocument::Compact).size()<=8*1024*1024;
+}
+}
+bool savePageMemo(const QString &folder,int index,const QVariantMap &memo) {
+    QJsonObject project=manifest(folder),memos;
+    if (project.isEmpty() || index<0 || index>=project.value(QStringLiteral("pageCount")).toInt() ||
+        !validMemos(project,memos)) return false;
+    QJsonObject value=QJsonObject::fromVariantMap(memo);
+    if (!validMemo(value)) return false;
+    const QString note=value.value(QStringLiteral("note")).toString().trimmed();
+    const bool bookmark=value.value(QStringLiteral("bookmark")).toBool();
+    const int priority=value.value(QStringLiteral("priority")).toInt();
+    const QString key=QString::number(index);
+    if (note.isEmpty() && !bookmark && !priority) memos.remove(key);
+    else memos.insert(key,QJsonObject{{QStringLiteral("note"),note},{QStringLiteral("bookmark"),bookmark},
+        {QStringLiteral("priority"),priority}});
+    project.insert(QStringLiteral("pageMemos"),memos);
+    if (!validMemos(project,memos)) return false;
+    return writeObject(QDir(folder).filePath(QStringLiteral("book.json")),project);
+}
+QVariantMap pageMemo(const QString &folder,int index) {
+    const QJsonObject project=manifest(folder);
+    QJsonObject memos;
+    if (project.isEmpty() || index<0 || index>=project.value(QStringLiteral("pageCount")).toInt() ||
+        !validMemos(project,memos)) return {};
+    const QJsonObject value=memos.value(QString::number(index)).toObject();
+    return {{QStringLiteral("note"),value.value(QStringLiteral("note")).toString()},
+        {QStringLiteral("bookmark"),value.value(QStringLiteral("bookmark")).toBool()},
+        {QStringLiteral("priority"),value.value(QStringLiteral("priority")).toInt()}};
+}
+QVariantMap pageOverview(const QString &folder,int first,int last,const QString &filter,bool priorityFirst) {
+    const QJsonObject project=manifest(folder);
+    QJsonObject memos;
+    const int total=project.value(QStringLiteral("pageCount")).toInt();
+    const QStringList filters{QStringLiteral("all"),QStringLiteral("review"),QStringLiteral("reviewed"),
+        QStringLiteral("missing"),QStringLiteral("invalid"),QStringLiteral("bookmarked"),
+        QStringLiteral("noted"),QStringLiteral("priority"),QStringLiteral("excluded")};
+    if (project.isEmpty() || !validMemos(project,memos) || !filters.contains(filter) ||
+        first<1 || last<first || last>total || last-first>=500) return {};
+    const QJsonArray order=exportPageOrder(project);
+    if (order.isEmpty()) return {};
+    QHash<int,int> positions;
+    for (int i=0;i<order.size();++i) positions.insert(order.at(i).toInt(),i+1);
+    QVariantList rows;
+    int reviewedCount=0,reviewCount=0,missingCount=0,invalidCount=0,bookmarkCount=0,excludedCount=0;
+    for (int index=first-1;index<last;++index) {
+        const QString path=pagePath(folder,index,QStringLiteral("json"));
+        const QFileInfo info(path);
+        const QJsonObject record=readObject(path);
+        const QFileInfo preview(pagePath(folder,index,QStringLiteral("png")));
+        const bool missing=!info.exists() && !info.isSymLink();
+        const bool valid=!missing && info.isFile() && !info.isSymLink() && validPageRecord(record,index);
+        const bool invalid=!missing && (!valid || !preview.isFile() || preview.isSymLink());
+        const bool reviewed=valid && !invalid && record.value(QStringLiteral("reviewed")).toBool();
+        const int low=valid?qMax(0,record.value(QStringLiteral("lowConfidence")).toInt()):0;
+        const bool empty=valid && record.value(QStringLiteral("text")).toString().trimmed().isEmpty();
+        bool inferred=false;
+        if (valid) for (const QJsonValue &v:record.value(QStringLiteral("layout")).toArray())
+            if (v.toObject().value(QStringLiteral("inferred")).toBool()) inferred=true;
+        const bool quality=valid && record.value(QStringLiteral("qualityReview")).toBool();
+        const bool geometry=valid && (record.value(QStringLiteral("autoCropApplied")).toBool() ||
+            record.value(QStringLiteral("orientationReview")).toBool() || record.value(QStringLiteral("bowReview")).toBool());
+        const bool review=valid && !invalid && !reviewed && (low>0 || empty || inferred || quality || geometry);
+        const QJsonObject memo=memos.value(QString::number(index)).toObject();
+        const bool bookmark=memo.value(QStringLiteral("bookmark")).toBool();
+        const int priority=memo.value(QStringLiteral("priority")).toInt();
+        const QString note=memo.value(QStringLiteral("note")).toString();
+        const int output=positions.value(index,0);
+        reviewedCount+=reviewed;reviewCount+=review;missingCount+=missing;invalidCount+=invalid;
+        bookmarkCount+=bookmark;excludedCount+=output==0;
+        const bool include=filter==QStringLiteral("all") ||
+            (filter==QStringLiteral("review") && review) || (filter==QStringLiteral("reviewed") && reviewed) ||
+            (filter==QStringLiteral("missing") && missing) || (filter==QStringLiteral("invalid") && invalid) ||
+            (filter==QStringLiteral("bookmarked") && bookmark) || (filter==QStringLiteral("noted") && !note.isEmpty()) ||
+            (filter==QStringLiteral("priority") && priority>0) || (filter==QStringLiteral("excluded") && output==0);
+        if (!include) continue;
+        rows.append(QVariantMap{{QStringLiteral("index"),index},{QStringLiteral("output"),output},
+            {QStringLiteral("missing"),missing},{QStringLiteral("invalid"),invalid},{QStringLiteral("reviewed"),reviewed},
+            {QStringLiteral("review"),review},{QStringLiteral("low"),low},{QStringLiteral("empty"),empty},
+            {QStringLiteral("inferred"),inferred},{QStringLiteral("quality"),quality},{QStringLiteral("geometry"),geometry},
+            {QStringLiteral("bookmark"),bookmark},{QStringLiteral("priority"),priority},{QStringLiteral("note"),note}});
+    }
+    if (priorityFirst) std::stable_sort(rows.begin(),rows.end(),[](const QVariant &a,const QVariant &b){
+        const QVariantMap x=a.toMap(),y=b.toMap();
+        return x.value(QStringLiteral("priority")).toInt()>y.value(QStringLiteral("priority")).toInt();
+    });
+    return {{QStringLiteral("rows"),rows},{QStringLiteral("first"),first},{QStringLiteral("last"),last},
+        {QStringLiteral("total"),total},{QStringLiteral("reviewed"),reviewedCount},{QStringLiteral("review"),reviewCount},
+        {QStringLiteral("missing"),missingCount},{QStringLiteral("invalid"),invalidCount},
+        {QStringLiteral("bookmarks"),bookmarkCount},{QStringLiteral("excluded"),excludedCount}};
+}
 bool markReviewed(const QString &folder, int index, bool reviewed) {
     if (page(folder, index).isEmpty()) return false;
     const QString path = pagePath(folder, index, QStringLiteral("json"));
