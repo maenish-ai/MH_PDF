@@ -140,3 +140,23 @@ with zipfile.ZipFile(root / "publication.epub") as z:
     assert package.find(".//{http://www.idpf.org/2007/opf}spine").get("page-progression-direction") == "rtl"
     assert ET.fromstring(z.read("OEBPS/book.xhtml")).get("lang") == "ar"
 print("PASS publication headers, page fields, linked contents, source labels, language and direction")
+
+# Verify real editable table appearance properties in the generated packages.
+with zipfile.ZipFile(root / "editable.docx") as z:
+    tree = ET.fromstring(z.read("word/document.xml"))
+    table = tree.find(".//" + w + "tbl")
+    assert table.find(".//" + w + "tblW").get(w + "w") == "4000"
+    assert table.find(".//" + w + "tblBorders/" + w + "top").get(w + "sz") == "8"
+    assert table.find(".//" + w + "tblBorders/" + w + "top").get(w + "color") == "445566"
+    first_cell = table.find(".//" + w + "tc")
+    assert first_cell.find(".//" + w + "shd").get(w + "fill") == "DCEEFF"
+    assert first_cell.find(".//" + w + "vAlign").get(w + "val") == "center"
+    assert first_cell.find(".//" + w + "sz").get(w + "val") == "26"
+    assert first_cell.find(".//" + w + "color").get(w + "val") == "123456"
+    assert first_cell.find(".//" + w + "jc").get(w + "val") == "center"
+html_table = ET.parse(root / "editable.html").getroot().find(".//" + xhtml + "table")
+assert "width:80%" in html_table.get("style")
+html_cell = html_table.find(".//" + xhtml + "th")
+for css in ("background-color:#DCEEFF", "font-size:13pt", "color:#123456", "vertical-align:middle", "text-align:center"):
+    assert css in html_cell.get("style")
+print("PASS editable table width, cell font, alignment, colors and borders")

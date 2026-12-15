@@ -3071,6 +3071,8 @@ ApplicationWindow {
         title: tx("book.table_options")
         modal: true
         anchors.centerIn: parent
+        width: Math.min(win.width-40,540)
+        height: Math.min(win.height-40,620)
         standardButtons: Dialog.Ok | Dialog.Cancel
         onOpened: {
             var s=bookLayoutDlg.tableOptions
@@ -3079,14 +3081,40 @@ ApplicationWindow {
             tableDirection.currentIndex=s.direction==="rtl"?1:0
             tableAlignment.currentIndex=s.alignment==="right"?2:s.alignment==="center"?1:0
             tablePadding.value=s.padding===undefined?3:s.padding
+            tableWidthPct.value=s.widthPercent || 100
+            tableFontPt.value=s.fontSize || 11
+            tableBorderPt.value=s.borderEighthPt || 4
+            tableCellAlign.currentIndex=Math.max(0,["auto","left","center","right"].indexOf(s.cellAlignment || "auto"))
+            tableVertical.currentIndex=Math.max(0,["top","center","bottom"].indexOf(s.verticalAlignment || "top"))
+            tableHeaderFill.text=s.headerFill || ""
+            tableBodyFill.text=s.bodyFill || ""
+            tableAlternateFill.text=s.alternateFill || ""
+            tableTextColor.text=s.textColor || ""
+            tableBorderColor.text=s.borderColor || ""
         }
-        onAccepted: bookLayoutDlg.tableOptions={
-            header:tableHeader.checked,borders:tableBorders.checked,
-            direction:tableDirection.currentIndex===1?"rtl":"ltr",
-            alignment:["left","center","right"][tableAlignment.currentIndex],
-            padding:tablePadding.value
+        onAccepted: {
+            var next={header:tableHeader.checked,borders:tableBorders.checked,
+                direction:tableDirection.currentIndex===1?"rtl":"ltr",
+                alignment:["left","center","right"][tableAlignment.currentIndex],
+                padding:tablePadding.value,widthPercent:tableWidthPct.value,fontSize:tableFontPt.value,
+                borderEighthPt:tableBorderPt.value,cellAlignment:["auto","left","center","right"][tableCellAlign.currentIndex],
+                verticalAlignment:["top","center","bottom"][tableVertical.currentIndex]}
+            var colors={headerFill:tableHeaderFill.text.trim(),bodyFill:tableBodyFill.text.trim(),
+                alternateFill:tableAlternateFill.text.trim(),textColor:tableTextColor.text.trim(),borderColor:tableBorderColor.text.trim()}
+            for (var key in colors) {
+                if (colors[key] && !/^#[0-9a-fA-F]{6}$/.test(colors[key])) {
+                    showToast("book.table_color_invalid",[])
+                    return
+                }
+                if (colors[key]) next[key]=colors[key]
+            }
+            bookLayoutDlg.tableOptions=next
         }
-        ColumnLayout {
+        ScrollView {
+            anchors.fill: parent
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: parent.width
             CheckBox { id:tableHeader; text:tx("book.table_header") }
             CheckBox { id:tableBorders; text:tx("book.table_borders") }
             Label { text:tx("book.style_direction") }
@@ -3096,6 +3124,32 @@ ApplicationWindow {
             RowLayout {
                 Label { text:tx("book.table_padding") }
                 SpinBox { id:tablePadding; from:0; to:12; editable:true }
+            }
+            GridLayout {
+                columns: 2
+                Layout.fillWidth: true
+                Label { text:tx("book.table_width_percent") }
+                SpinBox { id:tableWidthPct; from:25; to:100; editable:true }
+                Label { text:tx("book.table_font_pt") }
+                SpinBox { id:tableFontPt; from:8; to:24; editable:true }
+                Label { text:tx("book.table_border_eighth") }
+                SpinBox { id:tableBorderPt; from:2; to:16; editable:true }
+                Label { text:tx("book.table_cell_align") }
+                ComboBox { id:tableCellAlign; model:[tx("book.style_auto"),tx("book.style_left"),tx("book.style_center"),tx("book.style_right")]; Layout.fillWidth:true }
+                Label { text:tx("book.table_vertical") }
+                ComboBox { id:tableVertical; model:[tx("book.table_top"),tx("book.style_center"),tx("book.table_bottom")]; Layout.fillWidth:true }
+                Label { text:tx("book.table_header_fill") }
+                TextField { id:tableHeaderFill; placeholderText:"#E8EEF5"; maximumLength:7; Layout.fillWidth:true }
+                Label { text:tx("book.table_body_fill") }
+                TextField { id:tableBodyFill; placeholderText:"#FFFFFF"; maximumLength:7; Layout.fillWidth:true }
+                Label { text:tx("book.table_alternate_fill") }
+                TextField { id:tableAlternateFill; placeholderText:"#F2F2F2"; maximumLength:7; Layout.fillWidth:true }
+                Label { text:tx("book.table_text_color") }
+                TextField { id:tableTextColor; placeholderText:"#000000"; maximumLength:7; Layout.fillWidth:true }
+                Label { text:tx("book.table_border_color") }
+                TextField { id:tableBorderColor; placeholderText:"#888888"; maximumLength:7; Layout.fillWidth:true }
+            }
+            Label { text:tx("book.table_color_note"); wrapMode:Text.WordWrap; Layout.fillWidth:true }
             }
         }
     }

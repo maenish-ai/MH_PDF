@@ -1060,7 +1060,12 @@ int main(int argc, char *argv[])
         QJsonObject tableRegion=styledTable.first().toObject();
         const QJsonObject tableStyle{{QStringLiteral("header"),true},{QStringLiteral("borders"),false},
             {QStringLiteral("direction"),QStringLiteral("rtl")},{QStringLiteral("alignment"),QStringLiteral("center")},
-            {QStringLiteral("padding"),5}};
+            {QStringLiteral("padding"),5},{QStringLiteral("widthPercent"),80},
+            {QStringLiteral("fontSize"),13},{QStringLiteral("borderEighthPt"),8},
+            {QStringLiteral("cellAlignment"),QStringLiteral("center")},{QStringLiteral("verticalAlignment"),QStringLiteral("center")},
+            {QStringLiteral("headerFill"),QStringLiteral("#DCEEFF")},{QStringLiteral("bodyFill"),QStringLiteral("#FFFFFF")},
+            {QStringLiteral("alternateFill"),QStringLiteral("#F2F2F2")},{QStringLiteral("textColor"),QStringLiteral("#123456")},
+            {QStringLiteral("borderColor"),QStringLiteral("#445566")}};
         tableRegion.insert(QStringLiteral("tableStyle"),tableStyle);
         styledTable.replace(0,tableRegion);
         QJsonObject badTable=tableRegion;
@@ -1069,6 +1074,18 @@ int main(int argc, char *argv[])
         badTable.insert(QStringLiteral("tableStyle"),badTableStyle);
         if (BookLayout::valid(QJsonArray{badTable}) ||
             !tools.saveBookLayout(folder,1,styledTable.toVariantList())) return EXIT_FAILURE;
+        const QList<QPair<QString,QJsonValue>> badTableOptions{
+            {QStringLiteral("widthPercent"),QJsonValue(24)},{QStringLiteral("fontSize"),QJsonValue(25)},
+            {QStringLiteral("borderEighthPt"),QJsonValue(2.5)},{QStringLiteral("headerFill"),QJsonValue(QStringLiteral("red"))},
+            {QStringLiteral("textColor"),QJsonValue(1)},{QStringLiteral("verticalAlignment"),QJsonValue(QStringLiteral("middle"))},
+            {QStringLiteral("cellAlignment"),QJsonValue(QStringLiteral("justify"))}};
+        for (const auto &pair:badTableOptions) {
+            QJsonObject invalid=tableStyle;
+            invalid.insert(pair.first,pair.second);
+            QJsonObject region=tableRegion;
+            region.insert(QStringLiteral("tableStyle"),invalid);
+            if (BookLayout::valid(QJsonArray{region})) return EXIT_FAILURE;
+        }
         QJsonArray formatted = BookLayout::plain(edited);
         QJsonObject paragraph = formatted.first().toObject();
         paragraph.insert(QStringLiteral("style"), QJsonObject{

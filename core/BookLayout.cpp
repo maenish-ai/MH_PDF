@@ -521,8 +521,26 @@ bool valid(const QJsonArray &regions) {
                 } else if (key==QStringLiteral("alignment")) {
                     if (v.toString()!=QStringLiteral("left") && v.toString()!=QStringLiteral("center") &&
                         v.toString()!=QStringLiteral("right")) return false;
-                } else if (key==QStringLiteral("padding")) {
-                    if (!v.isDouble() || v.toDouble()<0 || v.toDouble()>12 || v.toDouble()!=v.toInt()) return false;
+                } else if (key==QStringLiteral("padding") || key==QStringLiteral("widthPercent") ||
+                           key==QStringLiteral("fontSize") || key==QStringLiteral("borderEighthPt")) {
+                    const int lo=key==QStringLiteral("widthPercent")?25:key==QStringLiteral("fontSize")?8:
+                        key==QStringLiteral("borderEighthPt")?2:0;
+                    const int hi=key==QStringLiteral("widthPercent")?100:key==QStringLiteral("fontSize")?24:
+                        key==QStringLiteral("borderEighthPt")?16:12;
+                    if (!v.isDouble() || v.toDouble()!=v.toInt() || v.toInt()<lo || v.toInt()>hi) return false;
+                } else if (key==QStringLiteral("cellAlignment")) {
+                    const QString align=v.toString();
+                    if (!v.isString() || (align!=QStringLiteral("auto") && align!=QStringLiteral("left") &&
+                        align!=QStringLiteral("right") && align!=QStringLiteral("center"))) return false;
+                } else if (key==QStringLiteral("verticalAlignment")) {
+                    const QString align=v.toString();
+                    if (!v.isString() || (align!=QStringLiteral("top") && align!=QStringLiteral("center") &&
+                        align!=QStringLiteral("bottom"))) return false;
+                } else if (key==QStringLiteral("headerFill") || key==QStringLiteral("bodyFill") ||
+                           key==QStringLiteral("alternateFill") || key==QStringLiteral("textColor") ||
+                           key==QStringLiteral("borderColor")) {
+                    static const QRegularExpression tableColor(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+                    if (!v.isString() || !tableColor.match(v.toString()).hasMatch()) return false;
                 } else return false;
             }
         }
