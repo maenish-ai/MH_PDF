@@ -618,13 +618,19 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             document.pageCount() < 1 || document.pageCount() > 100000) {
             fail(QStringLiteral("tools.error.invalid_pdf")); return false;
         }
-        const QJsonObject project{
+        QJsonObject project{
             {QStringLiteral("schema"), 1}, {QStringLiteral("source"), input},
             {QStringLiteral("retainedSource"), true},
             {QStringLiteral("sha256"), digest}, {QStringLiteral("pageCount"), document.pageCount()},
             {QStringLiteral("languages"), languages}, {QStringLiteral("dpi"), dpi}, {QStringLiteral("clean"), clean},
             {QStringLiteral("autoCrop"), autoCrop}
         };
+        if (photoProject) {
+            const QString indexDigest = BookProject::sourceDigest(QDir(originals.absoluteFilePath()).filePath(QStringLiteral("index.json")));
+            if (indexDigest.isEmpty()) { fail(QStringLiteral("book.error.save")); return false; }
+            project.insert(QStringLiteral("retainedPhotos"), true);
+            project.insert(QStringLiteral("photoIndexSha256"), indexDigest);
+        }
         if (!BookProject::writeObject(metadata, project)) { fail(QStringLiteral("book.error.save")); return false; }
     } else if (existing.value(QStringLiteral("sha256")).toString() != digest ||
                existing.value(QStringLiteral("pageCount")).toInt() != document.pageCount() ||

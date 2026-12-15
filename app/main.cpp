@@ -255,6 +255,19 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     if (!tampered.open(QIODevice::Append) || tampered.write("x") != 1) return false;
     tampered.close();
     if (BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings)) return false;
+    if (!tampered.open(QIODevice::ReadWrite) || !tampered.resize(tampered.size()-1)) return false;
+    tampered.close();
+    const QString indexPath = QDir(retainedProject.path()).filePath(QStringLiteral("originals/index.json"));
+    const QString indexDigest = BookProject::sourceDigest(indexPath);
+    if (indexDigest.isEmpty() || !BookProject::writeObject(QDir(retainedProject.path()).filePath(QStringLiteral("book.json")),
+        {{QStringLiteral("schema"),1},{QStringLiteral("pageCount"),3},
+         {QStringLiteral("retainedPhotos"),true},{QStringLiteral("photoIndexSha256"),indexDigest}})) return false;
+    const QVariantMap intactOriginals = BookProject::auditProject(retainedProject.path());
+    if (!intactOriginals.value(QStringLiteral("originalsExpected")).toBool() ||
+        !intactOriginals.value(QStringLiteral("originalsValid")).toBool()) return false;
+    if (!tampered.open(QIODevice::Append) || tampered.write("x") != 1) return false;
+    tampered.close();
+    if (BookProject::auditProject(retainedProject.path()).value(QStringLiteral("originalsValid")).toBool()) return false;
     const QString output = dir.filePath(QStringLiteral("book-200.pdf"));
     const QString manual = dir.filePath(QStringLiteral("manual.pdf"));
     if (!tools.imagesToPdf({images.first(), images.last()}, manual, 0, true)) return false;

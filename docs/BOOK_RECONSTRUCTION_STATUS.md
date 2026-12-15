@@ -248,3 +248,8 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 
 - ZIP extraction now observes the book cancellation flag during entry enumeration, between files and during streamed decompression. A cancelled operation removes its staged output, returns no partial image list and is reported as paused rather than corrupt input. Restarting ZIP import still starts extraction again; no resumable ZIP state is claimed.
 - Native smoke exercises cancellation after a staged output exists and rejects an oversized valid PNG after a normal page, with cleanup assertions. The 64-megapixel budget matches the photo importer. Native build and regression results remain pending.
+
+## Batch 37: retained original-photo integrity checks
+
+- Reuse the recovery verifier for a read-only audit of retained photo filenames, lengths, SHA-256 digests, page sequence and bounded readable image headers. New photo projects record the expected originals and index digest in the manifest; older projects with an existing originals directory are checked without requiring migration. Missing originals in older manifests without that marker cannot be inferred reliably.
+- Add Arabic/English audit results independent of the source PDF checksum and native assertions for intact and tampered retained photos. No automatic repair, full image decode or protection against coordinated edits to all metadata is claimed. Native verification pending.

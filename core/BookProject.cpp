@@ -746,13 +746,15 @@ QVariantMap pendingPhotoImport(const QString &folder) {
     result.insert(QStringLiteral("pendingImport"), true);
     return result;
 }
-bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings) {
+static bool verifyRetainedPhotos(const QString &folder, QStringList &retained) {
     retained.clear();
-    settings = pendingPhotoImport(folder);
-    if (settings.isEmpty()) return false;
-    const QDir originals(QDir(folder).filePath(QStringLiteral("originals")));
-    const QJsonArray photos = readObject(originals.filePath(QStringLiteral("index.json")))
-        .value(QStringLiteral("photos")).toArray();
+    const QFileInfo directory(QDir(folder).filePath(QStringLiteral("originals")));
+    if (!directory.isDir() || directory.isSymLink()) return false;
+    const QDir originals(directory.absoluteFilePath());
+    const QJsonObject index = readObject(originals.filePath(QStringLiteral("index.json")));
+    const QJsonArray photos = index.value(QStringLiteral("photos")).toArray();
+    if (index.value(QStringLiteral("schema")).toInt() != 1 || photos.isEmpty() || photos.size() > 10000)
+        return false;
     qint64 total = 0;
     int expectedPage = 0;
     QStringList verified;
@@ -775,13 +777,19 @@ bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &se
             !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(digest).hasMatch() ||
             sourceDigest(file.absoluteFilePath()) != digest) return false;
         QImageReader reader(file.absoluteFilePath());
-        if (!reader.canRead()) return false;
+        const QSize size = reader.size();
+        if (!reader.canRead() || size.isEmpty() || qint64(size.width()) * size.height() > 64000000) return false;
         total += file.size();
         expectedPage += pages;
         verified.append(file.absoluteFilePath());
     }
     retained = verified;
     return !retained.isEmpty();
+}
+bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings) {
+    retained.clear();
+    settings = pendingPhotoImport(folder);
+    return !settings.isEmpty() && verifyRetainedPhotos(folder, retained);
 }
 QString projectSource(const QString &folder, const QJsonObject &project) {
     if (project.contains(QStringLiteral("sourceVersion"))) {
@@ -1226,6 +1234,15 @@ QVariantMap auditProject(const QString &folder) {
         sourceFile.size() > 0 && sourceFile.size() <= 8LL*1024*1024*1024 &&
         QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(expected).hasMatch() &&
         sourceDigest(source) == expected;
+    const QFileInfo originalDir(QDir(folder).filePath(QStringLiteral("originals")));
+    const bool originalsExpected = project.value(QStringLiteral("retainedPhotos")).toBool() ||
+        project.contains(QStringLiteral("photoIndexSha256")) || originalDir.exists() || originalDir.isSymLink();
+    const QString indexDigest = project.value(QStringLiteral("photoIndexSha256")).toString();
+    QStringList verifiedPhotos;
+    const bool originalsValid = originalsExpected && verifyRetainedPhotos(folder, verifiedPhotos) &&
+        (!project.contains(QStringLiteral("photoIndexSha256")) ||
+         (QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(indexDigest).hasMatch() &&
+          sourceDigest(QDir(originalDir.absoluteFilePath()).filePath(QStringLiteral("index.json"))) == indexDigest));
     int missing = 0, invalid = 0, recognized = 0;
     QVariantList issues;
     auto addIssue = [&issues](int index, const QString &reason) {
@@ -1275,6 +1292,7 @@ QVariantMap auditProject(const QString &folder) {
         ++recognized;
     }
     return {{QStringLiteral("sourceValid"),sourceValid},{QStringLiteral("total"),count},
+        {QStringLiteral("originalsExpected"),originalsExpected},{QStringLiteral("originalsValid"),originalsValid},
         {QStringLiteral("recognized"),recognized},{QStringLiteral("missing"),missing},
         {QStringLiteral("invalid"),invalid},{QStringLiteral("issues"),issues},
         {QStringLiteral("truncated"),missing+invalid>issues.size()}};
