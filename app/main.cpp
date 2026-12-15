@@ -298,6 +298,9 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             BookProject::readObject(BookProject::pagePath(manualProject.path(),0,QStringLiteral("json")))!=original ||
             !BookProject::page(manualProject.path(),1).value(QStringLiteral("text")).toString().contains(QStringLiteral("Embedded native text 123"))) return false;
     }
+    if (!BookLayout::sameTextInventory(QStringLiteral("one two\nthree"),QStringLiteral("three one two")) ||
+        BookLayout::sameTextInventory(QStringLiteral("one two two"),QStringLiteral("one one two")) ||
+        BookLayout::sameTextInventory(QStringLiteral("one two"),QStringLiteral("one"))) return false;
     const QJsonObject validWord{{QStringLiteral("word"),QStringLiteral("safe")},
         {QStringLiteral("x"),1},{QStringLiteral("y"),1},{QStringLiteral("width"),10},{QStringLiteral("height"),10}};
     QJsonObject malformedWord=validWord;
@@ -1345,7 +1348,13 @@ int main(int argc, char *argv[])
         invalidRun.insert(QStringLiteral("start"),0.5);
         invalidInline.insert(QStringLiteral("inlineRuns"),QJsonArray{invalidRun});
         if (BookLayout::valid(QJsonArray{invalidInline})) return EXIT_FAILURE;
-        if (!tools.saveBookLayout(folder,0,inlineLayout.toVariantList())) return EXIT_FAILURE;
+        if (!tools.saveBookLayout(folder,0,inlineLayout.toVariantList()) ||
+            !tools.markBookReviewed(folder,0,true)) return EXIT_FAILURE;
+        const QJsonObject identicalLayout=BookProject::readObject(formattedPath);
+        if (!tools.saveBookLayout(folder,0,inlineLayout.toVariantList()) ||
+            BookProject::readObject(formattedPath)!=identicalLayout ||
+            tools.saveBookLayout(folder,0,{}) ||
+            !tools.markBookReviewed(folder,0,false)) return EXIT_FAILURE;
         if (!tools.saveBookPage(folder,0,QStringLiteral("New Alpha beta gamma"))) return EXIT_FAILURE;
         const QJsonObject preservedInline=BookProject::readObject(formattedPath);
         if (!preservedInline.value(QStringLiteral("layoutEdited")).toBool() ||
