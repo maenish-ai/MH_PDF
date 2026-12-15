@@ -541,3 +541,6 @@
 تحويل MaenPDF من برنامج لقراءة وتعديل ملفات PDF إلى منصة احترافية متكاملة ومجانية ومفتوحة المصدر لرقمنة الكتب والمستندات، والتعرف على النصوص، وإعادة بناء المحتوى، والتحرير الحقيقي، والتصدير والطباعة، مع المحافظة على الخصوصية والأداء والاستقرار والعمل دون إنترنت.
 
 **Analyze → Design → Implement → Test → Fix → Optimize → Verify → Merge to Main → Deliver.**
+
+## Owner delivery override — 2026-12-15
+Complete all remaining approved implementation on the canonical development branch only. Preserve existing work and reconcile stacked branches into this branch, not into main. Internal checkpoints and necessary local checks are allowed; do not request Resume or report every small batch. Do not merge partial changes or trigger comprehensive CI for each small edit. Once the complete GOAL implementation and required pre-merge safety gates are verified, integrate the complete candidate into main once. Run comprehensive post-merge tests on main and fix verified failures. Branch protection, security, consent and honest external acceptance gates remain binding. This supersedes earlier incremental-main-merge instructions. Report only final delivery or a genuine owner-action blocker.
