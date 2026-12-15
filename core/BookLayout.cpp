@@ -512,6 +512,17 @@ QJsonArray remapInline(const QString &before,const QString &after,const QJsonArr
     }
     return validFor(after,result)?result:QJsonArray{};
 }
+bool sameTextInventory(const QString &left,const QString &right) {
+    const QString a=left.simplified(),b=right.simplified();
+    if (a==b) return true;
+    if (a.size()!=b.size() || a.size()>1000000) return false;
+    QStringList first=a.split(QLatin1Char(' '),Qt::SkipEmptyParts);
+    QStringList second=b.split(QLatin1Char(' '),Qt::SkipEmptyParts);
+    if (first.size()!=second.size() || first.size()>50000) return false;
+    std::sort(first.begin(),first.end());
+    std::sort(second.begin(),second.end());
+    return first==second;
+}
 bool valid(const QJsonArray &regions) {
     if (regions.size() > 20000) return false;
     for (const QJsonValue &value : regions) {

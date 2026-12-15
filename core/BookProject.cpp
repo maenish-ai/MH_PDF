@@ -3201,7 +3201,8 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         if (total > maxBookText) return false;
         const QJsonArray layout = QJsonArray::fromVariantList(record.value(QStringLiteral("layout")).toList());
         const bool useLayout = record.value(QStringLiteral("layoutEdited")).toBool() ||
-            (structured && text == record.value(QStringLiteral("originalText")).toString());
+            (structured && text == record.value(QStringLiteral("originalText")).toString() &&
+             BookLayout::sameTextInventory(text,BookLayout::toText(layout)));
         QJsonArray selected = useLayout && !layout.isEmpty() && BookLayout::valid(layout)
                             ? layout : BookLayout::plain(text);
         QString exportedText=text;
