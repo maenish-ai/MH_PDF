@@ -5,6 +5,11 @@ on:
     branches: [ main, develop ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_book_acceptance:
+        description: 'Run 500 and 1000 page OCR recovery benchmarks in addition to 200 pages'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -193,6 +198,13 @@ jobs:
       - name: Benchmark 200-page editable OCR and checkpoint recovery
         shell: pwsh
         run: ./scripts/benchmark_book_windows.ps1 -InstalledExe "dist/MaenPDF.exe" -Pages 200 -Report "windows-diagnostics/book-benchmark.json"
+
+      - name: Final 500 and 1000 page editable OCR acceptance
+        if: github.ref == 'refs/heads/main' || inputs.full_book_acceptance == true
+        shell: pwsh
+        run: |
+          ./scripts/benchmark_book_windows.ps1 -InstalledExe "dist/MaenPDF.exe" -Pages 500 -Report "windows-diagnostics/book-benchmark-500.json"
+          ./scripts/benchmark_book_windows.ps1 -InstalledExe "dist/MaenPDF.exe" -Pages 1000 -Report "windows-diagnostics/book-benchmark-1000.json"
 
       - name: Build Windows installer
         shell: pwsh

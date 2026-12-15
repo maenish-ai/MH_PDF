@@ -33,6 +33,7 @@
 #include <QUrl>
 #include <QtMath>
 #include <utility>
+#include <cmath>
 #include <QtConcurrent>
 #include <QPointer>
 #include <QMetaObject>
@@ -1311,6 +1312,63 @@ QVariantMap PdfToolsService::bookInfo(const QString &folder) const {
 }
 QVariantMap PdfToolsService::bookPage(const QString &folder, int page) const {
     return BookProject::page(normalizePath(folder), page);
+}
+QVariantMap PdfToolsService::recognizeBookRegion(const QString &folderPath, int pageIndex, const QVariantList &rect) {
+    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return {}; }
+    if (rect.size() != 4) { fail(QStringLiteral("book.error.region_ocr")); return {}; }
+    double v[4];
+    for (int i = 0; i < 4; ++i) {
+        bool ok = false;
+        v[i] = rect.at(i).toDouble(&ok);
+        if (!ok || !std::isfinite(v[i]) || v[i] < 0 || v[i] > 1) { fail(QStringLiteral("book.error.region_ocr")); return {}; }
+    }
+    if (v[2] < .01 || v[3] < .01 || v[0]+v[2] > 1.000001 || v[1]+v[3] > 1.000001) {
+        fail(QStringLiteral("book.error.region_ocr")); return {};
+    }
+    const QString folder = normalizePath(folderPath);
+    const QJsonObject project = BookProject::manifest(folder);
+    const QVariantMap record = BookProject::page(folder, pageIndex);
+    if (project.isEmpty() || record.isEmpty() || QFileInfo(folder).isSymLink()) { fail(QStringLiteral("book.error.folder")); return {}; }
+    const QString source = BookProject::pagePath(folder, pageIndex, QStringLiteral("png"));
+    QImageReader reader(source);
+    const QSize size = reader.size();
+    if (size.isEmpty() || qint64(size.width()) * size.height() > 64000000) { fail(QStringLiteral("book.error.region_ocr")); return {}; }
+    const QRect crop = QRectF(v[0]*size.width(), v[1]*size.height(), v[2]*size.width(), v[3]*size.height())
+        .toAlignedRect().intersected(QRect(QPoint(0,0),size));
+    if (crop.width() < 16 || crop.height() < 16 || qint64(crop.width())*crop.height() > 16000000) {
+        fail(QStringLiteral("book.error.region_ocr")); return {};
+    }
+    QImage image = reader.read();
+    if (image.isNull()) { fail(QStringLiteral("book.error.region_ocr")); return {}; }
+    image = image.copy(crop);
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return {}; }
+    const QString input = temporary.filePath(QStringLiteral("region.png"));
+    const QString output = temporary.filePath(QStringLiteral("region"));
+    if (!BookProject::writePreview(input,image)) { fail(QStringLiteral("book.error.save")); return {}; }
+    image = QImage();
+    const QString language = record.value(QStringLiteral("ocrLanguage"), project.value(QStringLiteral("languages")).toString()).toString();
+    static const QRegularExpression validLanguage(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
+    if (language.size() > 100 || !validLanguage.match(language).hasMatch()) { fail(QStringLiteral("tools.error.ocr_language")); return {}; }
+    if (!runProcess(m_tesseract, {input, output, QStringLiteral("-l"), language,
+            QStringLiteral("--dpi"), QString::number(qBound(100, project.value(QStringLiteral("dpi")).toInt(), 300)),
+            QStringLiteral("--psm"), QStringLiteral("6")}, 120000, nullptr, nullptr, nullptr, busy())) {
+        if (busy() && m_cancelBook.load()) done(QStringLiteral("book.done.paused"));
+        else fail(QStringLiteral("book.error.region_ocr"));
+        return {};
+    }
+    QFile text(output + QStringLiteral(".txt"));
+    if (!text.open(QIODevice::ReadOnly) || text.size() > 8*1024*1024) { fail(QStringLiteral("book.error.region_ocr")); return {}; }
+    return {{QStringLiteral("text"), QString::fromUtf8(text.readAll()).remove(QChar(0x0c)).trimmed()}};
+}
+bool PdfToolsService::startBookRegionOcr(const QString &folder, int pageIndex, const QVariantList &rect) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookOcr"), [this, folder, pageIndex, rect] {
+        const QString path = normalizePath(folder);
+        const QVariantMap result = recognizeBookRegion(path,pageIndex,rect);
+        if (!result.isEmpty() && !m_cancelBook.load()) emit bookRegionReady(path,pageIndex,result.value(QStringLiteral("text")).toString());
+    });
 }
 bool PdfToolsService::startBookSearch(const QString &folder, const QString &needle, bool caseSensitive) {
     return beginAsync(QStringLiteral("bookSearch"), [this, folder, needle, caseSensitive] {

@@ -650,6 +650,13 @@ int main(int argc, char *argv[])
         const QVariantMap first = tools.bookPage(folder, 0);
         if (!first.value(QStringLiteral("text")).toString().contains(QStringLiteral("Invoice"), Qt::CaseInsensitive) ||
             first.value(QStringLiteral("words")).toList().isEmpty()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_REGION_OCR"));
+        const QString originalRecordPath = BookProject::pagePath(folder,0,QStringLiteral("json"));
+        const QJsonObject originalRecord = BookProject::readObject(originalRecordPath);
+        const QVariantMap regionText = tools.recognizeBookRegion(folder,0,{0.0,0.0,1.0,1.0});
+        if (!regionText.value(QStringLiteral("text")).toString().contains(QStringLiteral("Invoice"),Qt::CaseInsensitive) ||
+            !tools.recognizeBookRegion(folder,0,{0.9,0.9,0.5,0.5}).isEmpty() ||
+            BookProject::readObject(originalRecordPath) != originalRecord) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_EDIT_RESUME"));
         const QString edited = QStringLiteral("MaenPDF edited text");
         if (!tools.saveBookPage(folder, 0, edited) ||

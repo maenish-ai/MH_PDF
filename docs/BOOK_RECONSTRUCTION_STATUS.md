@@ -291,3 +291,8 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 
 - Add a saved, validated list of distinct source-page indices to control the order and inclusion of all reconstructed exports. Existing projects default to source order. Output range controls refer to output positions; source-indexed OCR, review, edits and retained assets are unchanged. A bilingual output-order dialog supports moving, excluding, including and resetting pages; reopening reads the saved state. Appending a PDF preserves the existing output selection and appends new source indices. Invalid metadata fails closed for export/append and can be reset in the dialog.
 - Native smoke checks invalid/duplicate/fractional selections, selected-page TXT output, and preservation of the selection through append. This is non-destructive output organization, not physical source deletion, arbitrary insertion or full logical-page editor navigation. Native verification pending.
+
+## Batch 45: selected-region OCR and full-size benchmark entry point
+
+- Recognize an explicitly selected rectangle of the original page locally with Tesseract, bounded pixel/file sizes and the saved page language. Review editable result before explicitly inserting/replacing plain text; no automatic change to saved page or layout. Native smoke covers recognizable text, invalid bounds and unchanged JSON. Native verification pending.
+- Preserve the normal 200-page benchmark; run 500 and 1000 page synthetic benchmarks on main or when the explicit full_book_acceptance workflow input is selected for a final candidate. Scale timeout with page count. The new runs are not evidence of completed acceptance until executed; real varied book and low-memory device tests remain open.

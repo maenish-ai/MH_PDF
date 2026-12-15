@@ -420,6 +420,11 @@ ApplicationWindow {
                 bookTimingText = ""
             }
         }
+        function onBookRegionReady(folder, page, text) {
+            if (folder !== bookEditorDlg.folder || page !== bookEditorDlg.index) return
+            bookRegionResult.text = text
+            bookRegionResultDlg.open()
+        }
         function onBookSearchReady(results) {
             bookSearchDlg.searchResults = results
             bookSearchDlg.open()
@@ -1563,7 +1568,7 @@ ApplicationWindow {
     Dialog {
         id: bookFigureDlg
         property var corners: []
-        title: tx("book.figures")
+        title: tx("book.figure_or_region")
         modal: true
         anchors.centerIn: parent
         width: Math.min(win.width - 60, 780)
@@ -1648,6 +1653,16 @@ ApplicationWindow {
                 }
             }
             Button {
+                text: tx("book.region_ocr")
+                enabled: bookFigureDlg.corners.length === 4 && !pdfTools.busy
+                onClicked: {
+                    if (!requireProvider("tesseract") || !bookEditorDlg.savePage()) return
+                    var p = bookFigureDlg.corners
+                    var rect = [Math.min(p[0],p[2]),Math.min(p[1],p[3]),Math.abs(p[0]-p[2]),Math.abs(p[1]-p[3])]
+                    if (pdfTools.startBookRegionOcr(bookEditorDlg.folder,bookEditorDlg.index,rect)) bookFigureDlg.close()
+                }
+            }
+            Button {
                 text: tx("book.figure_remove")
                 enabled: (bookEditorDlg.pageData.figures || []).length > 0 && !pdfTools.busy
                 onClicked: {
@@ -1656,6 +1671,38 @@ ApplicationWindow {
                 }
             }
             Button { text: tx("dialog.close"); onClicked: bookFigureDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookRegionResultDlg
+        title: tx("book.region_ocr")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 650)
+        height: Math.min(win.height - 50, 440)
+        standardButtons: Dialog.NoButton
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.region_review_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                TextArea { id: bookRegionResult; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.region_insert")
+                enabled: bookRegionResult.text.length > 0 && !bookText.readOnly && !pdfTools.busy
+                onClicked: {
+                    var start = bookText.selectionStart
+                    var end = bookText.selectionEnd
+                    if (end > start) bookText.remove(start,end)
+                    bookText.insert(start,bookRegionResult.text)
+                    bookRegionResultDlg.close()
+                }
+            }
+            Button { text: tx("dialog.close"); onClicked: bookRegionResultDlg.close() }
         }
     }
     Dialog {
@@ -2381,7 +2428,7 @@ ApplicationWindow {
                 Button { text: tx("book.rerun"); enabled: !pdfTools.busy; onClicked: bookRerunDlg.open() }
                 Button { text: tx("book.geometry"); enabled: !pdfTools.busy && !!bookEditorDlg.pageData.preview; onClicked: bookGeometryDlg.begin() }
                 Button {
-                    text: tx("book.figures")
+                    text: tx("book.figure_or_region")
                     enabled: !pdfTools.busy && !!bookEditorDlg.pageData.preview
                     onClicked: { if (bookEditorDlg.savePage()) bookFigureDlg.open() }
                 }

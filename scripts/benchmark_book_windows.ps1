@@ -16,7 +16,7 @@ try {
     while (!$proc.WaitForExit(1000)) {
         $proc.Refresh()
         try { $peak = [Math]::Max($peak, $proc.PeakWorkingSet64) } catch {}
-        if ($watch.Elapsed.TotalMinutes -gt 25) {
+        if ($watch.Elapsed.TotalMinutes -gt [Math]::Max(25, 25 * $Pages / 200)) {
             Stop-Process -Id $proc.Id -Force
             throw 'Book benchmark timed out'
         }
