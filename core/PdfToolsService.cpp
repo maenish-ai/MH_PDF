@@ -808,7 +808,9 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
     QTemporaryDir temporary;
     if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
     QStringList pagePdfs;
-    qint64 totalBytes=0;
+    qint64 totalBytes=0,retainedCharacters=0;
+    QMap<int,QString> retainedText;
+    QMap<int,QSizeF> retainedSize;
     for (int page = 0; page < document.pageCount(); ++page) {
         const QString imagePath = QDir(temporary.path()).filePath(QStringLiteral("ocr-%1.png").arg(page, 5, 10, QLatin1Char('0')));
         const QString base = QDir(temporary.path()).filePath(QStringLiteral("ocr-%1").arg(page, 5, 10, QLatin1Char('0')));
@@ -841,6 +843,17 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
         if (!loadPdf(recognized,pagePdf,QString(),&errorKey) || recognized.pageCount()!=1) {
             fail(QStringLiteral("tools.error.ocr_process"),{page+1});return false;
         }
+        if (preserved) {
+            const QSizeF before=document.pagePointSize(page),after=recognized.pagePointSize(0);
+            retainedCharacters+=existingText.size();
+            if (retainedCharacters>64LL*1024*1024 || !before.isValid() || !after.isValid() ||
+                qAbs(before.width()-after.width())>.1 || qAbs(before.height()-after.height())>.1 ||
+                recognized.getAllText(0).text().simplified()!=existingText) {
+                fail(QStringLiteral("tools.error.page_verify"));return false;
+            }
+            retainedText.insert(page,existingText);
+            retainedSize.insert(page,before);
+        }
         recognized.close();
         totalBytes+=pageFile.size();
         pagePdfs<<pagePdf;
@@ -855,6 +868,14 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
         !runProcess(m_qpdf,{QStringLiteral("--check"),candidate},180000) ||
         !loadPdf(verified,candidate,QString(),&errorKey) || verified.pageCount()!=count) {
         fail(QStringLiteral("tools.error.merge"));return false;
+    }
+    for (auto it=retainedText.cbegin();it!=retainedText.cend();++it) {
+        const QSizeF before=retainedSize.value(it.key()),after=verified.pagePointSize(it.key());
+        if (!after.isValid() || qAbs(before.width()-after.width())>.1 ||
+            qAbs(before.height()-after.height())>.1 ||
+            verified.getAllText(it.key()).text().simplified()!=it.value()) {
+            fail(QStringLiteral("tools.error.page_verify"));return false;
+        }
     }
     verified.close();
     document.close();
