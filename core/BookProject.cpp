@@ -2549,7 +2549,8 @@ QVariantMap pageOverview(const QString &folder,int first,int last,const QString 
         const bool quality=valid && record.value(QStringLiteral("qualityReview")).toBool();
         const bool geometry=valid && (record.value(QStringLiteral("autoCropApplied")).toBool() ||
             record.value(QStringLiteral("orientationReview")).toBool() || record.value(QStringLiteral("bowReview")).toBool());
-        const bool review=valid && !invalid && !reviewed && (low>0 || empty || inferred || quality || geometry);
+        const bool manual=valid && record.value(QStringLiteral("textSource")).toString()==QStringLiteral("embedded");
+        const bool review=valid && !invalid && !reviewed && (manual || low>0 || empty || inferred || quality || geometry);
         const QJsonObject memo=memos.value(QString::number(index)).toObject();
         const bool bookmark=memo.value(QStringLiteral("bookmark")).toBool();
         const int priority=memo.value(QStringLiteral("priority")).toInt();
@@ -2565,7 +2566,7 @@ QVariantMap pageOverview(const QString &folder,int first,int last,const QString 
         if (!include) continue;
         rows.append(QVariantMap{{QStringLiteral("index"),index},{QStringLiteral("output"),output},
             {QStringLiteral("missing"),missing},{QStringLiteral("invalid"),invalid},{QStringLiteral("reviewed"),reviewed},
-            {QStringLiteral("review"),review},{QStringLiteral("low"),low},{QStringLiteral("empty"),empty},
+            {QStringLiteral("review"),review},{QStringLiteral("low"),low},{QStringLiteral("empty"),empty},{QStringLiteral("manualReview"),manual},
             {QStringLiteral("inferred"),inferred},{QStringLiteral("quality"),quality},{QStringLiteral("geometry"),geometry},
             {QStringLiteral("bookmark"),bookmark},{QStringLiteral("priority"),priority},{QStringLiteral("note"),note}});
     }
