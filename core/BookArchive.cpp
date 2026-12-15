@@ -117,13 +117,22 @@ bool safeName(const QString &name) {
 }
 
 namespace BookArchive {
+static bool writeChunk(QIODevice &destination,const char *buffer,qint64 count) {
+    qint64 offset=0;
+    while (offset<count) {
+        const qint64 n=destination.write(buffer+offset,count-offset);
+        if (n<=0 || n>count-offset) return false;
+        offset+=n;
+    }
+    return true;
+}
 bool copyExact(QIODevice &source,QIODevice &destination,qint64 expected) {
     if (!source.isReadable() || !destination.isWritable() || expected<=0) return false;
     QByteArray buffer(256*1024,'\0');
     qint64 remaining=expected;
     while (remaining>0) {
         const qint64 n=source.read(buffer.data(),qMin<qint64>(remaining,buffer.size()));
-        if (n<=0 || destination.write(buffer.constData(),n)!=n) return false;
+        if (n<=0 || n>remaining || !writeChunk(destination,buffer.constData(),n)) return false;
         remaining-=n;
     }
     char extra=0;
@@ -168,7 +177,7 @@ bool copyBounded(QIODevice &source,const QString &destination,qint64 limit,
             if (!source.atEnd()) return false;
             break;
         }
-        if (output.write(buffer.constData(),n)!=n) return false;
+        if (!writeChunk(output,buffer.constData(),n)) return false;
         total+=n;
     }
     return total>0 && !(cancelled && cancelled()) && output.commit();
