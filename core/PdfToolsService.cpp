@@ -352,6 +352,19 @@ bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &out
     if (!loadPdf(verified,candidate,QString(),&error) || verified.pageCount()!=pages.size()) {
         fail(QStringLiteral("tools.error.page_verify"));return false;
     }
+    qint64 verifiedCharacters=0;
+    for (int i=0;i<pages.size();++i) {
+        const QSizeF sourceSize=original.pagePointSize(pages.at(i)-1);
+        const QSizeF actualSize=verified.pagePointSize(i);
+        const QString expected=original.getAllText(pages.at(i)-1).text().simplified();
+        const QString actual=verified.getAllText(i).text().simplified();
+        verifiedCharacters+=expected.size()+actual.size();
+        if (qAbs(sourceSize.width()-actualSize.width())>.1 ||
+            qAbs(sourceSize.height()-actualSize.height())>.1 ||
+            verifiedCharacters>64LL*1024*1024 || expected!=actual) {
+            fail(QStringLiteral("tools.error.page_verify"));return false;
+        }
+    }
     verified.close();
     original.close();
     QFile file(candidate);
