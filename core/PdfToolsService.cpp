@@ -788,17 +788,25 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
     static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+.-]+$"));
     if (!languagePattern.match(languages).hasMatch()) { fail(QStringLiteral("tools.error.ocr_language")); return false; }
 
+    const QString input=inputPath.trimmed().isEmpty()?QString():normalizePath(inputPath);
+    const QString localOutput=outputPath.trimmed().isEmpty()?QString():normalizePath(outputPath);
+    const QString output=localOutput.isEmpty()?QString():ensurePdfSuffix(localOutput);
+    const QFileInfo source(input);
+    if (!source.isFile() || source.isSymLink() || source.size()<=0 ||
+        source.size()>maxPdfToolBytes || !safeLocalPdfTarget(input,output)) {
+        fail(QStringLiteral("tools.error.path"));return false;
+    }
     QPdfDocument document;
     QString errorKey;
-    if (!loadPdf(document, inputPath, password, &errorKey)) { fail(errorKey); return false; }
-    const QString localOutput = normalizePath(outputPath);
-    if (localOutput.isEmpty()) { fail(QStringLiteral("tools.error.path")); return false; }
-    const QString output = ensurePdfSuffix(localOutput);
-    if (!ensureParent(output)) { fail(QStringLiteral("tools.error.path")); return false; }
+    if (!loadPdf(document,input,password,&errorKey)) {fail(errorKey);return false;}
+    if (document.pageCount()<1 || document.pageCount()>10000) {
+        fail(QStringLiteral("tools.error.page_plan"));return false;
+    }
 
     QTemporaryDir temporary;
     if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
     QStringList pagePdfs;
+    qint64 totalBytes=0;
     for (int page = 0; page < document.pageCount(); ++page) {
         const QString imagePath = QDir(temporary.path()).filePath(QStringLiteral("ocr-%1.png").arg(page, 5, 10, QLatin1Char('0')));
         const QString base = QDir(temporary.path()).filePath(QStringLiteral("ocr-%1").arg(page, 5, 10, QLatin1Char('0')));
@@ -810,13 +818,36 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
             return false;
         }
         const QString pagePdf = base + QStringLiteral(".pdf");
-        if (!QFileInfo::exists(pagePdf)) { fail(QStringLiteral("tools.error.ocr_process"), {page + 1}); return false; }
-        pagePdfs << pagePdf;
+        const QFileInfo pageFile(pagePdf);
+        if (!pageFile.isFile() || pageFile.isSymLink() || pageFile.size()<=0 ||
+            pageFile.size()>maxPdfToolBytes-totalBytes) {
+            fail(QStringLiteral("tools.error.ocr_process"),{page+1});return false;
+        }
+        QPdfDocument recognized;
+        if (!loadPdf(recognized,pagePdf,QString(),&errorKey) || recognized.pageCount()!=1) {
+            fail(QStringLiteral("tools.error.ocr_process"),{page+1});return false;
+        }
+        recognized.close();
+        totalBytes+=pageFile.size();
+        pagePdfs<<pagePdf;
+        if (!QFile::remove(imagePath)) {fail(QStringLiteral("tools.error.process"));return false;}
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 8);
     }
-    const bool ok = mergePdfs(pagePdfs, output, temporary.path());
-    if (ok) done(QStringLiteral("tools.done.ocr"), {document.pageCount()}); else fail(QStringLiteral("tools.error.merge"));
-    return ok;
+    const QString candidate=temporary.filePath(QStringLiteral("searchable.pdf"));
+    QPdfDocument verified;
+    const int count=document.pageCount();
+    if (!mergePdfs(pagePdfs,candidate,temporary.path()) ||
+        QFileInfo(candidate).size()<=0 || QFileInfo(candidate).size()>maxPdfToolBytes ||
+        !runProcess(m_qpdf,{QStringLiteral("--check"),candidate},180000) ||
+        !loadPdf(verified,candidate,QString(),&errorKey) || verified.pageCount()!=count) {
+        fail(QStringLiteral("tools.error.merge"));return false;
+    }
+    verified.close();
+    document.close();
+    if (!safeLocalPdfTarget(input,output) || !publishLocalPdf(candidate,output)) {
+        fail(QStringLiteral("tools.error.write_pdf"));return false;
+    }
+    done(QStringLiteral("tools.done.ocr"),{count});return true;
 }
 
 bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &folderPath,
