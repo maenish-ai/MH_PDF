@@ -676,7 +676,7 @@ int main(int argc, char *argv[])
             if (value.toObject().value(QStringLiteral("rows")).toArray().size() != 3) return EXIT_FAILURE;
         QJsonArray listWords;
         for (int n = 0; n < 3; ++n) {
-            const QString prefix = n == 0 ? QStringLiteral("١)") :
+            const QString prefix = n == 0 ? (QStringLiteral("١") + QChar(0x29)) :
                 n == 1 ? QStringLiteral("▪") : QStringLiteral("(3)");
             listWords.append(QJsonObject{{QStringLiteral("word"), prefix + QStringLiteral(" item")},
                 {QStringLiteral("x"), 20}, {QStringLiteral("y"), 20 + n * 40},
@@ -757,7 +757,12 @@ int main(int argc, char *argv[])
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_DICTIONARY"));
         if (!BookProject::addDictionaryWord(folder, QStringLiteral("Invoice")) ||
-            !BookProject::suggest(folder, 0, QStringLiteral("Invoce")).contains(QStringLiteral("Invoice"))) return EXIT_FAILURE;
+            !BookProject::suggest(folder, 0, QStringLiteral("Invoce")).contains(QStringLiteral("Invoice")) ||
+            !BookProject::addDictionaryWord(folder, QStringLiteral("invoice")) ||
+            !BookProject::suggest(folder, 0, QStringLiteral("Invocie")).contains(QStringLiteral("Invoice"))) return EXIT_FAILURE;
+        const QJsonArray dictionary = BookProject::readObject(QDir(folder).filePath(QStringLiteral("dictionary.json")))
+            .value(QStringLiteral("words")).toArray();
+        if (dictionary.size() != 1 || dictionary.first().toString() != QStringLiteral("Invoice")) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_REVISION"));
         if (!tools.saveBookPage(folder, 0, QStringLiteral("MaenPDF temporary revision")) ||
             !tools.restoreBookRevision(folder, 0) ||
@@ -775,6 +780,16 @@ int main(int argc, char *argv[])
             replacementCount != 1 || changedPages != 1 ||
             !tools.restoreBookRevision(folder, 0) ||
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
+        const QString secondRecordPath = BookProject::pagePath(folder, 1, QStringLiteral("json"));
+        const QJsonObject secondRecord = BookProject::readObject(secondRecordPath);
+        QJsonObject brokenRecord = secondRecord;
+        brokenRecord.insert(QStringLiteral("index"), 99);
+        if (!BookProject::writeObject(secondRecordPath, brokenRecord)) return EXIT_FAILURE;
+        const QJsonObject firstBefore = BookProject::readObject(BookProject::pagePath(folder, 0, QStringLiteral("json")));
+        if (BookProject::replaceAll(folder, edited, QStringLiteral("Unexpected replacement"), replacementCount, changedPages) ||
+            replacementCount != 0 || changedPages != 0 ||
+            BookProject::readObject(BookProject::pagePath(folder, 0, QStringLiteral("json"))) != firstBefore ||
+            !BookProject::writeObject(secondRecordPath, secondRecord)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_SAVE_TABLE"));
         QJsonArray styledTable=detected;
         QJsonObject tableRegion=styledTable.first().toObject();
@@ -825,6 +840,15 @@ int main(int argc, char *argv[])
             if (BookLayout::valid(QJsonArray{bad})) return EXIT_FAILURE;
         }
         if (!tools.saveBookLayout(folder, 0, formatted.toVariantList())) return EXIT_FAILURE;
+        const QString formattedPath = BookProject::pagePath(folder, 0, QStringLiteral("json"));
+        const QJsonObject beforeFormatted = BookProject::readObject(formattedPath);
+        if (!BookProject::replaceAll(folder, edited, QStringLiteral("Reviewed replacement"), replacementCount, changedPages))
+            return EXIT_FAILURE;
+        const QJsonObject afterFormatted = BookProject::readObject(formattedPath);
+        if (!afterFormatted.value(QStringLiteral("layoutEdited")).toBool() ||
+            afterFormatted.value(QStringLiteral("layout")).toArray().first().toObject().value(QStringLiteral("style")) !=
+                beforeFormatted.value(QStringLiteral("layout")).toArray().first().toObject().value(QStringLiteral("style")) ||
+            !tools.restoreBookRevision(folder, 0)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_METADATA"));
         const QVariantMap details{{QStringLiteral("title"),QStringLiteral("MaenPDF & test book")},
             {QStringLiteral("author"),QStringLiteral("Test author")},{QStringLiteral("subject"),QStringLiteral("Test subject")}};

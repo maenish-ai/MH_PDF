@@ -1738,8 +1738,10 @@ bool addDictionaryWord(const QString &folder, const QString &word) {
     const QString path = QDir(folder).filePath(QStringLiteral("dictionary.json"));
     QJsonArray entries = readObject(path).value(QStringLiteral("words")).toArray();
     const QString normalized = word.trimmed().normalized(QString::NormalizationForm_C);
+    if (normalized.isEmpty() || normalized.size() > 64) return false;
     for (const QJsonValue &entry : entries)
-        if (entry.toString() == normalized) return true;
+        if (entry.toString().normalized(QString::NormalizationForm_C).toCaseFolded() ==
+            normalized.toCaseFolded()) return true;
     if (entries.size() >= 10000) return false;
     entries.append(normalized);
     return writeObject(path, {{QStringLiteral("words"), entries}});
@@ -1751,8 +1753,11 @@ QStringList suggest(const QString &folder, int index, const QString &word) {
     const QJsonObject record = readObject(pagePath(folder, index, QStringLiteral("json")));
     for (const QJsonValue &entry : record.value(QStringLiteral("words")).toArray()) {
         const QJsonObject value = entry.toObject();
-        if (value.value(QStringLiteral("confidence")).toDouble() >= 80)
-            candidates.insert(value.value(QStringLiteral("word")).toString());
+        const QJsonValue confidence = value.value(QStringLiteral("confidence"));
+        const QString candidate = value.value(QStringLiteral("word")).toString();
+        if (confidence.isDouble() && confidence.toDouble() >= 80 && confidence.toDouble() <= 100 &&
+            !candidate.trimmed().isEmpty() && candidate.size() <= 64)
+            candidates.insert(candidate);
     }
     for (const QJsonValue &entry : readObject(QDir(folder).filePath(QStringLiteral("dictionary.json")))
             .value(QStringLiteral("words")).toArray())
@@ -1760,14 +1765,20 @@ QStringList suggest(const QString &folder, int index, const QString &word) {
     QList<QPair<int, QString>> ranked;
     for (const QString &candidate : candidates) {
         const QString value = candidate.normalized(QString::NormalizationForm_C).toCaseFolded();
-        if (value == query || value.size() > 64 || qAbs(value.size() - query.size()) > 2) continue;
-        QVector<int> previous(value.size() + 1), current(value.size() + 1);
+        if (value.isEmpty() || value == query || value.size() > 64 || qAbs(value.size() - query.size()) > 2) continue;
+        QVector<int> older(value.size() + 1), previous(value.size() + 1), current(value.size() + 1);
         for (int j = 0; j <= value.size(); ++j) previous[j] = j;
         for (int i = 1; i <= query.size(); ++i) {
             current[0] = i;
-            for (int j = 1; j <= value.size(); ++j)
+            for (int j = 1; j <= value.size(); ++j) {
                 current[j] = qMin(qMin(previous[j] + 1, current[j - 1] + 1),
                     previous[j - 1] + int(query.at(i - 1) != value.at(j - 1)));
+                // Adjacent character transposition is a common OCR or typing error.
+                if (i > 1 && j > 1 && query.at(i - 1) == value.at(j - 2) &&
+                    query.at(i - 2) == value.at(j - 1))
+                    current[j] = qMin(current[j], older[j - 2] + 1);
+            }
+            older.swap(previous);
             previous.swap(current);
         }
         const int distance = previous.last();
@@ -1789,6 +1800,29 @@ bool replaceAll(const QString &folder, const QString &needle, const QString &rep
     const QJsonObject project = manifest(folder);
     if (project.isEmpty() || needle.isEmpty() || needle.size() > 1000 || replacement.size() > 1000) return false;
     const int total = project.value(QStringLiteral("pageCount")).toInt();
+    if (needle == replacement) return true;
+    // Read-only preflight across the entire book before modifying any page.
+    // Keep memory bounded to one page; I/O failures during publication can
+    // still leave earlier pages changed, with their normal saved history.
+    for (int index = 0; index < total; ++index) {
+        const QString path = pagePath(folder, index, QStringLiteral("json"));
+        const QFileInfo file(path);
+        if (!file.exists() && !file.isSymLink()) continue;
+        const QJsonObject record = readObject(path);
+        if (!file.isFile() || file.isSymLink() ||
+            !record.value(QStringLiteral("index")).isDouble() ||
+            record.value(QStringLiteral("index")).toDouble() != index ||
+            !record.value(QStringLiteral("text")).isString()) return false;
+        const QString oldText = record.value(QStringLiteral("text")).toString();
+        qsizetype position = 0;
+        qint64 matches = 0;
+        while ((position = oldText.indexOf(needle, position)) >= 0) {
+            ++matches;
+            position += needle.size();
+        }
+        if (qint64(oldText.size()) + matches * (replacement.size() - needle.size()) > maxPageBytes / 4)
+            return false;
+    }
     for (int index = 0; index < total; ++index) {
         const QString path = pagePath(folder, index, QStringLiteral("json"));
         if (!QFileInfo(path).exists()) continue; // Not processed yet.
@@ -1810,9 +1844,41 @@ bool replaceAll(const QString &folder, const QString &needle, const QString &rep
         QJsonObject next = record;
         rememberPrevious(next, record);
         next.insert(QStringLiteral("text"), updated);
-        next.insert(QStringLiteral("layoutEdited"), false);
+        // Retain reviewed formatting and table cells when the structured
+        // replacement has exactly the same text result as the plain one.
+        QJsonArray changedLayout;
+        const QJsonArray originalLayout = record.value(QStringLiteral("layout")).toArray();
+        bool preserved = BookLayout::valid(originalLayout) &&
+            BookLayout::toText(originalLayout) == oldText;
+        if (preserved) {
+            for (const QJsonValue &value : originalLayout) {
+                QJsonObject region = value.toObject();
+                if (region.value(QStringLiteral("type")).toString() == QStringLiteral("table")) {
+                    QJsonArray rows;
+                    for (const QJsonValue &row : region.value(QStringLiteral("rows")).toArray()) {
+                        QJsonArray cells;
+                        for (const QJsonValue &cell : row.toArray()) {
+                            QString text = cell.toString();
+                            cells.append(text.replace(needle, replacement, Qt::CaseSensitive));
+                        }
+                        rows.append(cells);
+                    }
+                    region.insert(QStringLiteral("rows"), rows);
+                } else {
+                    QString text = region.value(QStringLiteral("text")).toString();
+                    region.insert(QStringLiteral("text"), text.replace(needle, replacement, Qt::CaseSensitive));
+                }
+                changedLayout.append(region);
+            }
+            preserved = BookLayout::valid(changedLayout) && BookLayout::toText(changedLayout) == updated;
+        }
+        if (preserved) {
+            next.insert(QStringLiteral("layout"), changedLayout);
+        } else {
+            next.insert(QStringLiteral("layoutEdited"), false);
+        }
         next.insert(QStringLiteral("reviewed"), false);
-    if (!writeObject(path, next)) return false;
+        if (!writeObject(path, next)) return false;
         occurrences += count;
         ++changedPages;
     }

@@ -285,7 +285,7 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
         QString type = QStringLiteral("paragraph");
         if (!text.contains(QLatin1Char('\n')) && text.size() <= 120 && average > median * 1.32)
             type = QStringLiteral("heading");
-        else if (QRegularExpression(QStringLiteral("^\\s*(?:[-•–▪◦]|\\p{Nd}{1,4}[.)]|\\(\\p{Nd}{1,4}\\))\\s+")).match(text).hasMatch())
+        else if (QRegularExpression(QStringLiteral("^\\s*(?:[-•–▪◦]|\\p{Nd}{1,4}[.\\x29]|\\(\\p{Nd}{1,4}\\))\\s+")).match(text).hasMatch())
             type = QStringLiteral("list");
         result.append(region(type, text, boundsOf(group)));
         group.clear();

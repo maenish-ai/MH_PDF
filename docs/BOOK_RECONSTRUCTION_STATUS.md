@@ -352,3 +352,12 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Extend explicit two-column reading-order proposals to keep wide headings above and below the body in order; refuse interleaved full-width headings instead of guessing. Preserve all region objects and require explicit Apply as before.
 - Recognize additional Unicode bullet and numeric list prefixes, including Arabic-Indic digits and parenthesized numbering, without rewriting the original OCR text. Reject non-string font-family values in persisted style validation.
 - Add native smoke assertions for multiple numeric tables, Unicode lists, heading-aware reading order, ambiguous heading rejection, and malformed font metadata. Native verification pending; no acceptance or main merge claimed.
+
+
+## Coordinated proofreading integrity and layout audit repair
+
+- CI 49514151498 failed the raw delimiter-count check because literal closing-parenthesis characters appeared in the list pattern and test. Encode these characters without raw unmatched delimiters; preserve the audit and list recognition behavior.
+- Whole-book replacement now preflights every existing page record and projected text length before writes, rejecting malformed later pages without earlier changes. This is not a transactional guarantee against storage or concurrent-write failures.
+- Preserve reviewed paragraph styling and table structure on replacement when the independently reconstructed text exactly matches the plain-text result; otherwise retain the existing plain-text fallback and revision history.
+- Improve local proofreading suggestions for adjacent character transpositions; reject invalid confidence values and empty candidates, and deduplicate dictionary entries by Unicode NFC and case folding. No automatic correction.
+- Native regression assertions cover preflight rejection, formatting retention, case-folded dictionary deduplication and transposed spelling suggestions. Native CI pending.
