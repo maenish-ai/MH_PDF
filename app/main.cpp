@@ -790,6 +790,28 @@ int main(int argc, char *argv[])
         if (!tools.restoreBookRevision(marginFolder,0) ||
             BookProject::page(marginFolder,0).value(QStringLiteral("text")).toString()!=marginOriginal.value(QStringLiteral("text")).toString())
             return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_VERIFIED_BACKUP"));
+        QTemporaryDir backupParent;
+        if (!backupParent.isValid()) return EXIT_FAILURE;
+        const QJsonObject savedBeforeBackup=BookProject::manifest(cropProject);
+        const QJsonObject recordBeforeBackup=BookProject::readObject(cropRecordPath);
+        int backupProgress=0;
+        const QVariantMap copiedBackup=BookProject::backupProject(cropProject,backupParent.path(),{},
+            [&](int n,int total){if (n<=total) backupProgress=n;});
+        const QString copyFolder=copiedBackup.value(QStringLiteral("folder")).toString();
+        if (copyFolder.isEmpty() || backupProgress!=copiedBackup.value(QStringLiteral("files")).toInt()*2 ||
+            copiedBackup.value(QStringLiteral("pages")).toInt()!=2 ||
+            BookProject::verifyBackup(copyFolder)!=copiedBackup ||
+            BookProject::manifest(copyFolder)!=savedBeforeBackup ||
+            BookProject::readObject(BookProject::pagePath(copyFolder,0,QStringLiteral("json")))!=recordBeforeBackup ||
+            BookProject::manifest(cropProject)!=savedBeforeBackup ||
+            BookProject::readObject(cropRecordPath)!=recordBeforeBackup ||
+            !BookProject::backupProject(cropProject,cropProject).isEmpty() ||
+            !BookProject::backupProject(cropProject,backupParent.path(),[]{return true;}).isEmpty())
+            return EXIT_FAILURE;
+        if (!tools.saveBookPage(copyFolder,0,QStringLiteral("Independent backup edit")) ||
+            !BookProject::verifyBackup(copyFolder).isEmpty() ||
+            BookProject::readObject(cropRecordPath)!=recordBeforeBackup) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_PRINT_PLAN"));
         QVariantMap bookletPlan{{QStringLiteral("booklet"),true}};
         const QList<QList<int>> expectedBooklet{{7,0},{1,6},{5,2},{3,4}};

@@ -1632,6 +1632,34 @@ bool PdfToolsService::startBookSearch(const QString &folder, const QString &need
         emit bookSearchReady(result);
     });
 }
+bool PdfToolsService::startBookBackup(const QString &folder,const QString &destinationParent) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookBackup"),[this,folder,destinationParent] {
+        const QVariantMap result=BookProject::backupProject(normalizePath(folder),normalizePath(destinationParent),
+            [this]{return m_cancelBook.load();},[this](int n,int total){emit bookBackupProgress(n,total);});
+        if (result.isEmpty()) {
+            if (m_cancelBook.load()) done(QStringLiteral("book.backup_cancelled"));
+            else fail(QStringLiteral("book.error.backup"));
+            return;
+        }
+        emit bookBackupReady(result);
+    });
+}
+bool PdfToolsService::startVerifyBookBackup(const QString &folder) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookBackup"),[this,folder] {
+        const QVariantMap result=BookProject::verifyBackup(normalizePath(folder),
+            [this]{return m_cancelBook.load();},[this](int n,int total){emit bookBackupProgress(n,total);});
+        if (result.isEmpty()) {
+            if (m_cancelBook.load()) done(QStringLiteral("book.backup_cancelled"));
+            else fail(QStringLiteral("book.error.backup_verify"));
+            return;
+        }
+        emit bookBackupReady(result);
+    });
+}
 bool PdfToolsService::startBookAudit(const QString &folder) {
     return beginAsync(QStringLiteral("bookAudit"), [this, folder] {
         const QVariantMap result = BookProject::auditProject(normalizePath(folder));

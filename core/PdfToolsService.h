@@ -94,6 +94,8 @@ public:
     Q_INVOKABLE bool startBookRegionOcr(const QString &folder, int page, const QVariantList &rect);
     Q_INVOKABLE bool startBookSearch(const QString &folder, const QString &needle, bool caseSensitive, bool wholeWord = false);
     Q_INVOKABLE bool startBookAudit(const QString &folder);
+    Q_INVOKABLE bool startBookBackup(const QString &folder,const QString &destinationParent);
+    Q_INVOKABLE bool startVerifyBookBackup(const QString &folder);
     Q_INVOKABLE bool startBookReviewQueue(const QString &folder);
     Q_INVOKABLE bool startBookMarginCandidates(const QString &folder,int first,int last);
     Q_INVOKABLE bool startBookPageOverview(const QString &folder,int first,int last,const QString &filter,bool priorityFirst);
@@ -124,6 +126,8 @@ signals:
     void bookMarginCandidatesReady(QVariantMap result);
     void bookPageOverviewReady(QVariantMap result);
     void bookAuditReady(QVariantMap results);
+    void bookBackupReady(QVariantMap results);
+    void bookBackupProgress(int completed,int total);
     void bookExportReadinessReady(QVariantMap results);
     void bookSearchReady(QVariantMap results);
     void bookReplacementPreviewReady(QVariantMap results);

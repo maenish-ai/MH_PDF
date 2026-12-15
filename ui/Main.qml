@@ -414,7 +414,7 @@ ApplicationWindow {
                 tx("book.elapsed_remaining", [elapsed, Math.ceil(remainingMs / 1000)])
         }
         function onBusyChanged() {
-            if (pdfTools.currentOperation === "bookOcr" && pdfTools.busy) {
+            if ((pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup") && pdfTools.busy) {
                 bookProgressText = ""
                 bookProgressFraction = 0
                 bookTimingText = ""
@@ -435,6 +435,14 @@ ApplicationWindow {
         function onBookExportReadinessReady(results) {
             bookExportCheckDlg.exportCheckResults=results
             bookExportCheckDlg.open()
+        }
+        function onBookBackupProgress(completed,total) {
+            bookProgressText=tx("book.backup_progress",[completed,total])
+            bookProgressFraction=total>0?completed/total:0
+        }
+        function onBookBackupReady(results) {
+            bookBackupResultDlg.backupReport=results
+            bookBackupResultDlg.open()
         }
         function onBookAuditReady(results) {
             bookAuditDlg.auditResults = results
@@ -486,7 +494,7 @@ ApplicationWindow {
         Rectangle {
             anchors.centerIn: parent
             width: 300
-            height: pdfTools.currentOperation === "bookOcr" ? 175 : 110
+            height: (pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup") ? 175 : 110
             radius: 14
             color: panelColor
             border.color: borderColor
@@ -499,10 +507,11 @@ ApplicationWindow {
                     Label { text: tx("status.processing"); font.bold: true; color: textColor }
                     Label { text: pdfTools.currentOperation; color: mutedColor; Layout.maximumWidth: 210; elide: Text.ElideRight }
                     Label { text: tx("status.ui_responsive"); color: mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.maximumWidth: 210 }
-                    Label { text: bookProgressText; visible: pdfTools.currentOperation === "bookOcr" }
-                    ProgressBar { from: 0; to: 1; value: bookProgressFraction; Layout.fillWidth: true; visible: pdfTools.currentOperation === "bookOcr" }
+                    Label { text: bookProgressText; visible: pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" }
+                    ProgressBar { from: 0; to: 1; value: bookProgressFraction; Layout.fillWidth: true; visible: pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" }
                     Label { text: bookTimingText; visible: pdfTools.currentOperation === "bookOcr"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     Button { text: tx("book.pause"); visible: pdfTools.currentOperation === "bookOcr"; onClicked: pdfTools.cancelBookOcr() }
+                    Button { text: tx("dialog.cancel"); visible: pdfTools.currentOperation === "bookBackup"; onClicked: pdfTools.cancelBookOcr() }
                 }
             }
         }
@@ -1450,6 +1459,61 @@ ApplicationWindow {
         onAccepted: {
             bookProgressText = ""
             pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), bookLanguage.currentValue, bookDpi.value, bookClean.checked, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
+        }
+    }
+    FolderDialog {
+        id: bookBackupDestinationDlg
+        title: tx("book.backup_destination")
+        onAccepted: pdfTools.startBookBackup(bookEditorDlg.folder,selectedFolder.toString())
+    }
+    FolderDialog {
+        id: bookBackupVerifyDlg
+        title: tx("book.backup_verify")
+        onAccepted: pdfTools.startVerifyBookBackup(selectedFolder.toString())
+    }
+    Dialog {
+        id: bookBackupResultDlg
+        property var backupReport: ({})
+        title: tx("book.backup_verified")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width-40,620)
+        standardButtons: Dialog.NoButton
+        ColumnLayout {
+            width: parent.width
+            Label { text: tx("book.backup_verified_note"); wrapMode:Text.WordWrap; Layout.fillWidth:true }
+            TextArea {
+                text: bookBackupResultDlg.backupReport.folder || ""
+                readOnly:true
+                textFormat:TextEdit.PlainText
+                wrapMode:TextEdit.Wrap
+                Layout.fillWidth:true
+            }
+            Label {
+                text: tx("book.backup_counts",[bookBackupResultDlg.backupReport.files || 0,
+                    ((bookBackupResultDlg.backupReport.bytes || 0)/1048576).toFixed(2),
+                    bookBackupResultDlg.backupReport.recognized || 0,bookBackupResultDlg.backupReport.pages || 0])
+                wrapMode:Text.WordWrap
+                Layout.fillWidth:true
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.open")
+                enabled: !pdfTools.busy && !!bookBackupResultDlg.backupReport.folder
+                onClicked: {
+                    if (!bookEditorDlg.savePage()) return
+                    var path=bookBackupResultDlg.backupReport.folder
+                    var info=pdfTools.bookInfo(path)
+                    if (!info.pageCount) {showToast("book.error.folder",[]);return}
+                    bookEditorDlg.folder=path
+                    bookEditorDlg.total=info.pageCount
+                    bookEditorDlg.loadPage(0)
+                    bookBackupResultDlg.close()
+                    bookEditorDlg.open()
+                }
+            }
+            Button { text:tx("dialog.close"); onClicked:bookBackupResultDlg.close() }
         }
     }
     FolderDialog {
@@ -3345,6 +3409,11 @@ ApplicationWindow {
                     onClicked: { if (bookEditorDlg.savePage()) pdfTools.startBookAudit(bookEditorDlg.folder) }
                 }
                 Button {
+                    text: tx("book.backup")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) bookBackupDestinationDlg.open() }
+                }
+                Button {
                     text: tx("book.review_queue")
                     enabled: !pdfTools.busy
                     onClicked: { if (bookEditorDlg.savePage()) pdfTools.startBookReviewQueue(bookEditorDlg.folder) }
@@ -4249,6 +4318,7 @@ ApplicationWindow {
             Action { text: tx("book.from_folder"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookImageSourceDlg.open() } }
             Action { text: tx("book.from_archive"); enabled: !pdfTools.busy; onTriggered: { if (requireProvider("tesseract")) bookArchiveDlg.open() } }
             Action { text: tx("book.open"); enabled: !pdfTools.busy; onTriggered: bookOpenDlg.open() }
+            Action { text: tx("book.backup_verify"); enabled: !pdfTools.busy; onTriggered: bookBackupVerifyDlg.open() }
             Action { text: tx("action.office_to_pdf"); onTriggered: { if (requireProvider("libreOffice")) officeInputDlg.open() } }
             Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }
         }

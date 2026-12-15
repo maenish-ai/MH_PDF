@@ -2123,6 +2123,200 @@ QVariantMap auditProject(const QString &folder) {
         {QStringLiteral("invalid"),invalid},{QStringLiteral("issues"),issues},
         {QStringLiteral("truncated"),missing+invalid>issues.size()}};
 }
+namespace {
+constexpr qint64 backupLimit=32LL*1024*1024*1024;
+constexpr int backupFileLimit=30000;
+bool backupAuditOk(const QVariantMap &audit) {
+    return !audit.isEmpty() && audit.value(QStringLiteral("sourceValid")).toBool() &&
+        audit.value(QStringLiteral("outputOrderValid")).toBool() &&
+        audit.value(QStringLiteral("invalid")).toInt()==0 &&
+        (!audit.value(QStringLiteral("originalsExpected")).toBool() ||
+         audit.value(QStringLiteral("originalsValid")).toBool()) &&
+        audit.value(QStringLiteral("appendedPhotosValid")).toBool();
+}
+bool backupInventory(const QString &folder,const QJsonObject &project,QStringList &files,qint64 &bytes,
+                     const std::function<bool()> &cancelled) {
+    const QDir root(folder);
+    files.clear();bytes=0;
+    QSet<QString> names;
+    const auto add=[&](const QString &relative,bool optional=false) {
+        if (cancelled && cancelled()) return false;
+        const QFileInfo file(root.filePath(relative));
+        if (optional && !file.exists() && !file.isSymLink()) return true;
+        if (!file.isFile() || file.isSymLink() || !file.isReadable() || file.size()<=0 ||
+            file.size()>backupLimit-bytes || files.size()>=backupFileLimit ||
+            names.contains(relative.toCaseFolded())) return false;
+        names.insert(relative.toCaseFolded());
+        files.append(relative);
+        bytes+=file.size();
+        return true;
+    };
+    // No external source paths, stale source versions, or unrelated exports.
+    const QString sourceName=project.value(QStringLiteral("sourceVersion")).toString(QStringLiteral("source.pdf"));
+    if (sourceName!=QStringLiteral("source.pdf") &&
+        !QRegularExpression(QStringLiteral("^source-[a-f0-9-]{36}\\.pdf$")).match(sourceName).hasMatch()) return false;
+    if (!add(QStringLiteral("book.json")) || !add(sourceName) ||
+        !add(QStringLiteral("dictionary.json"),true)) return false;
+    const int count=project.value(QStringLiteral("pageCount")).toInt();
+    for (int i=0;i<count;++i) {
+        const QString recordName=QFileInfo(pagePath(folder,i,QStringLiteral("json"))).fileName();
+        const QString previewName=QFileInfo(pagePath(folder,i,QStringLiteral("png"))).fileName();
+        const QFileInfo recordFile(root.filePath(recordName));
+        if (!add(recordName,true) || !add(previewName,true)) return false;
+        if (!recordFile.exists()) continue;
+        const QJsonObject record=readObject(recordFile.absoluteFilePath());
+        if (!validPageRecord(record,i)) return false;
+        const QString processed=record.value(QStringLiteral("processedFile")).toString();
+        if (!processed.isEmpty()) {
+            const QString pattern=QStringLiteral("^page-%1\\.processed-[a-f0-9-]{36}\\.png$").arg(i+1,6,10,QLatin1Char('0'));
+            if (!QRegularExpression(pattern).match(processed).hasMatch() || !add(processed)) return false;
+        } else if (!add(QFileInfo(pagePath(folder,i,QStringLiteral("clean.png"))).fileName(),true)) return false;
+    }
+    const auto photos=[&](const QString &prefix) {
+        if (!prefix.isEmpty()) {
+            const QFileInfo batch(root.filePath(prefix));
+            if (!batch.isDir() || batch.isSymLink()) return false;
+        }
+        const QString base=prefix.isEmpty()?QStringLiteral("originals"):prefix+QStringLiteral("/originals");
+        const QFileInfo dir(root.filePath(base));
+        if (!dir.isDir() || dir.isSymLink() || !add(base+QStringLiteral("/index.json"))) return false;
+        const QJsonArray entries=readObject(root.filePath(base+QStringLiteral("/index.json"))).value(QStringLiteral("photos")).toArray();
+        if (entries.isEmpty() || entries.size()>10000) return false;
+        for (qsizetype i=0;i<entries.size();++i) {
+            const QString name=entries.at(i).toObject().value(QStringLiteral("file")).toString();
+            const QString start=QStringLiteral("photo-%1.").arg(i+1,6,10,QLatin1Char('0'));
+            if (!name.startsWith(start) ||
+                !QRegularExpression(QStringLiteral("^[a-z0-9]{1,8}$")).match(name.mid(start.size())).hasMatch() ||
+                !add(base+QLatin1Char('/')+name)) return false;
+        }
+        return true;
+    };
+    const QFileInfo originals(root.filePath(QStringLiteral("originals")));
+    if ((originals.exists() || originals.isSymLink() || project.value(QStringLiteral("retainedPhotos")).toBool() ||
+         project.contains(QStringLiteral("photoIndexSha256"))) && !photos(QString())) return false;
+    const QJsonValue batches=project.value(QStringLiteral("appendedPhotoBatches"));
+    if (!batches.isUndefined() && !batches.isArray()) return false;
+    for (const QJsonValue &v:batches.toArray()) {
+        const QString name=v.toObject().value(QStringLiteral("folder")).toString();
+        if (!QRegularExpression(QStringLiteral("^photos-[A-Za-z0-9]{6}$")).match(name).hasMatch() || !photos(name)) return false;
+    }
+    std::sort(files.begin(),files.end());
+    return true;
+}
+QString backupHash(const QString &path,const std::function<bool()> &cancelled) {
+    QFile file(path);
+    const QFileInfo info(path);
+    if (!info.isFile() || info.isSymLink() || !file.open(QIODevice::ReadOnly)) return {};
+    const qint64 size=file.size();
+    if (size<=0 || size>backupLimit) return {};
+    QByteArray chunk(1024*1024,Qt::Uninitialized);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    qint64 read=0;
+    while (!file.atEnd()) {
+        if (cancelled && cancelled()) return {};
+        const qint64 n=file.read(chunk.data(),chunk.size());
+        if (n<=0 || n>size-read) return {};
+        hash.addData(QByteArrayView(chunk.constData(),n));
+        read+=n;
+    }
+    return read==size?QString::fromLatin1(hash.result().toHex()):QString();
+}
+}
+QVariantMap verifyBackup(const QString &folder,const std::function<bool()> &cancelled,
+                         const std::function<void(int,int)> &progress) {
+    if (cancelled && cancelled()) return {};
+    const QJsonObject project=manifest(folder);
+    if (project.isEmpty()) return {};
+    const QJsonObject index=readObject(QDir(folder).filePath(QStringLiteral("backup-index.json")));
+    if (!index.value(QStringLiteral("schema")).isDouble() || index.value(QStringLiteral("schema")).toDouble()!=1 ||
+        !index.value(QStringLiteral("files")).isObject()) return {};
+    QStringList files;
+    qint64 bytes=0;
+    if (!backupInventory(folder,project,files,bytes,cancelled)) return {};
+    const QJsonObject hashes=index.value(QStringLiteral("files")).toObject();
+    if (hashes.size()!=files.size() || index.value(QStringLiteral("bytes")).toDouble(-1)!=double(bytes)) return {};
+    int done=0;
+    for (const QString &name:files) {
+        const QString expected=hashes.value(name).toString();
+        if (!QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(expected).hasMatch() ||
+            backupHash(QDir(folder).filePath(name),cancelled)!=expected) return {};
+        if (progress) progress(++done,int(files.size()));
+    }
+    if (cancelled && cancelled()) return {};
+    const QVariantMap audit=auditProject(folder);
+    if (!backupAuditOk(audit) || (cancelled && cancelled())) return {};
+    return {{QStringLiteral("folder"),QFileInfo(folder).canonicalFilePath()},
+        {QStringLiteral("files"),files.size()},{QStringLiteral("bytes"),bytes},
+        {QStringLiteral("pages"),audit.value(QStringLiteral("total"))},
+        {QStringLiteral("recognized"),audit.value(QStringLiteral("recognized"))},
+        {QStringLiteral("missing"),audit.value(QStringLiteral("missing"))}};
+}
+QVariantMap backupProject(const QString &folder,const QString &destinationParent,
+                           const std::function<bool()> &cancelled,const std::function<void(int,int)> &progress) {
+    const QFileInfo sourceDir(folder),parentDir(destinationParent);
+    const QString root=sourceDir.canonicalFilePath(),parent=parentDir.canonicalFilePath();
+    if (!sourceDir.isDir() || sourceDir.isSymLink() || !parentDir.isDir() || parentDir.isSymLink() ||
+        root.isEmpty() || parent.isEmpty() || root.compare(parent,Qt::CaseInsensitive)==0 ||
+        parent.toCaseFolded().startsWith(root.toCaseFolded()+QLatin1Char('/')) ||
+        (cancelled && cancelled())) return {};
+    const QJsonObject project=manifest(root);
+    if (project.isEmpty() || !backupAuditOk(auditProject(root))) return {};
+    QStringList files;
+    qint64 bytes=0;
+    if (!backupInventory(root,project,files,bytes,cancelled)) return {};
+    const QStorageInfo storage(parent);
+    if (storage.isValid() && storage.isReady() && storage.bytesAvailable()>=0 &&
+        storage.bytesAvailable()<bytes+64LL*1024*1024) return {};
+    QTemporaryDir stage(QDir(parent).filePath(QStringLiteral(".maenpdf-backup-XXXXXX")));
+    if (!stage.isValid()) return {};
+    const QDir staged(stage.path()),original(root);
+    QJsonObject hashes;
+    QByteArray chunk(1024*1024,Qt::Uninitialized);
+    int done=0;
+    for (const QString &name:files) {
+        if (cancelled && cancelled()) return {};
+        const QString from=original.filePath(name),to=staged.filePath(name);
+        const QFileInfo info(from);
+        if (!info.isFile() || info.isSymLink() || !QDir().mkpath(QFileInfo(to).absolutePath())) return {};
+        QFile in(from),out(to);
+        if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly|QIODevice::NewOnly)) return {};
+        const qint64 size=in.size();
+        if (size<=0 || size>bytes) return {};
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        qint64 copied=0;
+        while (!in.atEnd()) {
+            if (cancelled && cancelled()) return {};
+            const qint64 n=in.read(chunk.data(),chunk.size());
+            if (n<=0 || n>size-copied || out.write(chunk.constData(),n)!=n) return {};
+            hash.addData(QByteArrayView(chunk.constData(),n));
+            copied+=n;
+        }
+        if (copied!=size || !out.flush()) return {};
+        out.close();in.close();
+        const QString digest=QString::fromLatin1(hash.result().toHex());
+        if (backupHash(from,cancelled)!=digest) return {};
+        hashes.insert(name,digest);
+        if (progress) progress(++done,int(files.size()*2));
+    }
+    QStringList finalFiles;
+    qint64 finalBytes=0;
+    if (manifest(root)!=project || !backupInventory(root,project,finalFiles,finalBytes,cancelled) ||
+        finalFiles!=files || finalBytes!=bytes) return {};
+    if (!writeObject(staged.filePath(QStringLiteral("backup-index.json")),
+        {{QStringLiteral("schema"),1},{QStringLiteral("bytes"),double(bytes)},
+         {QStringLiteral("files"),hashes},{QStringLiteral("createdUtc"),QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}})) return {};
+    QVariantMap verified=verifyBackup(stage.path(),cancelled,[&](int n,int total) {
+        if (progress) progress(int(files.size())+n,int(files.size())+total);
+    });
+    if (verified.isEmpty() || (cancelled && cancelled())) return {};
+    const QString name=QStringLiteral("MaenPDF-backup-")+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QDir destination(parent);
+    if (QFileInfo(destination.filePath(name)).exists() ||
+        !destination.rename(QFileInfo(stage.path()).fileName(),name)) return {};
+    stage.setAutoRemove(false);
+    verified.insert(QStringLiteral("folder"),destination.filePath(name));
+    return verified;
+}
 QVariantMap marginCandidates(const QString &folder,int first,int last) {
     const QJsonObject project=manifest(folder);
     const int total=project.value(QStringLiteral("pageCount")).toInt();

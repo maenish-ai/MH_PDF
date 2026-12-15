@@ -54,6 +54,11 @@ bool savePageMemo(const QString &folder,int index,const QVariantMap &memo);
 QVariantMap pageMemo(const QString &folder,int index);
 QVariantMap pageOverview(const QString &folder,int first,int last,const QString &filter,bool priorityFirst);
 QVariantMap auditProject(const QString &folder);
+// Create a new independently reopenable, checksummed local project snapshot.
+QVariantMap backupProject(const QString &folder,const QString &destinationParent,
+    const std::function<bool()> &cancelled={},const std::function<void(int,int)> &progress={});
+QVariantMap verifyBackup(const QString &folder,const std::function<bool()> &cancelled={},
+    const std::function<void(int,int)> &progress={});
 QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSensitive, bool wholeWord = false);
 bool markReviewed(const QString &folder, int index, bool reviewed);
 bool addFigure(const QString &folder, int index, const QVariantList &rect);
