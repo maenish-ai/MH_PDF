@@ -1212,6 +1212,50 @@ bool PdfToolsService::startAppendBookPdf(const QString &folder, const QString &i
         }
     });
 }
+bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringList &images, int spreadOrder) {
+    if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
+    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
+    if (!busy()) m_cancelBook.store(false);
+    const QString folder = folderPath.trimmed().isEmpty() ? QString() : normalizePath(folderPath);
+    const QJsonObject project = BookProject::manifest(folder);
+    if (folder.isEmpty() || project.isEmpty() || QFileInfo(folder).isSymLink()) {
+        fail(QStringLiteral("book.error.folder")); return false;
+    }
+    // Stage a bounded, verified snapshot of the selected photos first. The
+    // merged source PDF keeps the appended page images; this does not add the
+    // original image files to the initial project's retained-photo index.
+    QTemporaryDir stage;
+    if (!stage.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
+    QStringList inputs, retained;
+    for (const QString &image : images)
+        inputs.append(image.trimmed().isEmpty() ? QString() : normalizePath(image));
+    if (!BookProject::retainPhotos(inputs, stage.path(), spreadOrder, retained, {},
+                                   [this] { return m_cancelBook.load(); })) {
+        if (m_cancelBook.load()) { emit bookReady(folder, project.value(QStringLiteral("pageCount")).toInt()); done(QStringLiteral("book.done.paused")); return true; }
+        fail(QStringLiteral("book.error.append_images")); return false;
+    }
+    const QString addition = stage.filePath(QStringLiteral("addition.pdf"));
+    if (!writeImagesPdf(retained, addition, spreadOrder, true, true)) {
+        if (m_cancelBook.load()) { emit bookReady(folder, project.value(QStringLiteral("pageCount")).toInt()); done(QStringLiteral("book.done.paused")); return true; }
+        return false;
+    }
+    if (m_cancelBook.load()) {
+        emit bookReady(folder, project.value(QStringLiteral("pageCount")).toInt());
+        done(QStringLiteral("book.done.paused")); return true;
+    }
+    return appendBookPdf(folder, addition);
+}
+bool PdfToolsService::startAppendBookImages(const QString &folder, const QStringList &images, int spreadOrder) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookOcr"), [this, folder, images, spreadOrder] {
+        if (!appendBookImages(folder, images, spreadOrder)) {
+            const QString path = normalizePath(folder);
+            const QJsonObject project = BookProject::manifest(path);
+            if (!project.isEmpty()) emit bookReady(path, project.value(QStringLiteral("pageCount")).toInt());
+        }
+    });
+}
 bool PdfToolsService::resumeBook(const QString &folder) {
     const QJsonObject project = BookProject::manifest(normalizePath(folder));
     if (project.isEmpty()) {

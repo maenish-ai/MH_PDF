@@ -834,6 +834,19 @@ int main(int argc, char *argv[])
         if (!tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("flow.docx")),QStringLiteral("docx"),noBreaks) ||
             !tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("flow.html")),QStringLiteral("html"),noBreaks) ||
             !tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("flow.txt")),QStringLiteral("txt"),noBreaks)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_APPEND_PHOTOS"));
+        const QJsonObject beforePhotoAppend = BookProject::manifest(folder);
+        const QJsonObject savedFirstPage = BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json")));
+        const int beforePhotoCount = beforePhotoAppend.value(QStringLiteral("pageCount")).toInt();
+        if (tools.appendBookImages(folder,{QDir(folder).filePath(QStringLiteral("missing-photo.png"))}) ||
+            BookProject::manifest(folder) != beforePhotoAppend ||
+            !tools.appendBookImages(folder,{BookProject::pagePath(folder,0,QStringLiteral("png"))})) return EXIT_FAILURE;
+        const QJsonObject afterPhotoAppend = BookProject::manifest(folder);
+        if (afterPhotoAppend.value(QStringLiteral("pageCount")).toInt() != beforePhotoCount+1 ||
+            BookProject::page(folder,beforePhotoCount).isEmpty() ||
+            BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json"))) != savedFirstPage ||
+            BookProject::sourceDigest(BookProject::projectSource(folder,afterPhotoAppend)) != afterPhotoAppend.value(QStringLiteral("sha256")).toString() ||
+            tools.bookExportOrder(folder).size() != beforePhotoCount+1) return EXIT_FAILURE;
         AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_SMOKE_PASS"));
         return EXIT_SUCCESS;
     }

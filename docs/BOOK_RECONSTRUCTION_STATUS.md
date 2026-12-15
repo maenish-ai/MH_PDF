@@ -302,3 +302,9 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 - CI 49506608427 failed before native builds because compiler_guard_audit rejected QJsonValue::toInt(-1), although it is a valid QJsonValue overload. Validate finite numeric range first, then convert without a fallback argument; keep the guard unchanged.
 - Add atomic validation and replacement of a page's complete figure crop list, with explicit selection, highlighted crop, reordering, crop replacement and selected removal in the bilingual workspace. Source pixels and text remain unchanged. Exports use saved figure order. Figures are still appended to the page's reconstructed text, not freely positioned within paragraphs; native and external-viewer verification pending.
 - Native regression checks reorder, invalid crop rejection without modifying previous state, and restoration to one figure before export checks. Both localization files parse; native builds not yet verified.
+
+## Batch 47: append selected photos to an existing reconstruction project
+
+- Review and reorder selected photos, choose optional spread splitting, and append their verified staged PDF to an existing book using its current OCR/cleanup settings. Reuse the validated atomic source-version and manifest publication path; saved page records remain intact and the new pages are recognized without redoing completed pages.
+- Photo snapshots are bounded and temporary. The merged source retains the page images, not independent byte-exact copies of newly appended photo files; the UI explicitly explains this limitation. The original initial photo index is unchanged. A future extension can retain appended original-photo batches independently with manifest-atomic publication.
+- Native smoke checks missing-input rejection, unchanged prior manifest and page record, appended page recognition, source digest and export-order size. Localized strings parse. New native verification pending.

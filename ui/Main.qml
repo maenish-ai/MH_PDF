@@ -1290,7 +1290,10 @@ ApplicationWindow {
                     bookInputImages = ordered
                     bookOrderDlg.proceed = true
                     bookOrderDlg.close()
-                    bookOptionsDlg.open()
+                    if (bookInputMode === "append-images")
+                        bookAppendImagesOptions.open()
+                    else
+                        bookOptionsDlg.open()
                 }
             }
             Button { text: tx("dialog.cancel"); onClicked: bookOrderDlg.close() }
@@ -1540,6 +1543,41 @@ ApplicationWindow {
             }
             Button { text: tx("dialog.cancel"); onClicked: bookOutputOrderDlg.close() }
         }
+    }
+    FileDialog {
+        id: bookAppendImagesDlg
+        title: tx("book.append_images")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [tx("file.image_filter")]
+        onAccepted: {
+            var paths = []
+            for (var i = 0; i < selectedFiles.length; ++i) paths.push(selectedFiles[i].toString())
+            bookInputMode = "append-images"
+            pdfTools.startInspectBookImages(paths)
+        }
+    }
+    Dialog {
+        id: bookAppendImagesOptions
+        title: tx("book.append_images")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: appendSpread.currentIndex = 0
+        ColumnLayout {
+            Label { text: tx("book.append_images_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            ComboBox {
+                id: appendSpread
+                Layout.fillWidth: true
+                model: [tx("book.spread_none"), tx("book.spread_ltr"), tx("book.spread_rtl"),
+                        tx("book.spread_auto_ltr"), tx("book.spread_auto_rtl")]
+            }
+        }
+        onAccepted: {
+            if (bookEditorDlg.savePage() && pdfTools.startAppendBookImages(bookEditorDlg.folder, bookInputImages, appendSpread.currentIndex))
+                bookEditorDlg.close()
+            bookInputImages = []
+        }
+        onRejected: bookInputImages = []
     }
     FileDialog {
         id: bookAppendDlg
@@ -2536,6 +2574,14 @@ ApplicationWindow {
                 onClicked: {
                     if (bookEditorDlg.savePage() && requireProvider("qpdf") && requireProvider("tesseract"))
                         bookAppendDlg.open()
+                }
+            }
+            Button {
+                text: tx("book.append_images")
+                enabled: !pdfTools.busy
+                onClicked: {
+                    if (bookEditorDlg.savePage() && requireProvider("qpdf") && requireProvider("tesseract"))
+                        bookAppendImagesDlg.open()
                 }
             }
             Button { text: tx("book.export_docx"); onClicked: bookEditorDlg.exportAs("docx") }
