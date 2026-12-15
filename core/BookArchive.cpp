@@ -187,7 +187,10 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
         output.close();
         if (!success) return cleanup();
         QImageReader probe(path);
-        if (!probe.canRead()) return cleanup();
+        // Match the retained-photo importer pixel budget before accepting a ZIP page.
+        const QSize size = probe.size();
+        if (!probe.canRead() || size.isEmpty() ||
+            qint64(size.width()) * size.height() > 64000000) return cleanup();
     }
     images = completed;
     return true;
