@@ -746,13 +746,18 @@ QVariantMap pendingPhotoImport(const QString &folder) {
     result.insert(QStringLiteral("pendingImport"), true);
     return result;
 }
-bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings) {
+bool verifyOriginalPhotos(const QString &folder, QStringList &retained, int &mappedPages) {
     retained.clear();
-    settings = pendingPhotoImport(folder);
-    if (settings.isEmpty()) return false;
-    const QDir originals(QDir(folder).filePath(QStringLiteral("originals")));
-    const QJsonArray photos = readObject(originals.filePath(QStringLiteral("index.json")))
-        .value(QStringLiteral("photos")).toArray();
+    mappedPages = 0;
+    const QFileInfo directory(QDir(folder).filePath(QStringLiteral("originals")));
+    if (!directory.isDir() || directory.isSymLink()) return false;
+    const QDir originals(directory.absoluteFilePath());
+    const QJsonObject index = readObject(originals.filePath(QStringLiteral("index.json")));
+    const QJsonArray photos = index.value(QStringLiteral("photos")).toArray();
+    const QJsonValue order = index.value(QStringLiteral("spreadOrder"));
+    if (index.value(QStringLiteral("schema")).toInt() != 1 || photos.isEmpty() ||
+        photos.size() > 10000 || !order.isDouble() || order.toDouble() != order.toInt() ||
+        order.toInt() < 0 || order.toInt() > 2) return false;
     qint64 total = 0;
     int expectedPage = 0;
     QStringList verified;
@@ -770,18 +775,31 @@ bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &se
             file.size() > 256LL*1024*1024 || file.size() > 4LL*1024*1024*1024-total ||
             photo.value(QStringLiteral("bytes")).toDouble() != double(file.size()) ||
             !photo.value(QStringLiteral("firstPage")).isDouble() ||
-            photo.value(QStringLiteral("firstPage")).toInt() != expectedPage ||
-            (pages != 1 && pages != 2) ||
+            photo.value(QStringLiteral("firstPage")).toDouble() != expectedPage ||
+            photo.value(QStringLiteral("pages")).toDouble() != pages ||
+            (pages != 1 && pages != 2) || (order.toInt() == 0 && pages != 1) ||
             !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(digest).hasMatch() ||
             sourceDigest(file.absoluteFilePath()) != digest) return false;
         QImageReader reader(file.absoluteFilePath());
-        if (!reader.canRead()) return false;
+        reader.setAutoTransform(true);
+        const QSize size = reader.size();
+        if (!reader.canRead() || !size.isValid() || qint64(size.width()) * size.height() > 64000000) return false;
         total += file.size();
         expectedPage += pages;
         verified.append(file.absoluteFilePath());
     }
+    const QStringList contents = originals.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    if (contents.size() != verified.size() + 1) return false;
+    mappedPages = expectedPage;
     retained = verified;
     return !retained.isEmpty();
+}
+bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings) {
+    retained.clear();
+    settings = pendingPhotoImport(folder);
+    if (settings.isEmpty()) return false;
+    int mappedPages = 0;
+    return verifyOriginalPhotos(folder, retained, mappedPages);
 }
 QString projectSource(const QString &folder, const QJsonObject &project) {
     if (project.contains(QStringLiteral("sourceVersion"))) {
@@ -1226,6 +1244,12 @@ QVariantMap auditProject(const QString &folder) {
         sourceFile.size() > 0 && sourceFile.size() <= 8LL*1024*1024*1024 &&
         QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(expected).hasMatch() &&
         sourceDigest(source) == expected;
+    const QFileInfo originals(QDir(folder).filePath(QStringLiteral("originals")));
+    const bool originalsPresent = originals.exists() || originals.isSymLink();
+    QStringList verifiedPhotos;
+    int mappedPages = 0;
+    const bool originalsValid = originalsPresent &&
+        verifyOriginalPhotos(folder, verifiedPhotos, mappedPages) && mappedPages <= count;
     int missing = 0, invalid = 0, recognized = 0;
     QVariantList issues;
     auto addIssue = [&issues](int index, const QString &reason) {
@@ -1275,6 +1299,9 @@ QVariantMap auditProject(const QString &folder) {
         ++recognized;
     }
     return {{QStringLiteral("sourceValid"),sourceValid},{QStringLiteral("total"),count},
+        {QStringLiteral("originalsPresent"),originalsPresent},{QStringLiteral("originalsValid"),originalsValid},
+        {QStringLiteral("originalPhotoCount"),originalsValid ? verifiedPhotos.size() : 0},
+        {QStringLiteral("mappedOriginalPages"),originalsValid ? mappedPages : 0},
         {QStringLiteral("recognized"),recognized},{QStringLiteral("missing"),missing},
         {QStringLiteral("invalid"),invalid},{QStringLiteral("issues"),issues},
         {QStringLiteral("truncated"),missing+invalid>issues.size()}};

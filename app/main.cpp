@@ -251,10 +251,16 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     if (!BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings) ||
         verifiedPhotos.size() != 2 || recoveredSettings.value(QStringLiteral("spreadOrder")).toInt() != 2 ||
         recoveredSettings.value(QStringLiteral("dpi")).toInt() != 150) return false;
+    int mappedPages = 0;
+    QStringList checkedOriginals;
+    if (!BookProject::verifyOriginalPhotos(retainedProject.path(),checkedOriginals,mappedPages) ||
+        checkedOriginals != verifiedPhotos ||
+        mappedPages != 2 + photoIndex.at(1).toObject().value(QStringLiteral("pages")).toInt()) return false;
     QFile tampered(verifiedPhotos.last());
     if (!tampered.open(QIODevice::Append) || tampered.write("x") != 1) return false;
     tampered.close();
-    if (BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings)) return false;
+    if (BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings) ||
+        BookProject::verifyOriginalPhotos(retainedProject.path(), checkedOriginals, mappedPages)) return false;
     const QString output = dir.filePath(QStringLiteral("book-200.pdf"));
     const QString manual = dir.filePath(QStringLiteral("manual.pdf"));
     if (!tools.imagesToPdf({images.first(), images.last()}, manual, 0, true)) return false;

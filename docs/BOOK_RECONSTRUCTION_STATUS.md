@@ -239,6 +239,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Replace rename of the validated staged PDF with a streaming QSaveFile publication, verifying SHA-256 before commit and destroying the validating QPdfDocument before publication. Never overwrite an existing version. Existing manifest remains authoritative until the new file is committed.
 - Add native assertions for mismatched digest, unsafe filename, successful verified publication and refusal to overwrite. The precise OS-level cause of rename failure is unconfirmed; native retest required.
 
+## Batch 36: original photo collection verification
+
+- Reuse bounded original-photo validation for both interrupted-import recovery and read-only audit of an existing project. Verify byte sizes, SHA-256, safe generated names, contiguous page mapping, image headers, spread mode and absence of unexpected entries.
+- Report original-photo status separately from the active source digest. Appended PDF pages need not have corresponding original photos.
+- Extend native fixture to validate original photo mapping and reject modified bytes. Native CI pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

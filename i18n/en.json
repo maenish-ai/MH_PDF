@@ -593,12 +593,15 @@
   "book.error.append_publish": "Could not publish the new source file. The existing project is unchanged.",
   "book.heading_level": "Heading level",
   "book.audit": "Check project integrity",
-  "book.audit_note": "Read-only check of the source checksum, saved page records and preview image headers. It does not verify recognition accuracy or repair files.",
+  "book.audit_note": "Read-only check of the source and retained photo checksums, saved page records and preview image headers. It does not verify recognition accuracy or repair files.",
   "book.audit_source_ok": "Source checksum matches.",
   "book.audit_source_bad": "Source missing or checksum mismatch.",
   "book.audit_counts": "Valid saved pages: %1 of %2. Not recognized: %3. Invalid: %4.",
   "book.audit_limit": "First 500 affected pages shown.",
   "book.audit_missing": "Not recognized yet",
   "book.audit_record": "Invalid saved page record",
-  "book.audit_preview": "Missing or unreadable preview"
+  "book.audit_preview": "Missing or unreadable preview",
+  "book.audit_originals_none": "No retained original-photo collection found.",
+  "book.audit_originals_ok": "Verified original photos: %1, covering %2 source pages.",
+  "book.audit_originals_bad": "The retained original-photo collection failed integrity verification."
 }

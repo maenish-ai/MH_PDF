@@ -1745,6 +1745,14 @@ ApplicationWindow {
             Label { text: tx("book.audit_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx(bookAuditDlg.auditResults.sourceValid ? "book.audit_source_ok" : "book.audit_source_bad"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label {
+                text: !bookAuditDlg.auditResults.originalsPresent ? tx("book.audit_originals_none") :
+                    bookAuditDlg.auditResults.originalsValid ? tx("book.audit_originals_ok",
+                        [bookAuditDlg.auditResults.originalPhotoCount, bookAuditDlg.auditResults.mappedOriginalPages]) :
+                        tx("book.audit_originals_bad")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
                 text: tx("book.audit_counts", [bookAuditDlg.auditResults.recognized || 0,
                     bookAuditDlg.auditResults.total || 0, bookAuditDlg.auditResults.missing || 0,
                     bookAuditDlg.auditResults.invalid || 0])

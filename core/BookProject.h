@@ -16,6 +16,7 @@ bool publishSourceVersion(const QString &input, const QString &folder, const QSt
 bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained, const QVariantMap &settings = {});
 QVariantMap pendingPhotoImport(const QString &folder);
 bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings);
+bool verifyOriginalPhotos(const QString &folder, QStringList &retained, int &mappedPages);
 QString projectSource(const QString &folder, const QJsonObject &project);
 QImage cleanScan(const QImage &source);
 QVariantList suggestPageCorners(const QImage &source);
