@@ -85,6 +85,7 @@ public:
     bool appendBookZip(const QString &folder, const QString &archive, int spreadOrder = 0);
     Q_INVOKABLE bool startAppendBookReviewedZip(const QString &folder, const QStringList &images, int spreadOrder = 0);
     Q_INVOKABLE bool startAppendBookImages(const QString &folder, const QStringList &images, int spreadOrder = 0);
+    Q_INVOKABLE QVariantMap previewBookScanFilter(const QString &folder,int page,int mode) const;
     Q_INVOKABLE QVariantList bookSuggestedCorners(const QString &folder, int page);
     Q_INVOKABLE bool recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners, int segmentation = 0, int rotation = -1, bool resetCorners = false, int enhancement = -1, int bow = 999, const QString &pageLanguage = QString());
     Q_INVOKABLE bool restoreBookRevision(const QString &folder, int page);

@@ -2001,6 +2001,23 @@ bool PdfToolsService::resumeBook(const QString &folder) {
         project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool(),
         project.value(QStringLiteral("autoCrop")).toBool());
 }
+QVariantMap PdfToolsService::previewBookScanFilter(const QString &folder,int page,int mode) const {
+    if (busy() || folder.trimmed().isEmpty() || mode<0 || mode>9) return {};
+    const QString path=normalizePath(folder);
+    const QJsonObject project=BookProject::manifest(path);
+    if (project.isEmpty() || page<0 || page>=project.value(QStringLiteral("pageCount")).toInt()) return {};
+    const QJsonObject record=BookProject::readObject(BookProject::pagePath(path,page,QStringLiteral("json")));
+    if (!BookProject::validPageRecord(record,page)) return {};
+    const QString imagePath=BookProject::pagePath(path,page,QStringLiteral("png"));
+    const QFileInfo file(imagePath);
+    if (!file.isFile() || file.isSymLink() || file.size()<=0 || file.size()>128LL*1024*1024) return {};
+    QImageReader reader(imagePath,"PNG");
+    const QSize size=reader.size();
+    if (!size.isValid() || qint64(size.width())*size.height()>16000000) return {};
+    if (size.width()>640 || size.height()>640)
+        reader.setScaledSize(size.scaled(640,640,Qt::KeepAspectRatio));
+    return BookProject::scanFilterPreview(reader.read(),mode);
+}
 QVariantList PdfToolsService::bookSuggestedCorners(const QString &folder, int page) {
     if (busy()) return {};
     const QVariantMap record = BookProject::page(normalizePath(folder), page);
