@@ -144,9 +144,22 @@ bool PdfToolsService::runProcess(const QString &program, const QStringList &argu
         return false;
     QElapsedTimer timer;
     timer.start();
+    QByteArray capturedOut,capturedErr;
+    constexpr qint64 outputLimit=64LL*1024*1024;
+    qint64 outBytes=0,errBytes=0;
+    auto drain=[&] {
+        const QByteArray out=process.readAllStandardOutput(),err=process.readAllStandardError();
+        if (out.size()>outputLimit-outBytes || err.size()>outputLimit-errBytes) return false;
+        outBytes+=out.size();errBytes+=err.size();
+        if (standardOutput) capturedOut.append(out);
+        if (standardError) capturedErr.append(err);
+        return true;
+    };
+    bool bounded=true;
     while (process.state() != QProcess::NotRunning && timer.elapsed() < timeoutMs &&
            !(cancellable && m_cancelBook.load())) {
         process.waitForFinished(35);
+        if (!drain()) {bounded=false;break;}
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 10);
     }
     if (process.state() != QProcess::NotRunning) {
@@ -154,11 +167,9 @@ bool PdfToolsService::runProcess(const QString &program, const QStringList &argu
         process.waitForFinished(3000);
         return false;
     }
-    if (cancellable && m_cancelBook.load()) return false;
-    if (standardOutput)
-        *standardOutput = process.readAllStandardOutput();
-    if (standardError)
-        *standardError = process.readAllStandardError();
+    if (!bounded || !drain() || (cancellable && m_cancelBook.load())) return false;
+    if (standardOutput) *standardOutput=capturedOut;
+    if (standardError) *standardError=capturedErr;
     if (exitCode && process.exitStatus() == QProcess::NormalExit) *exitCode = process.exitCode();
     return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 }
