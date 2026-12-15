@@ -206,4 +206,11 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
     images = completed;
     return true;
 }
+bool validSelection(const QStringList &available, const QStringList &ordered) {
+    if (ordered.isEmpty() || ordered.size() > available.size()) return false;
+    QSet<QString> allowed;
+    for (const QString &path : available) allowed.insert(path);
+    for (const QString &path : ordered) if (!allowed.remove(path)) return false;
+    return true;
+}
 }

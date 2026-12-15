@@ -434,6 +434,7 @@ ApplicationWindow {
         }
         function onBookImagesReady(images) {
             bookOrderDlg.selected = 0
+            bookOrderDlg.proceed = false
             bookOrderDlg.images = images
             bookOrderDlg.open()
         }
@@ -1190,11 +1191,20 @@ ApplicationWindow {
             else
                 bookImageDestinationDlg.open()
         }
+        onRejected: {
+            if (bookInputMode === "archive") pdfTools.discardBookZipReview()
+            bookInputImages = []
+        }
     }
     Dialog {
         id: bookOrderDlg
         property var images: []
         property int selected: 0
+        property bool proceed: false
+        onClosed: {
+            if (!proceed && bookInputMode === "archive") pdfTools.discardBookZipReview()
+            images = []
+        }
         title: tx("book.order")
         modal: true
         anchors.centerIn: parent
@@ -1273,7 +1283,7 @@ ApplicationWindow {
                     for (var i = 0; i < bookOrderDlg.images.length; ++i)
                         ordered.push(bookOrderDlg.images[i].path)
                     bookInputImages = ordered
-                    bookInputMode = "images"
+                    bookOrderDlg.proceed = true
                     bookOrderDlg.close()
                     bookOptionsDlg.open()
                 }
@@ -1301,7 +1311,7 @@ ApplicationWindow {
         onAccepted: {
             bookInputArchive = selectedFile.toString()
             bookInputMode = "archive"
-            bookOptionsDlg.open()
+            pdfTools.startInspectBookZip(bookInputArchive)
         }
     }
     FolderDialog {
@@ -1318,9 +1328,14 @@ ApplicationWindow {
         onAccepted: {
             bookProgressText = ""
             if (bookInputMode === "archive")
-                pdfTools.startBookFromZip(bookInputArchive, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked)
+                pdfTools.startBookFromReviewedZip(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked)
             else
                 pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked)
+            bookInputImages = []
+            bookInputArchive = ""
+        }
+        onRejected: {
+            if (bookInputMode === "archive") pdfTools.discardBookZipReview()
             bookInputImages = []
             bookInputArchive = ""
         }

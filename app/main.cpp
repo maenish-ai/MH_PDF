@@ -378,6 +378,11 @@ int main(int argc, char *argv[])
         QStringList images;
         if (!BookArchive::extractImages(launchArguments.at(2), destination.path(), images) || images.size() != 2)
             return EXIT_FAILURE;
+        if (!BookArchive::validSelection(images, {images.last(), images.first()}) ||
+            !BookArchive::validSelection(images, {images.last()}) ||
+            BookArchive::validSelection(images, {}) ||
+            BookArchive::validSelection(images, {images.first(), images.first()}) ||
+            BookArchive::validSelection(images, {destination.filePath(QStringLiteral("outside.png"))})) return EXIT_FAILURE;
         const QImage first(images.at(0)), second(images.at(1));
         if (first.width() != 80 || second.width() != 120) return EXIT_FAILURE;
         for (int i = 3; i < launchArguments.size(); ++i) {

@@ -263,3 +263,8 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 
 - Add per-text-region line spacing (100–200%) and after-paragraph spacing (0–36 pt) in the bilingual layout editor, validate persisted numeric values, and propagate to DOCX, HTML/EPUB and Qt document PDF/ODT export. Existing records without spacing preserve previous export behavior; tables are unchanged.
 - Extend native invalid-value checks and independent DOCX/HTML XML assertions. TXT intentionally has no rich styling. Native verification and external viewer comparison pending.
+
+## Batch 40: review and reorder ZIP imports before OCR
+
+- ZIP import now extracts once into an owned private temporary directory and opens the existing photo review dialog (reorder, remove, exact/similar duplicate and filename hints on generated names). Only a distinct subset of the exact staged paths is accepted; no arbitrary path substitution. Staging stays alive until the import worker completes, and cancellation/rejection releases it.
+- Native archive smoke checks permitted reorder/subset and rejection of empty, repeated and unknown paths. Existing direct ZIP import API remains available. Source archive is unchanged. Generated filenames do not preserve original entry names in review; archive UI lifecycle and native tests still require verification.

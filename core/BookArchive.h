@@ -8,4 +8,6 @@ namespace BookArchive {
 // generated filenames, never paths supplied by the archive.
 bool extractImages(const QString &archive, const QString &destination, QStringList &images,
                    const std::function<bool()> &cancelled = {});
+// Only distinct, exact staged paths from this review may be imported.
+bool validSelection(const QStringList &available, const QStringList &ordered);
 }
