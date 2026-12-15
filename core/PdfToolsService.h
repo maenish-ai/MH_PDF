@@ -158,7 +158,7 @@ private:
     bool rewritePdfVerified(const QString &input,const QString &output,const QStringList &arguments,
                             const QString &password = {},bool repair = false);
     bool writeFlattened(QPdfDocument &document, const QString &output, int dpi) const;
-    bool mergePdfs(const QStringList &files, const QString &output, const QString &temporaryDirectory) const;
+    bool mergePdfs(const QStringList &files, const QString &output, const QString &temporaryDirectory,bool cancellable = false) const;
     QSize renderSize(QPdfDocument &document, int page, int dpi) const;
     void fail(const QString &key, const QVariantList &args = {});
     void done(const QString &key, const QVariantList &args = {});

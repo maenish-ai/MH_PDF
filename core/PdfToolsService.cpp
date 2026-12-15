@@ -750,8 +750,8 @@ QVariantList PdfToolsService::comparePdf(const QString &firstPath, const QString
     return results;
 }
 
-bool PdfToolsService::mergePdfs(const QStringList &files, const QString &output, const QString &temporaryDirectory) const {
-    if (files.isEmpty() || m_qpdf.isEmpty())
+bool PdfToolsService::mergePdfs(const QStringList &files,const QString &output,const QString &temporaryDirectory,bool cancellable) const {
+    if (files.isEmpty() || m_qpdf.isEmpty() || (cancellable && m_cancelBook.load()))
         return false;
     if (files.size() == 1) {
         QFile::remove(output);
@@ -771,7 +771,7 @@ bool PdfToolsService::mergePdfs(const QStringList &files, const QString &output,
                 args << file << QStringLiteral("1-z");
             }
             args << QStringLiteral("--") << groupOut;
-            if (!runProcess(m_qpdf, args, 240000))
+            if (!runProcess(m_qpdf,args,240000,nullptr,nullptr,nullptr,cancellable))
                 return false;
             next << groupOut;
         }
@@ -784,6 +784,10 @@ bool PdfToolsService::mergePdfs(const QStringList &files, const QString &output,
 
 bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString &outputPath,
                                          const QString &languages, int dpi, const QString &password,bool preserveExistingText) {
+    if (!busy()) m_cancelBook.store(false);
+    const auto cancelled=[this]{return m_cancelBook.load();};
+    const auto paused=[this]{done(QStringLiteral("tools.done.ocr_cancelled"));return false;};
+    if (cancelled()) return paused();
     if (!preserveExistingText && m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     if (preserveExistingText && !password.isEmpty()) {fail(QStringLiteral("tools.error.password"));return false;}
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
@@ -812,6 +816,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
     QMap<int,QString> retainedText;
     QMap<int,QSizeF> retainedSize;
     for (int page = 0; page < document.pageCount(); ++page) {
+        if (cancelled()) return paused();
         const QString imagePath = QDir(temporary.path()).filePath(QStringLiteral("ocr-%1.png").arg(page, 5, 10, QLatin1Char('0')));
         const QString base = QDir(temporary.path()).filePath(QStringLiteral("ocr-%1").arg(page, 5, 10, QLatin1Char('0')));
         const QString pagePdf=base+QStringLiteral(".pdf");
@@ -819,7 +824,8 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
         const bool preserved=preserveExistingText && !existingText.isEmpty();
         if (preserved) {
             if (!runProcess(m_qpdf,{QStringLiteral("--empty"),QStringLiteral("--pages"),input,
-                    QString::number(page+1),QStringLiteral("--"),pagePdf},240000)) {
+                    QString::number(page+1),QStringLiteral("--"),pagePdf},240000,nullptr,nullptr,nullptr,true)) {
+                if (cancelled()) return paused();
                 fail(QStringLiteral("tools.error.ocr_process"),{page+1});return false;
             }
         } else {
@@ -829,7 +835,8 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
         const QImage image = document.render(page, pixels);
         if (image.isNull() || !image.save(imagePath, "PNG")) { fail(QStringLiteral("tools.error.image_write")); return false; }
         if (!runProcess(m_tesseract, {imagePath, base, QStringLiteral("-l"), languages,
-                                      QStringLiteral("--dpi"), QString::number(qBound(100, dpi, 300)), QStringLiteral("pdf")}, 240000)) {
+                                      QStringLiteral("--dpi"), QString::number(qBound(100, dpi, 300)), QStringLiteral("pdf")},240000,nullptr,nullptr,nullptr,true)) {
+            if (cancelled()) return paused();
             fail(QStringLiteral("tools.error.ocr_process"), {page + 1});
             return false;
         }
@@ -863,13 +870,15 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
     const QString candidate=temporary.filePath(QStringLiteral("searchable.pdf"));
     QPdfDocument verified;
     const int count=document.pageCount();
-    if (!mergePdfs(pagePdfs,candidate,temporary.path()) ||
+    if (!mergePdfs(pagePdfs,candidate,temporary.path(),true) ||
         QFileInfo(candidate).size()<=0 || QFileInfo(candidate).size()>maxPdfToolBytes ||
-        !runProcess(m_qpdf,{QStringLiteral("--check"),candidate},180000) ||
+        !runProcess(m_qpdf,{QStringLiteral("--check"),candidate},180000,nullptr,nullptr,nullptr,true) ||
         !loadPdf(verified,candidate,QString(),&errorKey) || verified.pageCount()!=count) {
+        if (cancelled()) return paused();
         fail(QStringLiteral("tools.error.merge"));return false;
     }
     for (auto it=retainedText.cbegin();it!=retainedText.cend();++it) {
+        if (cancelled()) return paused();
         const QSizeF before=retainedSize.value(it.key()),after=verified.pagePointSize(it.key());
         if (!after.isValid() || qAbs(before.width()-after.width())>.1 ||
             qAbs(before.height()-after.height())>.1 ||
@@ -879,6 +888,7 @@ bool PdfToolsService::ocrToSearchablePdf(const QString &inputPath, const QString
     }
     verified.close();
     document.close();
+    if (cancelled()) return paused();
     if (!safeLocalPdfTarget(input,output) || !publishLocalPdf(candidate,output)) {
         fail(QStringLiteral("tools.error.write_pdf"));return false;
     }
@@ -2466,6 +2476,8 @@ bool PdfToolsService::startComparePdf(const QString &first, const QString &secon
     });
 }
 bool PdfToolsService::startOcrToSearchablePdf(const QString &input,const QString &output,const QString &languages,int dpi,const QString &password,bool preserveExistingText) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
     return beginAsync(QStringLiteral("ocr"), [this,input,output,languages,dpi,password,preserveExistingText] {
         ocrToSearchablePdf(input,output,languages,dpi,password,preserveExistingText);
     });
