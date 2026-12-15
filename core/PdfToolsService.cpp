@@ -1088,6 +1088,9 @@ bool PdfToolsService::startBookFromZip(const QString &archive, const QString &fo
     });
 }
 bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &inputPath) {
+    return appendBookPdfInternal(folderPath,inputPath,nullptr);
+}
+bool PdfToolsService::appendBookPdfInternal(const QString &folderPath, const QString &inputPath, QTemporaryDir *photoStage) {
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
     if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
     if (!busy()) m_cancelBook.store(false);
@@ -1124,6 +1127,26 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
         fail(QStringLiteral("book.error.append")); return false;
     }
     const int newCount = oldCount + newPdf.pageCount();
+    if (photoStage) {
+        const QString stagePath = photoStage->path();
+        const QString indexDigest = BookProject::sourceDigest(QDir(stagePath).filePath(QStringLiteral("originals/index.json")));
+        QJsonArray batches = project.value(QStringLiteral("appendedPhotoBatches")).toArray();
+        if (indexDigest.isEmpty() || (project.contains(QStringLiteral("appendedPhotoBatches")) &&
+            !project.value(QStringLiteral("appendedPhotoBatches")).isArray()) ||
+            QDir(folder).canonicalPath() != QFileInfo(stagePath).dir().canonicalPath()) {
+            fail(QStringLiteral("book.error.append_images")); return false;
+        }
+        batches.append(QJsonObject{{QStringLiteral("folder"),QFileInfo(stagePath).fileName()},
+            {QStringLiteral("firstPage"),oldCount},{QStringLiteral("pageCount"),newCount-oldCount},
+            {QStringLiteral("indexSha256"),indexDigest}});
+        QJsonObject candidate = project;
+        candidate.insert(QStringLiteral("pageCount"),newCount);
+        candidate.insert(QStringLiteral("appendedPhotoBatches"),batches);
+        if (!BookProject::verifyAppendedPhotoBatches(folder,candidate)) {
+            fail(QStringLiteral("book.error.append_images")); return false;
+        }
+        project.insert(QStringLiteral("appendedPhotoBatches"),batches);
+    }
     oldPdf.close();
     newPdf.close();
     QTemporaryDir temporary(QDir(folder).filePath(QStringLiteral(".append-XXXXXX")));
@@ -1188,6 +1211,8 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
         QFile::remove(destination);
         fail(QStringLiteral("book.error.save")); return false;
     }
+    // The committed manifest now owns the immutable retained-photo batch.
+    if (photoStage) photoStage->setAutoRemove(false);
     // Never delete the initial source.pdf or an external source.
     if (!previousVersion.isEmpty() && current == QDir(folder).filePath(previousVersion))
         QFile::remove(current);
@@ -1221,11 +1246,11 @@ bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringL
     if (folder.isEmpty() || project.isEmpty() || QFileInfo(folder).isSymLink()) {
         fail(QStringLiteral("book.error.folder")); return false;
     }
-    // Stage a bounded, verified snapshot of the selected photos first. The
-    // merged source PDF keeps the appended page images; this does not add the
-    // original image files to the initial project's retained-photo index.
-    QTemporaryDir stage;
-    if (!stage.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
+    // A separate immutable photo batch is published by the same manifest
+    // commit as the new source PDF. Failure before publication cleans it up.
+    QTemporaryDir stage(QDir(folder).filePath(QStringLiteral("photos-XXXXXX")));
+    QTemporaryDir conversion;
+    if (!stage.isValid() || !conversion.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
     QStringList inputs, retained;
     for (const QString &image : images)
         inputs.append(image.trimmed().isEmpty() ? QString() : normalizePath(image));
@@ -1234,7 +1259,7 @@ bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringL
         if (m_cancelBook.load()) { emit bookReady(folder, project.value(QStringLiteral("pageCount")).toInt()); done(QStringLiteral("book.done.paused")); return true; }
         fail(QStringLiteral("book.error.append_images")); return false;
     }
-    const QString addition = stage.filePath(QStringLiteral("addition.pdf"));
+    const QString addition = conversion.filePath(QStringLiteral("addition.pdf"));
     if (!writeImagesPdf(retained, addition, spreadOrder, true, true)) {
         if (m_cancelBook.load()) { emit bookReady(folder, project.value(QStringLiteral("pageCount")).toInt()); done(QStringLiteral("book.done.paused")); return true; }
         return false;
@@ -1243,7 +1268,7 @@ bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringL
         emit bookReady(folder, project.value(QStringLiteral("pageCount")).toInt());
         done(QStringLiteral("book.done.paused")); return true;
     }
-    return appendBookPdf(folder, addition);
+    return appendBookPdfInternal(folder, addition, &stage);
 }
 bool PdfToolsService::startAppendBookImages(const QString &folder, const QStringList &images, int spreadOrder) {
     if (busy()) return false;

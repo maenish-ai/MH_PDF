@@ -1987,6 +1987,12 @@ ApplicationWindow {
                 Layout.fillWidth: true
             }
             Label {
+                visible: !!bookAuditDlg.auditResults.appendedPhotosExpected
+                text: tx(bookAuditDlg.auditResults.appendedPhotosValid ? "book.audit_appended_ok" : "book.audit_appended_bad")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
                 text: tx("book.audit_counts", [bookAuditDlg.auditResults.recognized || 0,
                     bookAuditDlg.auditResults.total || 0, bookAuditDlg.auditResults.missing || 0,
                     bookAuditDlg.auditResults.invalid || 0])

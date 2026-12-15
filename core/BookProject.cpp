@@ -834,7 +834,8 @@ QVariantMap pendingPhotoImport(const QString &folder) {
     result.insert(QStringLiteral("pendingImport"), true);
     return result;
 }
-static bool verifyRetainedPhotos(const QString &folder, QStringList &retained) {
+static bool verifyRetainedPhotos(const QString &folder, QStringList &retained, int *pageCount = nullptr) {
+    if (pageCount) *pageCount = 0;
     retained.clear();
     const QFileInfo directory(QDir(folder).filePath(QStringLiteral("originals")));
     if (!directory.isDir() || directory.isSymLink()) return false;
@@ -872,12 +873,44 @@ static bool verifyRetainedPhotos(const QString &folder, QStringList &retained) {
         verified.append(file.absoluteFilePath());
     }
     retained = verified;
+    if (pageCount) *pageCount = expectedPage;
     return !retained.isEmpty();
 }
 bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings) {
     retained.clear();
     settings = pendingPhotoImport(folder);
     return !settings.isEmpty() && verifyRetainedPhotos(folder, retained);
+}
+bool verifyAppendedPhotoBatches(const QString &folder, const QJsonObject &project) {
+    if (!project.contains(QStringLiteral("appendedPhotoBatches"))) return true;
+    const QJsonValue raw = project.value(QStringLiteral("appendedPhotoBatches"));
+    if (!raw.isArray() || raw.toArray().size() > 10000 || QFileInfo(folder).isSymLink()) return false;
+    QSet<QString> names;
+    int previousEnd = 0;
+    const int total = project.value(QStringLiteral("pageCount")).toInt();
+    for (const QJsonValue &value : raw.toArray()) {
+        if (!value.isObject()) return false;
+        const QJsonObject batch = value.toObject();
+        const QString name = batch.value(QStringLiteral("folder")).toString();
+        const QString digest = batch.value(QStringLiteral("indexSha256")).toString();
+        const int first = batch.value(QStringLiteral("firstPage")).toInt();
+        const int pages = batch.value(QStringLiteral("pageCount")).toInt();
+        if (!QRegularExpression(QStringLiteral("^photos-[A-Za-z0-9]{6}$")).match(name).hasMatch() ||
+            names.contains(name.toCaseFolded()) ||
+            !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(digest).hasMatch() ||
+            !batch.value(QStringLiteral("firstPage")).isDouble() || batch.value(QStringLiteral("firstPage")).toDouble() != first ||
+            !batch.value(QStringLiteral("pageCount")).isDouble() || batch.value(QStringLiteral("pageCount")).toDouble() != pages ||
+            first < previousEnd || first < 0 || first >= total || pages < 1 || pages > total-first) return false;
+        const QString path = QDir(folder).filePath(name);
+        if (!QFileInfo(path).isDir() || QFileInfo(path).isSymLink() ||
+            sourceDigest(QDir(path).filePath(QStringLiteral("originals/index.json"))) != digest) return false;
+        QStringList photos;
+        int actualPages = 0;
+        if (!verifyRetainedPhotos(path, photos, &actualPages) || actualPages != pages) return false;
+        names.insert(name.toCaseFolded());
+        previousEnd = first + pages;
+    }
+    return true;
 }
 QString projectSource(const QString &folder, const QJsonObject &project) {
     if (project.contains(QStringLiteral("sourceVersion"))) {
@@ -1381,6 +1414,8 @@ QVariantMap auditProject(const QString &folder) {
     }
     return {{QStringLiteral("sourceValid"),sourceValid},{QStringLiteral("total"),count},
         {QStringLiteral("originalsExpected"),originalsExpected},{QStringLiteral("originalsValid"),originalsValid},
+        {QStringLiteral("appendedPhotosExpected"),project.contains(QStringLiteral("appendedPhotoBatches"))},
+        {QStringLiteral("appendedPhotosValid"),verifyAppendedPhotoBatches(folder,project)},
         {QStringLiteral("recognized"),recognized},{QStringLiteral("missing"),missing},
         {QStringLiteral("invalid"),invalid},{QStringLiteral("issues"),issues},
         {QStringLiteral("truncated"),missing+invalid>issues.size()}};
@@ -1627,6 +1662,11 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     const QString originalsFolder = QDir(QDir(folder).filePath(QStringLiteral("originals"))).canonicalPath();
     if (!originalsFolder.isEmpty() && (targetFolder == originalsFolder ||
         targetFolder.startsWith(originalsFolder + QLatin1Char('/')))) return false;
+    if (!projectFolder.isEmpty() && !targetFolder.isEmpty()) {
+        const QString relative = QDir(projectFolder).relativeFilePath(targetFolder);
+        if (QRegularExpression(QStringLiteral("^photos-[A-Za-z0-9]{6}(?:/|$)")).match(relative).hasMatch())
+            return false;
+    }
     if (!targetFolder.isEmpty() && targetFolder == projectFolder &&
         (targetName == QStringLiteral("source.pdf") ||
          QRegularExpression(QStringLiteral("^source-[a-f0-9-]{36}\\.pdf$")).match(targetName).hasMatch() ||

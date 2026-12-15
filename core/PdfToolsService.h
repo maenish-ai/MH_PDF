@@ -127,6 +127,7 @@ private:
                     QByteArray *standardOutput = nullptr, QByteArray *standardError = nullptr, int *exitCode = nullptr,
                     bool cancellable = false) const;
     bool writeImagesPdf(const QStringList &images, const QString &output, int spreadOrder, bool preserveOrder, bool cancellable);
+    bool appendBookPdfInternal(const QString &folder, const QString &input, QTemporaryDir *photoStage);
     bool loadPdf(QPdfDocument &document, const QString &path, const QString &password, QString *errorKey) const;
     bool writeFlattened(QPdfDocument &document, const QString &output, int dpi) const;
     bool mergePdfs(const QStringList &files, const QString &output, const QString &temporaryDirectory) const;

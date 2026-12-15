@@ -846,7 +846,25 @@ int main(int argc, char *argv[])
             BookProject::page(folder,beforePhotoCount).isEmpty() ||
             BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json"))) != savedFirstPage ||
             BookProject::sourceDigest(BookProject::projectSource(folder,afterPhotoAppend)) != afterPhotoAppend.value(QStringLiteral("sha256")).toString() ||
-            tools.bookExportOrder(folder).size() != beforePhotoCount+1) return EXIT_FAILURE;
+            tools.bookExportOrder(folder).size() != beforePhotoCount+1 ||
+            !BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend) ||
+            !BookProject::auditProject(folder).value(QStringLiteral("appendedPhotosValid")).toBool()) return EXIT_FAILURE;
+        const QJsonArray batches = afterPhotoAppend.value(QStringLiteral("appendedPhotoBatches")).toArray();
+        if (batches.size() != 1) return EXIT_FAILURE;
+        const QString batchFolder = QDir(folder).filePath(batches.first().toObject().value(QStringLiteral("folder")).toString());
+        const QString batchIndex = QDir(batchFolder).filePath(QStringLiteral("originals/index.json"));
+        const QJsonArray photos = BookProject::readObject(batchIndex).value(QStringLiteral("photos")).toArray();
+        if (photos.size() != 1) return EXIT_FAILURE;
+        const QString photoPath = QDir(batchFolder).filePath(QStringLiteral("originals/") + photos.first().toObject().value(QStringLiteral("file")).toString());
+        if (BookProject::sourceDigest(photoPath) != BookProject::sourceDigest(BookProject::pagePath(folder,0,QStringLiteral("png"))) ||
+            tools.exportBook(folder,QDir(batchFolder).filePath(QStringLiteral("protected.txt")),QStringLiteral("txt"))) return EXIT_FAILURE;
+        QFile tamperedPhoto(photoPath);
+        if (!tamperedPhoto.open(QIODevice::Append) || tamperedPhoto.write("x",1) != 1) return EXIT_FAILURE;
+        tamperedPhoto.close();
+        if (BookProject::auditProject(folder).value(QStringLiteral("appendedPhotosValid")).toBool()) return EXIT_FAILURE;
+        if (!tamperedPhoto.open(QIODevice::ReadWrite) || !tamperedPhoto.resize(tamperedPhoto.size()-1)) return EXIT_FAILURE;
+        tamperedPhoto.close();
+        if (!BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend)) return EXIT_FAILURE;
         AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_SMOKE_PASS"));
         return EXIT_SUCCESS;
     }

@@ -23,6 +23,7 @@ bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOr
                   const std::function<bool()> &cancelled = {}, const QHash<QString, QString> &entryNames = {});
 QVariantMap pendingPhotoImport(const QString &folder);
 bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings);
+bool verifyAppendedPhotoBatches(const QString &folder, const QJsonObject &project);
 QString projectSource(const QString &folder, const QJsonObject &project);
 QImage cleanScan(const QImage &source);
 // Returns 0 for a single page; otherwise a safe split column. Modes 3/4 opt into gutter estimation.
