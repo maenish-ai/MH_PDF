@@ -802,6 +802,25 @@ int main(int argc, char *argv[])
             noisy.constScanLine(10)[10] != 0 ||
             !BookProject::enhanceScan(noisy, 10).isNull() ||
             !BookProject::enhanceScan(noisy, -1).isNull()) return EXIT_FAILURE;
+        const QString prefix=QStringLiteral("data:image/png;base64,");
+        QImage previewFixture(1280,960,QImage::Format_RGB32);
+        previewFixture.fill(qRgb(210,200,190));
+        const QVariantMap filterPreview=BookProject::scanFilterPreview(previewFixture,9);
+        const QString beforeUrl=filterPreview.value(QStringLiteral("before")).toString();
+        const QString afterUrl=filterPreview.value(QStringLiteral("after")).toString();
+        if (!beforeUrl.startsWith(prefix) || !afterUrl.startsWith(prefix) ||
+            filterPreview.value(QStringLiteral("width")).toInt()!=640 ||
+            filterPreview.value(QStringLiteral("height")).toInt()!=480 ||
+            !filterPreview.value(QStringLiteral("changed")).toBool()) return EXIT_FAILURE;
+        const QImage beforeFilter=QImage::fromData(QByteArray::fromBase64(beforeUrl.mid(prefix.size()).toLatin1()),"PNG");
+        const QImage afterFilter=QImage::fromData(QByteArray::fromBase64(afterUrl.mid(prefix.size()).toLatin1()),"PNG");
+        if (beforeFilter.size()!=QSize(640,480) || afterFilter.size()!=beforeFilter.size() ||
+            beforeFilter.pixelColor(10,10)!=QColor(210,200,190) ||
+            afterFilter.pixelColor(10,10)!=QColor(45,55,65) ||
+            previewFixture.pixelColor(20,20)!=QColor(210,200,190) ||
+            BookProject::scanFilterPreview(previewFixture,0).value(QStringLiteral("changed")).toBool() ||
+            !BookProject::scanFilterPreview(previewFixture,10).isEmpty() ||
+            !BookProject::scanFilterPreview(QImage(),0).isEmpty()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_EXTENDED_ENHANCEMENT"));
         QImage shadowFixture(320,320,QImage::Format_ARGB32);
         for (int y=0;y<320;++y) for (int x=0;x<320;++x)
