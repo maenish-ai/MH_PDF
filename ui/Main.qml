@@ -1421,7 +1421,14 @@ ApplicationWindow {
                 Label { text: tx("book.last_page") }
                 SpinBox { id: rangeEnd; from: 1; to: Math.max(1, bookExportOptions.outputCount); editable: true }
             }
+            Button { text: tx("book.metadata"); onClicked: bookMetadataDlg.open() }
             Label { text: tx("book.paper"); visible: bookExportOptions.paged }
+            ComboBox {
+                id: exportOrientation
+                visible: bookExportOptions.paged
+                model: [tx("book.portrait"),tx("book.landscape")]
+                Layout.fillWidth: true
+            }
             ComboBox {
                 id: exportPaper
                 visible: bookExportOptions.paged
@@ -1440,6 +1447,8 @@ ApplicationWindow {
                 Label { text: tx("book.margin") }
                 SpinBox { id: exportMargin; from: 5; to: 40; value: 18; editable: true }
             }
+            CheckBox { id: exportCleanEdition; text: tx("book.clean_edition"); visible: bookExportOptions.format !== "txt" }
+            Label { text: tx("book.clean_edition_note"); visible: exportCleanEdition.visible && exportCleanEdition.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
             CheckBox { id: exportMono; text: tx("book.monochrome"); visible: bookExportOptions.format !== "txt" }
             CheckBox { id: exportFlow; text: tx("book.continuous_flow"); checked: false }
             Label { text: tx("book.flow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350; visible: exportFlow.checked }
@@ -1457,7 +1466,9 @@ ApplicationWindow {
                         width: exportWidth.value, height: exportHeight.value,
                         margin: bookExportOptions.paged ? exportMargin.value : 18,
                         monochrome: exportMono.checked && bookExportOptions.format !== "txt",
-                        pageBreaks: !exportFlow.checked
+                        pageBreaks: !exportFlow.checked,
+                        orientation: bookExportOptions.paged && exportOrientation.currentIndex === 1 ? "landscape" : "portrait",
+                        cleanEdition: exportCleanEdition.visible && exportCleanEdition.checked
                     }
                     bookExportOptions.close()
                     bookExportDlg.open()
@@ -1465,6 +1476,27 @@ ApplicationWindow {
             }
             Button { text: tx("dialog.cancel"); onClicked: bookExportOptions.close() }
         }
+    }
+    Dialog {
+        id: bookMetadataDlg
+        title: tx("book.metadata")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            var info=pdfTools.bookInfo(bookEditorDlg.folder)
+            var fields=info.bookMetadata || {}
+            bookTitleField.text=fields.title || ""
+            bookAuthorField.text=fields.author || ""
+            bookSubjectField.text=fields.subject || ""
+        }
+        ColumnLayout {
+            Label { text: tx("book.metadata_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            TextField { id: bookTitleField; placeholderText: tx("book.metadata_title"); maximumLength: 160; Layout.fillWidth: true }
+            TextField { id: bookAuthorField; placeholderText: tx("book.metadata_author"); maximumLength: 160; Layout.fillWidth: true }
+            TextField { id: bookSubjectField; placeholderText: tx("book.metadata_subject"); maximumLength: 512; Layout.fillWidth: true }
+        }
+        onAccepted: pdfTools.saveBookMetadata(bookEditorDlg.folder, {title:bookTitleField.text,author:bookAuthorField.text,subject:bookSubjectField.text})
     }
     Dialog {
         id: bookOutputOrderDlg

@@ -1516,6 +1516,12 @@ bool PdfToolsService::saveBookLayout(const QString &folder, int page, const QVar
 QVariantList PdfToolsService::bookExportOrder(const QString &folder) const {
     return BookProject::exportPageOrder(BookProject::manifest(normalizePath(folder))).toVariantList();
 }
+bool PdfToolsService::saveBookMetadata(const QString &folder, const QVariantMap &metadata) {
+    if (busy() || !BookProject::saveBookMetadata(normalizePath(folder),metadata)) {
+        fail(QStringLiteral("book.error.metadata")); return false;
+    }
+    return true;
+}
 bool PdfToolsService::saveBookExportOrder(const QString &folder, const QVariantList &order) {
     if (busy() || !BookProject::saveExportPageOrder(normalizePath(folder), order)) {
         fail(QStringLiteral("book.error.export_order")); return false;

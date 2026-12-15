@@ -62,7 +62,22 @@ struct ExportSettings {
     double margin = 18;
     bool monochrome = false;
     bool pageBreaks = true;
+    bool cleanEdition = false;
+    QString title = QStringLiteral("MaenPDF book");
+    QString author, subject;
 };
+bool validBookMetadata(const QJsonObject &metadata) {
+    for (auto it=metadata.begin(); it!=metadata.end(); ++it) {
+        const QString key=it.key();
+        if (key!=QStringLiteral("title") && key!=QStringLiteral("author") && key!=QStringLiteral("subject")) return false;
+        if (!it.value().isString()) return false;
+        const QString value=it.value().toString();
+        if (value.size()>(key==QStringLiteral("subject")?512:160)) return false;
+        for (QChar c:value)
+            if (c.unicode()<32 || c.unicode()==0xfffe || c.unicode()==0xffff) return false;
+    }
+    return true;
+}
 bool parseExportSettings(const QVariantMap &options, int count, ExportSettings &settings) {
     bool okFirst = false, okLast = false, okMargin = false;
     settings.first = options.value(QStringLiteral("first"), 1).toInt(&okFirst);
@@ -82,10 +97,15 @@ bool parseExportSettings(const QVariantMap &options, int count, ExportSettings &
             w < 100 || h < 100 || w > 500 || h > 700) return false;
         settings.paperMm = QSizeF(w, h);
     } else if (paper != QStringLiteral("A4")) return false;
+    const QString orientation = options.value(QStringLiteral("orientation"),QStringLiteral("portrait")).toString();
+    if (orientation == QStringLiteral("landscape")) {
+        if (settings.paperMm.width() < settings.paperMm.height()) settings.paperMm.transpose();
+    } else if (orientation != QStringLiteral("portrait")) return false;
     if (settings.paperMm.width() - 2 * settings.margin < 40 ||
         settings.paperMm.height() - 2 * settings.margin < 40) return false;
     settings.monochrome = options.value(QStringLiteral("monochrome"), false).toBool();
     settings.pageBreaks = options.value(QStringLiteral("pageBreaks"), true).toBool();
+    settings.cleanEdition = options.value(QStringLiteral("cleanEdition"), false).toBool();
     return true;
 }
 int twips(double mm) { return qRound(mm * 1440.0 / 25.4); }
@@ -386,10 +406,23 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const Expo
     xml.writeEndDocument();
     if (xml.hasError()) return false;
     QVector<ZipEntry> entries{
-        {"[Content_Types].xml", R"(<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>)"},
-        {"_rels/.rels", R"(<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>)"},
+        {"[Content_Types].xml", R"(<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>)"},
+        {"_rels/.rels", R"(<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rIdCore" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>)"},
         {"word/document.xml", document}
     };
+    QByteArray core;
+    QXmlStreamWriter properties(&core);
+    properties.writeStartDocument();
+    properties.writeStartElement(QStringLiteral("cp:coreProperties"));
+    properties.writeNamespace(QStringLiteral("http://schemas.openxmlformats.org/package/2006/metadata/core-properties"),QStringLiteral("cp"));
+    properties.writeNamespace(QStringLiteral("http://purl.org/dc/elements/1.1/"),QStringLiteral("dc"));
+    properties.writeTextElement(QStringLiteral("dc:title"),settings.title);
+    if (!settings.author.isEmpty()) properties.writeTextElement(QStringLiteral("dc:creator"),settings.author);
+    if (!settings.subject.isEmpty()) properties.writeTextElement(QStringLiteral("dc:subject"),settings.subject);
+    properties.writeEndElement();
+    properties.writeEndDocument();
+    if (properties.hasError()) return false;
+    entries.append({"docProps/core.xml",core});
     QByteArray styles;
     QXmlStreamWriter st(&styles);
     st.writeStartDocument();
@@ -438,7 +471,8 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const Expo
     return writeStoredZip(output, entries);
 }
 
-QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<ExportFigure> &figures, bool pageBreaks) {
+QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<ExportFigure> &figures, const ExportSettings &settings) {
+    const bool pageBreaks=settings.pageBreaks;
     QByteArray output;
     QXmlStreamWriter xml(&output);
     xml.writeStartDocument();
@@ -446,7 +480,13 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
     xml.writeDefaultNamespace(QStringLiteral("http://www.w3.org/1999/xhtml"));
     xml.writeAttribute(QStringLiteral("lang"), QStringLiteral("und"));
     xml.writeStartElement(QStringLiteral("head"));
-    xml.writeTextElement(QStringLiteral("title"), QStringLiteral("MaenPDF book"));
+    xml.writeTextElement(QStringLiteral("title"), settings.title);
+    for (const auto &pair : QList<QPair<QString,QString>>{{QStringLiteral("author"),settings.author},{QStringLiteral("description"),settings.subject}}) {
+        if (pair.second.isEmpty()) continue;
+        xml.writeEmptyElement(QStringLiteral("meta"));
+        xml.writeAttribute(QStringLiteral("name"),pair.first);
+        xml.writeAttribute(QStringLiteral("content"),pair.second);
+    }
     xml.writeEmptyElement(QStringLiteral("meta"));
     xml.writeAttribute(QStringLiteral("charset"), QStringLiteral("utf-8"));
     xml.writeTextElement(QStringLiteral("style"), QStringLiteral(
@@ -532,8 +572,8 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
     if (xml.hasError() || output.size() > 128LL * 1024 * 1024) return {};
     return output;
 }
-bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QString &languageCodes, const QList<ExportFigure> &figures, bool pageBreaks) {
-    const QByteArray content = bookXhtml(pages, true, figures, pageBreaks);
+bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QString &languageCodes, const QList<ExportFigure> &figures, const ExportSettings &settings) {
+    const QByteArray content = bookXhtml(pages, true, figures, settings);
     if (content.isEmpty()) return false;
     const QString id = QStringLiteral("urn:uuid:") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     QByteArray opf;
@@ -549,7 +589,9 @@ bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QStr
     xml.writeAttribute(QStringLiteral("id"), QStringLiteral("book-id"));
     xml.writeCharacters(id);
     xml.writeEndElement();
-    xml.writeTextElement(QStringLiteral("dc:title"), QStringLiteral("MaenPDF book"));
+    xml.writeTextElement(QStringLiteral("dc:title"), settings.title);
+    if (!settings.author.isEmpty()) xml.writeTextElement(QStringLiteral("dc:creator"),settings.author);
+    if (!settings.subject.isEmpty()) xml.writeTextElement(QStringLiteral("dc:subject"),settings.subject);
     if (languageCodes.contains(QStringLiteral("ara"))) xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("ar"));
     if (languageCodes.contains(QStringLiteral("eng"))) xml.writeTextElement(QStringLiteral("dc:language"), QStringLiteral("en"));
     if (!languageCodes.contains(QStringLiteral("ara")) && !languageCodes.contains(QStringLiteral("eng")))
@@ -688,6 +730,15 @@ bool saveExportPageOrder(const QString &folder, const QVariantList &order) {
     project.insert(QStringLiteral("exportPageOrder"), QJsonArray::fromVariantList(order));
     if (exportPageOrder(project).isEmpty()) return false;
     return writeObject(QDir(folder).filePath(QStringLiteral("book.json")), project);
+}
+bool saveBookMetadata(const QString &folder, const QVariantMap &metadata) {
+    QJsonObject project=manifest(folder);
+    if (project.isEmpty() || QFileInfo(folder).isSymLink()) return false;
+    QJsonObject fields=QJsonObject::fromVariantMap(metadata);
+    if (!validBookMetadata(fields)) return false;
+    for (auto it=fields.begin();it!=fields.end();++it) it.value()=it.value().toString().trimmed();
+    project.insert(QStringLiteral("bookMetadata"),fields);
+    return writeObject(QDir(folder).filePath(QStringLiteral("book.json")),project);
 }
 QString sourceDigest(const QString &path) {
     QFile file(path);
@@ -1749,6 +1800,13 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     if (order.isEmpty()) return false;
     ExportSettings settings;
     if (!parseExportSettings(options, int(order.size()), settings)) return false;
+    const QJsonValue metadataValue=project.value(QStringLiteral("bookMetadata"));
+    const QJsonObject metadata=metadataValue.toObject();
+    if ((!metadataValue.isUndefined() && !metadataValue.isObject()) || !validBookMetadata(metadata)) return false;
+    if (!metadata.value(QStringLiteral("title")).toString().isEmpty()) settings.title=metadata.value(QStringLiteral("title")).toString();
+    settings.author=metadata.value(QStringLiteral("author")).toString();
+    settings.subject=metadata.value(QStringLiteral("subject")).toString();
+    if (settings.cleanEdition) settings.monochrome=true;
     QStringList texts;
     QList<QJsonArray> structuredPages;
     const bool structured = format.startsWith(QStringLiteral("structured-"));
@@ -1767,6 +1825,20 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
             (structured && text == record.value(QStringLiteral("originalText")).toString());
         QJsonArray selected = useLayout && !layout.isEmpty() && BookLayout::valid(layout)
                             ? layout : BookLayout::plain(text);
+        if (settings.cleanEdition) {
+            for (qsizetype j=0;j<selected.size();++j) {
+                QJsonObject region=selected.at(j).toObject();
+                if (region.value(QStringLiteral("type")).toString()==QStringLiteral("table")) continue;
+                const bool heading=headingLevel(region)>0;
+                QJsonObject style{{QStringLiteral("size"),heading?16:11},
+                    {QStringLiteral("bold"),heading},{QStringLiteral("alignment"),QStringLiteral("auto")},
+                    {QStringLiteral("linePercent"),130},{QStringLiteral("afterPt"),6}};
+                const QJsonObject previous=region.value(QStringLiteral("style")).toObject();
+                if (previous.contains(QStringLiteral("direction"))) style.insert(QStringLiteral("direction"),previous.value(QStringLiteral("direction")));
+                region.insert(QStringLiteral("style"),style);
+                selected.replace(j,region);
+            }
+        }
         if (settings.monochrome) {
             for (qsizetype j = 0; j < selected.size(); ++j) {
                 QJsonObject region = selected.at(j).toObject();
@@ -1813,11 +1885,11 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     if (format == QStringLiteral("txt"))
         return writeBytes(output, texts.join(settings.pageBreaks ? QStringLiteral("\n\f\n") : QStringLiteral("\n\n")).toUtf8());
     if (format == QStringLiteral("html")) {
-        const QByteArray html = bookXhtml(structuredPages, false, figures, settings.pageBreaks);
+        const QByteArray html = bookXhtml(structuredPages, false, figures, settings);
         return !html.isEmpty() && writeBytes(output, html);
     }
     if (format == QStringLiteral("epub"))
-        return writeEpub(output, structuredPages, project.value(QStringLiteral("languages")).toString(), figures, settings.pageBreaks);
+        return writeEpub(output, structuredPages, project.value(QStringLiteral("languages")).toString(), figures, settings);
     const bool odt = format == QStringLiteral("odt");
     if (!odt && !format.endsWith(QStringLiteral("pdf"))) return false;
     QSaveFile file(output);
@@ -1825,6 +1897,7 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     if (!file.open(QIODevice::WriteOnly)) return false;
     {
         QTextDocument doc;
+        doc.setMetaInformation(QTextDocument::DocumentTitle,settings.title);
         QTextCursor cursor(&doc);
         for (qsizetype i = 0; i < structuredPages.size(); ++i) {
             if (i) {
@@ -1922,6 +1995,8 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                 file.write(package) != package.size()) return false;
         } else {
             QPdfWriter writer(&file);
+            writer.setTitle(settings.title);
+            writer.setCreator(QStringLiteral("MaenPDF"));
             writer.setResolution(144);
             if (!writer.setPageSize(QPageSize(settings.paperMm, QPageSize::Millimeter, QString(), QPageSize::ExactMatch)) ||
                 !writer.setPageMargins(QMarginsF(settings.margin, settings.margin, settings.margin, settings.margin),

@@ -30,7 +30,19 @@ with zipfile.ZipFile(root / "editable.docx") as docx:
     assert rpr.find(w + "strike") is not None
     assert rpr.find(w + "shd").get(w + "fill") == "FFF59D"
     assert rpr.find(w + "spacing").get(w + "val") == "20"
+dc = "{http://purl.org/dc/elements/1.1/}"
+with zipfile.ZipFile(root / "editable.docx") as z:
+    core = ET.fromstring(z.read("docProps/core.xml"))
+    assert core.find(dc + "title").text == "MaenPDF & test book"
+    assert core.find(dc + "creator").text == "Test author"
+    assert core.find(dc + "subject").text == "Test subject"
+with zipfile.ZipFile(root / "clean-print.docx") as z:
+    clean = ET.fromstring(z.read("word/document.xml"))
+    pg = clean.find(".//" + w + "pgSz")
+    assert int(pg.get(w + "w")) > int(pg.get(w + "h"))
+    assert clean.find(".//" + w + "shd") is None
 html = ET.parse(root / "editable.html").getroot()
+assert html.find(".//" + xhtml + "title").text == "MaenPDF & test book"
 assert edited in "".join(html.itertext())
 assert len(list(html.iter(xhtml + "td"))) == 4
 styled = next(p for p in html.iter(xhtml + "p") if edited in "".join(p.itertext()))
@@ -49,6 +61,9 @@ with zipfile.ZipFile(root / "editable.epub") as epub:
     assert epub.read("mimetype") == b"application/epub+zip"
     for name in ["META-INF/container.xml", "OEBPS/package.opf", "OEBPS/nav.xhtml"]:
         ET.fromstring(epub.read(name))
+    metadata = ET.fromstring(epub.read("OEBPS/package.opf"))
+    assert metadata.find(".//" + dc + "title").text == "MaenPDF & test book"
+    assert metadata.find(".//" + dc + "creator").text == "Test author"
     book = ET.fromstring(epub.read("OEBPS/book.xhtml"))
     assert edited in "".join(book.itertext())
     assert len(list(book.iter(xhtml + "td"))) == 4

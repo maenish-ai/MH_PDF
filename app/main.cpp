@@ -753,6 +753,12 @@ int main(int argc, char *argv[])
             if (BookLayout::valid(QJsonArray{bad})) return EXIT_FAILURE;
         }
         if (!tools.saveBookLayout(folder, 0, formatted.toVariantList())) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_METADATA"));
+        const QVariantMap details{{QStringLiteral("title"),QStringLiteral("MaenPDF & test book")},
+            {QStringLiteral("author"),QStringLiteral("Test author")},{QStringLiteral("subject"),QStringLiteral("Test subject")}};
+        if (!tools.saveBookMetadata(folder,details) ||
+            tools.saveBookMetadata(folder,{{QStringLiteral("title"),QString(161,QLatin1Char('x'))}}) ||
+            BookProject::manifest(folder).value(QStringLiteral("bookMetadata")).toObject()!=QJsonObject::fromVariantMap(details)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_EXPORT"));
         if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.docx")), QStringLiteral("docx")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("digital.pdf")), QStringLiteral("pdf")) ||
@@ -771,6 +777,17 @@ int main(int argc, char *argv[])
         if (selectedDocument.load(selectedPdf) != QPdfDocument::Error::None || selectedDocument.pageCount() != 1 ||
             qAbs(selectedDocument.pagePointSize(0).width() - 148.0 * 72 / 25.4) > 2 ||
             qAbs(selectedDocument.pagePointSize(0).height() - 210.0 * 72 / 25.4) > 2) return EXIT_FAILURE;
+        QVariantMap cleanPrint = selection;
+        cleanPrint.insert(QStringLiteral("orientation"),QStringLiteral("landscape"));
+        cleanPrint.insert(QStringLiteral("cleanEdition"),true);
+        const QString cleanPdf=QDir(folder).filePath(QStringLiteral("clean-print.pdf"));
+        if (!tools.exportBook(folder,cleanPdf,QStringLiteral("pdf"),cleanPrint) ||
+            !tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("clean-print.docx")),QStringLiteral("docx"),cleanPrint) ||
+            tools.bookPage(folder,0).value(QStringLiteral("layout")).toList()!=formatted.toVariantList()) return EXIT_FAILURE;
+        QPdfDocument cleanDocument;
+        if (cleanDocument.load(cleanPdf)!=QPdfDocument::Error::None || cleanDocument.pageCount()!=1 ||
+            qAbs(cleanDocument.pagePointSize(0).width()-210.0*72/25.4)>2 ||
+            qAbs(cleanDocument.pagePointSize(0).height()-148.0*72/25.4)>2) return EXIT_FAILURE;
         QVariantMap invalid = selection;
         invalid.insert(QStringLiteral("last"), 9999);
         if (tools.exportBook(folder, selectedPdf, QStringLiteral("pdf"), invalid)) return EXIT_FAILURE;

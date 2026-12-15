@@ -16,6 +16,7 @@ QJsonObject manifest(const QString &folder);
 // Non-destructive output order; source indices remain stable for OCR and review.
 QJsonArray exportPageOrder(const QJsonObject &project);
 bool saveExportPageOrder(const QString &folder, const QVariantList &order);
+bool saveBookMetadata(const QString &folder, const QVariantMap &metadata);
 QString sourceDigest(const QString &path);
 bool retainSource(const QString &input, const QString &folder, const QString &digest);
 bool publishSourceVersion(const QString &input, const QString &folder, const QString &name, const QString &digest);
