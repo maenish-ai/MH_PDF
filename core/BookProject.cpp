@@ -626,6 +626,8 @@ bool copyVerifiedSource(const QString &input, const QString &destination, const 
         !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(digest).hasMatch()) return false;
     QFile source(input);
     if (!source.open(QIODevice::ReadOnly) || source.size() <= 0 || source.size() > 8LL * 1024 * 1024 * 1024) return false;
+    const qint64 expectedBytes = source.size();
+    qint64 copiedBytes = 0;
     QSaveFile output(target.absoluteFilePath());
     output.setDirectWriteFallback(false);
     if (!output.open(QIODevice::WriteOnly)) return false;
@@ -633,10 +635,14 @@ bool copyVerifiedSource(const QString &input, const QString &destination, const 
     QByteArray chunk(1024 * 1024, '\0');
     while (!source.atEnd()) {
         const qint64 n = source.read(chunk.data(), chunk.size());
-        if (n <= 0 || output.write(chunk.constData(), n) != n) return false;
+        if (n <= 0 || n > expectedBytes - copiedBytes || output.write(chunk.constData(), n) != n) return false;
         hash.addData(QByteArrayView(chunk.constData(), n));
+        copiedBytes += n;
     }
-    if (QString::fromLatin1(hash.result().toHex()) != digest) return false;
+    if (copiedBytes != expectedBytes || QString::fromLatin1(hash.result().toHex()) != digest) return false;
+    source.close();
+    const QFileInfo freshTarget(destination);
+    if (freshTarget.exists() || freshTarget.isSymLink()) return false;
     return output.commit();
 }
 }

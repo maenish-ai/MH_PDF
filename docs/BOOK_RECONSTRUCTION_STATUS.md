@@ -274,3 +274,9 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 - Preserve validated archive entry names as display metadata and in the retained photo index, never as output paths. Filename gaps use original entry names and distinguish different parent folders. Reject oversized photos before inspection thumbnail decoding.
 - Observe cancellation while validating and streaming original-photo retention; an interrupted unpublished staging directory is removed, while a published original set remains recoverable. Decoding an individual image or PDF generation is not immediately interruptible.
 - Native archive smoke checks entry-name mapping, filename gap, pre-cancel cleanup and preserved provenance. Native verification pending.
+
+## Batch 42: Windows archive failure isolation and cleanup
+
+- CI 49488148875 passed source audits and Android APK build; Windows compiled and passed interaction, bilingual OCR and 200-image import, but the archive smoke returned exit 1 without a checkpoint. The append smoke was not reached.
+- Close the ZIP image header reader before deleting rejected staged files, avoiding a possible Windows file-handle conflict in the oversized fixture. Keep all rejection/cleanup assertions and add non-sensitive checkpoints for each archive test stage. Exact failing assertion is not established until native retest.
+- Bound verified source copying to its initial byte length and recheck the destination before committing; this does not claim concurrency-proof no-replace publication. Native retest remains required.

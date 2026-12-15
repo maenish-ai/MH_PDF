@@ -372,15 +372,18 @@ int main(int argc, char *argv[])
         return valid && runBookBenchmark(tools, pages, launchArguments.at(3)) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (launchArguments.value(1) == QStringLiteral("--book-archive-smoke")) {
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_ARGS count=%1").arg(launchArguments.size()));
         if (launchArguments.size() != 8) return EXIT_FAILURE;
         QTemporaryDir destination;
         if (!destination.isValid()) return EXIT_FAILURE;
         QStringList images;
         QHash<QString, QString> entryNames;
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_VALID"));
         if (!BookArchive::extractImages(launchArguments.at(2), destination.path(), images, {}, &entryNames) || images.size() != 2 ||
             entryNames.value(images.first()) != QStringLiteral("book/page2.png") ||
             entryNames.value(images.last()) != QStringLiteral("book/page10.png"))
             return EXIT_FAILURE;
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_SELECTION"));
         if (!BookArchive::validSelection(images, {images.last(), images.first()}) ||
             !BookArchive::validSelection(images, {images.last()}) ||
             BookArchive::validSelection(images, {}) ||
@@ -389,12 +392,14 @@ int main(int argc, char *argv[])
         const QImage first(images.at(0)), second(images.at(1));
         if (first.width() != 80 || second.width() != 120) return EXIT_FAILURE;
         for (int i = 3; i < launchArguments.size(); ++i) {
+            AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_REJECT fixture=%1").arg(i - 2));
             QTemporaryDir invalid;
             QStringList rejected;
             if (!invalid.isValid() || BookArchive::extractImages(launchArguments.at(i), invalid.path(), rejected) ||
                 !rejected.isEmpty() || !QDir(invalid.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty())
                 return EXIT_FAILURE;
         }
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_CANCEL"));
         QTemporaryDir cancelled;
         QStringList cancelledImages;
         if (!cancelled.isValid() || BookArchive::extractImages(launchArguments.at(2), cancelled.path(), cancelledImages,
@@ -402,8 +407,10 @@ int main(int argc, char *argv[])
             !cancelledImages.isEmpty() || !QDir(cancelled.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty())
             return EXIT_FAILURE;
         PdfToolsService tools;
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_PROVENANCE"));
         const QVariantList inspected = tools.inspectBookImages(images, {}, entryNames);
         if (inspected.size() != 2 || inspected.at(1).toMap().value(QStringLiteral("filenameGap")).toInt() != 7) return EXIT_FAILURE;
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_RETAIN"));
         QTemporaryDir photoProject;
         QStringList retained;
         if (!photoProject.isValid() || BookProject::retainPhotos(images, photoProject.path(), 0, retained, {}, [] { return true; }, entryNames) ||
@@ -411,6 +418,7 @@ int main(int argc, char *argv[])
         if (!BookProject::retainPhotos(images, photoProject.path(), 0, retained, {}, {}, entryNames)) return EXIT_FAILURE;
         const QJsonArray retainedIndex = BookProject::readObject(photoProject.filePath(QStringLiteral("originals/index.json"))).value(QStringLiteral("photos")).toArray();
         if (retainedIndex.size() != 2 || retainedIndex.first().toObject().value(QStringLiteral("name")).toString() != QStringLiteral("book/page2.png")) return EXIT_FAILURE;
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_SPREAD"));
         const QString path = destination.filePath(QStringLiteral("spread.pdf"));
         if (!tools.imagesToPdf(QStringList{images.at(1)}, path, 2)) return EXIT_FAILURE;
         QPdfDocument pdf;

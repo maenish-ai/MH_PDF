@@ -198,11 +198,15 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
             writer.written == entry.size && output.flush();
         output.close();
         if (!success) return cleanup();
-        QImageReader probe(path);
-        // Match the retained-photo importer pixel budget before accepting a ZIP page.
-        const QSize size = probe.size();
-        if (!probe.canRead() || size.isEmpty() ||
-            qint64(size.width()) * size.height() > 64000000) return cleanup();
+        bool readable = false;
+        {
+            QImageReader probe(path);
+            // Release the reader's file handle before cleanup (notably on Windows).
+            const QSize size = probe.size();
+            readable = probe.canRead() && !size.isEmpty() &&
+                qint64(size.width()) * size.height() <= 64000000;
+        }
+        if (!readable) return cleanup();
         if (entryNames) namesByPath.insert(path, entry.name);
     }
     if (cancelled && cancelled()) return cleanup();
