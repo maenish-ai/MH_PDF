@@ -626,3 +626,5 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Add independent synthetic benchmark report validation: exact page counts, checkpoint retention, CER/WER, optional sampled app-memory and OCR-time budgets. One local unit test passed; device-wide memory is not measured.
 
 - Add paired same-fixture benchmark comparison with configurable slowdown and memory growth thresholds and no OCR-accuracy regression; one local unit test passed. Comparable hardware remains a manual prerequisite.
+
+- Add bounded independent archive/XML checks of DOCX, ODT and EPUB, required parts, editable text and table cells; one synthetic unit test passed. This is not full format conformance or Office/reader interoperability certification.

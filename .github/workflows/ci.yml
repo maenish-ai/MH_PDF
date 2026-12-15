@@ -51,6 +51,7 @@ jobs:
           python tests/test_score_book_ocr_extended.py
           python tests/test_compare_book_ocr.py
           python tests/test_audit_book_project.py
+          python tests/test_audit_book_export.py
           python tests/test_compare_book_benchmarks.py
           python tests/test_validate_book_benchmark.py
           python -m compileall -q tests
