@@ -26,6 +26,13 @@ class AuditTests(unittest.TestCase):
             self.assertTrue(audit(root)['passed'])
             self.assertEqual(audit(root)['counts']['reviewed'], 1)
             self.assertNotIn('private', json.dumps(audit(root)))
+            (root/'page-000001.clean.png').unlink()
+            write('page-000001.json', {'index': 0, 'text': 'private', 'reviewed': True, 'processedFile': ''})
+            self.assertTrue(audit(root)['passed'])
+            data['sourceVersion'] = 'source.pdf'
+            write('book.json', data)
+            self.assertFalse(audit(root)['sourceDigestMatches'])
+            del data['sourceVersion']
             data['exportPageOrder'] = [1, 1]
             write('book.json', data)
             with self.assertRaises(ValueError):

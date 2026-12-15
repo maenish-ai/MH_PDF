@@ -66,7 +66,7 @@ def manifest(root):
 def source_ok(root, data):
     name = data.get('sourceVersion', 'source.pdf')
     expected = data.get('sha256')
-    if (not isinstance(name, str) or (name != 'source.pdf' and not VERSION.fullmatch(name)) or
+    if (not isinstance(name, str) or (not VERSION.fullmatch(name) if 'sourceVersion' in data else name != 'source.pdf') or
             not isinstance(expected, str) or not DIGEST.fullmatch(expected)):
         return False
     try:
@@ -108,9 +108,16 @@ def audit(root):
             continue
         counts['valid'] += 1
         counts['reviewed'] += value.get('reviewed') is True
-        processed = value.get('processedFile', prefix + '.clean.png')
+        processed = value.get('processedFile', '')
         pattern = re.escape(prefix) + r'\.processed-[a-f0-9-]{36}\.png'
-        for name, kind in [(prefix + '.png', 'missingPreview'), (processed, 'missingProcessed')]:
+        previews = [(prefix + '.png', 'missingPreview')]
+        legacy = root / (prefix + '.clean.png')
+        if processed == '':
+            if legacy.exists() or legacy.is_symlink():
+                previews.append((legacy.name, 'missingProcessed'))
+        else:
+            previews.append((processed, 'missingProcessed'))
+        for name, kind in previews:
             try:
                 if not isinstance(name, str) or (kind == 'missingProcessed' and
                         name != prefix + '.clean.png' and not re.fullmatch(pattern, name)):
