@@ -410,6 +410,8 @@ int main(int argc, char *argv[])
         if (!BookArchive::validSelection(images, {images.last(), images.first()}) ||
             !BookArchive::validSelection(images, {images.last()}) ||
             BookArchive::validSelection(images, {}) ||
+            BookArchive::validSelection({images.first(), images.first()}, {images.first()}) ||
+            BookArchive::validSelection({QString(), images.first()}, {images.first()}) ||
             BookArchive::validSelection(images, {images.first(), images.first()}) ||
             BookArchive::validSelection(images, {destination.filePath(QStringLiteral("outside.png"))})) return EXIT_FAILURE;
         const QImage first(images.at(0)), second(images.at(1));
@@ -420,6 +422,21 @@ int main(int argc, char *argv[])
             QStringList rejected;
             if (!invalid.isValid() || BookArchive::extractImages(launchArguments.at(i), invalid.path(), rejected) ||
                 !rejected.isEmpty() || !QDir(invalid.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty())
+                return EXIT_FAILURE;
+        }
+        const QDir fixtureDir = QFileInfo(launchArguments.at(2)).absoluteDir();
+        for (const QString &name : {QStringLiteral("format-mismatch.zip"), QStringLiteral("truncated-image.zip"),
+             QStringLiteral("case-collision.zip"), QStringLiteral("unicode-collision.zip"),
+             QStringLiteral("trailing-dot.zip"), QStringLiteral("trailing-space.zip"),
+             QStringLiteral("control-name.zip"), QStringLiteral("late-invalid.zip")}) {
+            QTemporaryDir invalid;
+            QStringList rejected{QStringLiteral("stale")};
+            QHash<QString, QString> rejectedNames{{QStringLiteral("stale"), QStringLiteral("stale")}};
+            const QString fixture = fixtureDir.filePath(name);
+            if (!QFileInfo::exists(fixture) || !invalid.isValid() ||
+                BookArchive::extractImages(fixture, invalid.path(), rejected, {}, &rejectedNames) ||
+                !rejected.isEmpty() || !rejectedNames.isEmpty() ||
+                !QDir(invalid.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty())
                 return EXIT_FAILURE;
         }
         AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_ARCHIVE_CANCEL"));

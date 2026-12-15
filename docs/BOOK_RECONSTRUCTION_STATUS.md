@@ -486,3 +486,9 @@ Native smoke covers every invalid field and an all-options record; independent D
 
 - Extend explicit reading-order proposals to up to four horizontally separated columns, require at least two regions per column and pairwise vertical overlap, reject isolated groups, preserve all region metadata and allow RTL/LTR order. Existing full-width heading restrictions remain. No automatic application or real-book accuracy claim.
 - Add native smoke fixtures for three/four columns in both directions, count preservation and isolated-group refusal. Native verification pending.
+
+
+## Archive import validation and cleanup hardening
+
+- Reject symlink archive sources, non-roundtripping UTF-8 names, trailing-dot/space components, DEL controls and inconsistent file/directory metadata. Require detected image format to match the filename (known aliases allowed). Decode each bounded image before accepting it rather than trusting its header; the application image allocation limit still applies. This adds validation time and intentionally rejects mislabeled or damaged images. Reject duplicate or empty staged-path inventories.
+- Add eight synthetic negative ZIP fixtures covering mismatched format, truncation, case and Unicode collisions, ambiguous path components and rollback after a valid first page; verify rejected paths and provenance are cleared. Native verification pending.

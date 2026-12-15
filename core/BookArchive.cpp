@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QImage>
 #include <QLocale>
 #include <QSet>
 #include <QStorageInfo>
@@ -106,7 +107,8 @@ bool safeName(const QString &name) {
         const QString &part = components.at(i);
         if (part == QStringLiteral("..") || part == QStringLiteral(".") ||
             (part.isEmpty() && i != components.size() - 1)) return false;
-        for (QChar ch : part) if (ch.unicode() < 32) return false;
+        if (part.endsWith(QLatin1Char(' ')) || part.endsWith(QLatin1Char('.'))) return false;
+        for (QChar ch : part) if (ch.unicode() < 32 || ch.unicode() == 127) return false;
     }
     return true;
 }
@@ -124,7 +126,7 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
         !dir.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty())
         return false;
     QFile input(archive);
-    if (!QFileInfo(archive).isFile() || !input.open(QIODevice::ReadOnly) ||
+    if (!QFileInfo(archive).isFile() || QFileInfo(archive).isSymLink() || !input.open(QIODevice::ReadOnly) ||
         input.size() <= 0 || quint64(input.size()) > archiveLimit) return false;
     Archive reader;
     if (!reader.open(input)) return false;
@@ -152,12 +154,15 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
         bytes.chop(1);
         if (bytes.contains('\0')) return false;
         const QString name = QString::fromUtf8(bytes);
-        if (!safeName(name)) return false;
+        if (name.toUtf8() != bytes || !safeName(name)) return false;
         // Do not accept symbolic links, device files, sockets, etc.
         const unsigned mode = (stat.m_external_attr >> 16) & 0170000U;
         if (mode && mode != 0100000U && mode != 0040000U) return false;
-        if (stat.m_is_directory) continue;
-        if (mode == 0040000U) return false;
+        if (stat.m_is_directory) {
+            if (mode == 0100000U) return false;
+            continue;
+        }
+        if (mode == 0040000U || name.endsWith(QLatin1Char('/'))) return false;
         const QString extension = QFileInfo(name).suffix().toLower();
         if (!extensions.contains(extension)) continue;
         if (stat.m_is_encrypted || !stat.m_is_supported || !stat.m_uncomp_size ||
@@ -203,8 +208,20 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
             QImageReader probe(path);
             // Release the reader's file handle before cleanup (notably on Windows).
             const QSize size = probe.size();
-            readable = probe.canRead() && !size.isEmpty() &&
-                qint64(size.width()) * size.height() <= 64000000;
+            const QByteArray format = probe.format().toLower();
+            const QByteArray ext = entry.extension.toLatin1();
+            const bool formatMatches = format == ext ||
+                ((format == "jpeg" || format == "jpg") && (ext == "jpeg" || ext == "jpg")) ||
+                ((format == "tiff" || format == "tif") && (ext == "tiff" || ext == "tif")) ||
+                ((format == "heif" || format == "heic") && (ext == "heif" || ext == "heic"));
+            if (probe.canRead() && formatMatches && !size.isEmpty() &&
+                qint64(size.width()) * size.height() <= 64000000 &&
+                !(cancelled && cancelled())) {
+                // Validate actual pixel decoding, not only the image header.
+                // Release the decoded image before advancing to the next entry.
+                const QImage decoded = probe.read();
+                readable = !decoded.isNull() && decoded.size() == size;
+            }
         }
         if (!readable) return cleanup();
         if (entryNames) namesByPath.insert(path, entry.name);
@@ -217,7 +234,10 @@ bool extractImages(const QString &archive, const QString &destination, QStringLi
 bool validSelection(const QStringList &available, const QStringList &ordered) {
     if (ordered.isEmpty() || ordered.size() > available.size()) return false;
     QSet<QString> allowed;
-    for (const QString &path : available) allowed.insert(path);
+    for (const QString &path : available) {
+        if (path.isEmpty() || allowed.contains(path)) return false;
+        allowed.insert(path);
+    }
     for (const QString &path : ordered) if (!allowed.remove(path)) return false;
     return true;
 }

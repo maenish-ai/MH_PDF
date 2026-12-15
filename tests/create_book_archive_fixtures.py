@@ -56,6 +56,21 @@ def main(folder):
     name_length, extra_length = struct.unpack_from("<HH", data, 26)
     data[30 + name_length + extra_length + 10] ^= 1
     path.write_bytes(data)
+    # Additional rejection cases exercised by the native archive smoke test.
+    cases = {
+        "format-mismatch.zip": [("page.jpg", png(80, 80))],
+        "truncated-image.zip": [("page.png", png(80, 80)[:33])],
+        "case-collision.zip": [("Page.png", png(80, 80)), ("page.png", png(80, 80))],
+        "unicode-collision.zip": [("caf\u00e9.png", png(80, 80)), ("cafe\u0301.png", png(80, 80))],
+        "trailing-dot.zip": [("book./page.png", png(80, 80))],
+        "trailing-space.zip": [("book /page.png", png(80, 80))],
+        "control-name.zip": [("book\x7f/page.png", png(80, 80))],
+        "late-invalid.zip": [("page1.png", png(80, 80)), ("page2.png", png(80, 80)[:33])],
+    }
+    for name, entries in cases.items():
+        with zipfile.ZipFile(folder / name, "w", zipfile.ZIP_STORED) as z:
+            for entry, content in entries:
+                z.writestr(entry, content)
 
 if __name__ == "__main__":
     main(pathlib.Path(sys.argv[1]))
