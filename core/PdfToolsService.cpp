@@ -324,13 +324,14 @@ bool PdfToolsService::linearizePdf(const QString &inputPath, const QString &outp
 }
 
 bool PdfToolsService::repairPdf(const QString &inputPath, const QString &outputPath) {
-    const QString input = normalizePath(inputPath);
-    const QString output = ensurePdfSuffix(normalizePath(outputPath));
-    if (input.isEmpty() || output.isEmpty() || !ensureParent(output)) { fail(QStringLiteral("tools.error.path")); return false; }
+    const QString input=inputPath.trimmed().isEmpty()?QString():normalizePath(inputPath);
+    const QString normalized=outputPath.trimmed().isEmpty()?QString():normalizePath(outputPath);
+    const QString output=normalized.isEmpty()?QString():ensurePdfSuffix(normalized);
+    if (input.isEmpty() || !safeLocalPdfTarget(input,output)) {fail(QStringLiteral("tools.error.path"));return false;}
 
     bool ok = false;
     if (!m_qpdf.isEmpty()) {
-        ok = runProcess(m_qpdf, {input, output}, 180000);
+        ok=rewritePdfVerified(input,output,{},QString(),true);
     } else {
         // Built-in appearance-preserving recovery fallback. It deliberately
         // flattens the readable pages into a fresh PDF instead of pretending to
@@ -350,10 +351,8 @@ bool PdfToolsService::repairPdf(const QString &inputPath, const QString &outputP
 
 bool PdfToolsService::decryptPdf(const QString &inputPath, const QString &outputPath, const QString &password) {
     if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
-    const QString input = normalizePath(inputPath);
-    const QString output = ensurePdfSuffix(normalizePath(outputPath));
-    if (input.isEmpty() || output.isEmpty() || !ensureParent(output)) { fail(QStringLiteral("tools.error.path")); return false; }
-    const bool ok = runProcess(m_qpdf, {QStringLiteral("--password=") + password, QStringLiteral("--decrypt"), input, output}, 180000);
+    const bool ok=rewritePdfVerified(inputPath,outputPath,
+        {QStringLiteral("--password=")+password,QStringLiteral("--decrypt")},password);
     if (ok) done(QStringLiteral("tools.done.decrypt")); else fail(QStringLiteral("tools.error.password_or_process"));
     return ok;
 }
