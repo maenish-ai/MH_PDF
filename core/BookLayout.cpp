@@ -4,6 +4,7 @@
 #include <QVector>
 #include <QStringList>
 #include <QRegularExpression>
+#include <QSet>
 #include <QtMath>
 #include <algorithm>
 
@@ -70,6 +71,7 @@ struct Table {
     QJsonArray rows;
     QList<int> wordOrders;
     int firstOrder = -1;
+    bool inferred = false;
 };
 Table findTable(const QImage &image, const QList<Word> &words) {
     if (image.isNull() || words.size() < 4) return {};
@@ -156,6 +158,80 @@ Table findTable(const QImage &image, const QList<Word> &words) {
     if (populated < 3) return {};
     return table;
 }
+// Conservative candidate for a borderless numeric table: complete aligned
+// rows, at least two columns, at least three rows, one numeric column,
+// no intersecting unassigned words. Never infer empty cells or merged spans.
+Table findBorderlessTable(const QList<Word> &words, const QImage &image, double median) {
+    if (image.isNull() || words.size() < 6 || words.size() > 4000 || median < 5) return {};
+    QList<Word> sorted = words;
+    std::stable_sort(sorted.begin(),sorted.end(),[](const Word &a,const Word &b) {
+        return a.bounds.center().y() < b.bounds.center().y();
+    });
+    QList<QList<Word>> lines;
+    for (const Word &word : sorted) {
+        if (lines.isEmpty() || qAbs(word.bounds.center().y()-lines.last().first().bounds.center().y()) > median*.45)
+            lines.append(QList<Word>{});
+        lines.last().append(word);
+    }
+    for (auto &line : lines) std::sort(line.begin(),line.end(),[](const Word &a,const Word &b) {
+        return a.bounds.left() < b.bounds.left();
+    });
+    static const QRegularExpression number(QStringLiteral("^[+-]?[\\p{Nd}]+(?:[.,٫٬][\\p{Nd}]+)*%?$"));
+    for (qsizetype start = 0; start+2 < lines.size(); ++start) {
+        const auto &first = lines.at(start);
+        const qsizetype columns = first.size();
+        if (columns < 2 || columns > 8) continue;
+        bool spaced = true;
+        for (qsizetype c=1;c<columns;++c)
+            if (first.at(c).bounds.left()-first.at(c-1).bounds.right() < median*2.5) spaced=false;
+        if (!spaced) continue;
+        QList<QList<Word>> candidate{first};
+        double step = 0;
+        for (qsizetype r=start+1;r<lines.size() && candidate.size()<40;++r) {
+            const auto &line=lines.at(r);
+            if (line.size()!=columns) break;
+            const double gap = line.first().bounds.center().y()-candidate.last().first().bounds.center().y();
+            if (gap < median*1.4 || gap > median*5 || (step>0 && qAbs(gap-step)>median*.8)) break;
+            bool aligned=true;
+            for (qsizetype c=0;c<columns;++c) {
+                if (qAbs(line.at(c).bounds.left()-first.at(c).bounds.left())>median*.65 &&
+                    qAbs(line.at(c).bounds.right()-first.at(c).bounds.right())>median*.65) aligned=false;
+                if (c>0 && line.at(c).bounds.left()-line.at(c-1).bounds.right()<median*2.5) aligned=false;
+            }
+            if (!aligned) break;
+            if (step==0) step=gap;
+            candidate.append(line);
+        }
+        if (candidate.size()<3) continue;
+        bool numeric=false;
+        for (qsizetype c=0;c<columns;++c) {
+            bool all=true;
+            for (qsizetype r=1;r<candidate.size();++r)
+                if (!number.match(candidate.at(r).at(c).text).hasMatch()) all=false;
+            if (all) numeric=true;
+        }
+        if (!numeric) continue;
+        Table table;
+        table.inferred=true;
+        QSet<int> included;
+        for (const auto &line:candidate) {
+            QJsonArray cells;
+            for (const Word &word:line) {
+                cells.append(word.text);
+                table.bounds=table.bounds.united(word.bounds);
+                included.insert(word.order);
+                table.wordOrders.append(word.order);
+                if (table.firstOrder<0 || word.order<table.firstOrder) table.firstOrder=word.order;
+            }
+            table.rows.append(cells);
+        }
+        bool overlaps=false;
+        for (const Word &word:words)
+            if (!included.contains(word.order) && table.bounds.intersects(word.bounds)) overlaps=true;
+        if (!overlaps) return table;
+    }
+    return {};
+}
 }
 
 namespace BookLayout {
@@ -176,7 +252,8 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
     if (words.isEmpty()) return {};
     std::sort(heights.begin(), heights.end());
     const double median = heights.at(heights.size() / 2);
-    const Table table = findTable(image, words);
+    Table table = findTable(image, words);
+    if (table.firstOrder < 0) table = findBorderlessTable(words,image,median);
     QJsonArray result;
     QList<Word> group;
     auto flush = [&] {
@@ -199,6 +276,7 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
             if (word.order == table.firstOrder) {
                 QJsonObject item = region(QStringLiteral("table"), QString(), table.bounds);
                 item.insert(QStringLiteral("rows"), table.rows);
+                if (table.inferred) item.insert(QStringLiteral("inferred"), true);
                 result.append(item);
             }
             continue;
@@ -287,6 +365,8 @@ bool valid(const QJsonArray &regions) {
                     QStringLiteral("strike"), QStringLiteral("keepLines"), QStringLiteral("pageBreakBefore")})
                 if (style.contains(key) && !style.value(key).isBool()) return false;
         }
+        if (item.contains(QStringLiteral("inferred")) &&
+            (kind != QStringLiteral("table") || !item.value(QStringLiteral("inferred")).isBool())) return false;
         if (kind == QStringLiteral("table")) {
             const QJsonArray rows = item.value(QStringLiteral("rows")).toArray();
             if (rows.isEmpty() || rows.size() > 40) return false;

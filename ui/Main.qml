@@ -1243,6 +1243,12 @@ ApplicationWindow {
                         required property var modelData
                         required property int index
                         width: photoList.width
+                        contentItem: Label {
+                            text: parent.text
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                        }
                         text: (index + 1) + ". " + modelData.name +
                               (modelData.duplicate ? " — " + tx("book.duplicate") :
                                modelData.similar ? " — " + tx("book.similar_photo") : "") +
@@ -1999,6 +2005,7 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
+            Label { text: tx(bookAuditDlg.auditResults.outputOrderValid ? "book.audit_order_ok" : "book.audit_order_bad"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.audit_limit"); visible: !!bookAuditDlg.auditResults.truncated }
             ListView {
                 id: bookAuditList
@@ -2043,7 +2050,8 @@ ApplicationWindow {
                     width: bookReviewList.width
                     text: (modelData.index + 1) + " — " + (!modelData.processed ? tx("book.not_processed") :
                           modelData.cropped ? tx("book.auto_crop_review") :
-                          modelData.empty ? tx("book.review_empty") : tx("book.low", [modelData.low]))
+                          modelData.empty ? tx("book.review_empty") :
+                          modelData.inferredTable ? tx("book.review_inferred_table") : tx("book.low", [modelData.low]))
                     onClicked: {
                         bookEditorDlg.loadPage(modelData.index)
                         bookReviewDlg.close()
@@ -2512,6 +2520,20 @@ ApplicationWindow {
             anchors.fill: parent
             Label { text: tx("book.note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.auto_crop_review"); visible: !!bookEditorDlg.pageData.autoCropApplied && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label {
+                visible: bookEditorDlg.pageData.meanConfidence !== undefined
+                text: tx("book.ocr_stats", [Math.round(bookEditorDlg.pageData.meanConfidence || 0),
+                    bookEditorDlg.pageData.ocrWordCount || 0, bookEditorDlg.pageData.arabicWordCount || 0,
+                    bookEditorDlg.pageData.latinWordCount || 0])
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: tx("book.review_inferred_table")
+                visible: !bookEditorDlg.pageData.reviewed && (bookEditorDlg.pageData.layout || []).some(function(r) { return r.inferred === true })
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
             RowLayout {
                 Button { text: tx("book.previous"); enabled: bookEditorDlg.index > 0; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index - 1) }
                 SpinBox {

@@ -601,6 +601,12 @@ int main(int argc, char *argv[])
         if (damagedAudit.value(QStringLiteral("invalid")).toInt() != 1 ||
             damagedAudit.value(QStringLiteral("recognized")).toInt() != 1 ||
             !BookProject::writeObject(auditRecordPath,savedAuditRecord)) return EXIT_FAILURE;
+        QJsonObject badCrops=savedAuditRecord;
+        badCrops.insert(QStringLiteral("figures"),QJsonArray{QJsonArray{0.9,0.9,0.5,0.5}});
+        if (!BookProject::writeObject(auditRecordPath,badCrops) ||
+            BookProject::auditProject(cropProject).value(QStringLiteral("invalid")).toInt()!=1 ||
+            !BookProject::writeObject(auditRecordPath,savedAuditRecord)) return EXIT_FAILURE;
+        if (!BookProject::auditProject(cropProject).value(QStringLiteral("outputOrderValid")).toBool()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_CONTINUOUS_FLOW"));
         if (!tools.saveBookPage(cropProject,0,QStringLiteral("First source page")) ||
             !tools.saveBookPage(cropProject,1,QStringLiteral("Second source page"))) return EXIT_FAILURE;
@@ -634,6 +640,29 @@ int main(int argc, char *argv[])
         const QJsonArray detected = BookLayout::analyze(words, grid);
         if (!BookLayout::valid(detected) || detected.size() != 1 ||
             detected.first().toObject().value(QStringLiteral("type")).toString() != QStringLiteral("table")) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_BORDERLESS_TABLE"));
+        QImage blankGrid(400,400,QImage::Format_RGB32);
+        blankGrid.fill(Qt::white);
+        QJsonArray borderless;
+        for (int r=0;r<3;++r) for (int c=0;c<2;++c) {
+            const QString text = c==0 ? QStringLiteral("Item%1").arg(r) : QString::number(r*10+10);
+            borderless.append(QJsonObject{{QStringLiteral("word"),text},
+                {QStringLiteral("x"),60+c*190},{QStringLiteral("y"),60+r*40},
+                {QStringLiteral("width"),50},{QStringLiteral("height"),16},
+                {QStringLiteral("block"),1},{QStringLiteral("paragraph"),1},{QStringLiteral("line"),r+1}});
+        }
+        const QJsonArray inferred=BookLayout::analyze(borderless,blankGrid);
+        if (!BookLayout::valid(inferred) || inferred.size()!=1 ||
+            !inferred.first().toObject().value(QStringLiteral("inferred")).toBool() ||
+            inferred.first().toObject().value(QStringLiteral("rows")).toArray().size()!=3) return EXIT_FAILURE;
+        QJsonArray nonnumeric=borderless;
+        for (int k=1;k<nonnumeric.size();k+=2) {
+            QJsonObject word=nonnumeric.at(k).toObject();
+            word.insert(QStringLiteral("word"),QStringLiteral("Text"));
+            nonnumeric.replace(k,word);
+        }
+        for (const QJsonValue &region:BookLayout::analyze(nonnumeric,blankGrid))
+            if (region.toObject().value(QStringLiteral("inferred")).toBool()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_RECOGNIZE"));
         const QString folder = launchArguments.at(3);
         if (!tools.recognizeBook(launchArguments.at(2), folder, QStringLiteral("eng+ara"), 150)) return EXIT_FAILURE;
@@ -649,7 +678,11 @@ int main(int argc, char *argv[])
         checkpoint(QStringLiteral("BOOK_SMOKE_VERIFY_OCR"));
         const QVariantMap first = tools.bookPage(folder, 0);
         if (!first.value(QStringLiteral("text")).toString().contains(QStringLiteral("Invoice"), Qt::CaseInsensitive) ||
-            first.value(QStringLiteral("words")).toList().isEmpty()) return EXIT_FAILURE;
+            first.value(QStringLiteral("words")).toList().isEmpty() ||
+            first.value(QStringLiteral("ocrWordCount")).toInt()!=first.value(QStringLiteral("words")).toList().size() ||
+            first.value(QStringLiteral("meanConfidence")).toDouble()<0 ||
+            first.value(QStringLiteral("meanConfidence")).toDouble()>100 ||
+            first.value(QStringLiteral("latinWordCount")).toInt()<1) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_REGION_OCR"));
         const QString originalRecordPath = BookProject::pagePath(folder,0,QStringLiteral("json"));
         const QJsonObject originalRecord = BookProject::readObject(originalRecordPath);

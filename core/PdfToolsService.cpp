@@ -758,20 +758,33 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             const QString recognized = QString::fromUtf8(txt.readAll()).remove(QChar(0x0c)).trimmed();
             QJsonArray words;
             int low = 0;
+            double confidenceSum = 0;
+            int arabicWords = 0, latinWords = 0;
+            static const QRegularExpression arabicScript(QStringLiteral("[\\p{Arabic}]"));
+            static const QRegularExpression latinScript(QStringLiteral("[\\p{Latin}]"));
             while (!tsv.atEnd()) {
                 const QString line = QString::fromUtf8(tsv.readLine()).trimmed();
                 const QStringList fields = line.split(QLatin1Char('\t'));
                 if (fields.size() < 12 || fields.at(0) != QStringLiteral("5")) continue;
                 bool valid = false;
                 const double confidence = fields.at(10).toDouble(&valid);
-                if (!valid || confidence < 0) continue;
+                if (!valid || !std::isfinite(confidence) || confidence < 0 || confidence > 100) continue;
                 const QString word = fields.mid(11).join(QLatin1Char('\t'));
                 if (word.isEmpty()) continue;
+                bool okX=false,okY=false,okW=false,okH=false;
+                const int x=fields.at(6).toInt(&okX), y=fields.at(7).toInt(&okY);
+                const int w=fields.at(8).toInt(&okW), h=fields.at(9).toInt(&okH);
+                if (!okX || !okY || !okW || !okH || x<0 || y<0 || w<=0 || h<=0 ||
+                    x>=layoutImage.width() || y>=layoutImage.height() ||
+                    w>layoutImage.width()-x || h>layoutImage.height()-y) continue;
                 if (confidence < 70) ++low;
+                confidenceSum += confidence;
+                if (arabicScript.match(word).hasMatch()) ++arabicWords;
+                if (latinScript.match(word).hasMatch()) ++latinWords;
                 words.append(QJsonObject{
                     {QStringLiteral("word"), word}, {QStringLiteral("confidence"), confidence},
-                    {QStringLiteral("x"), fields.at(6).toInt()}, {QStringLiteral("y"), fields.at(7).toInt()},
-                    {QStringLiteral("width"), fields.at(8).toInt()}, {QStringLiteral("height"), fields.at(9).toInt()},
+                    {QStringLiteral("x"), x}, {QStringLiteral("y"), y},
+                    {QStringLiteral("width"), w}, {QStringLiteral("height"), h},
                     {QStringLiteral("block"), fields.at(2).toInt()}, {QStringLiteral("paragraph"), fields.at(3).toInt()},
                     {QStringLiteral("line"), fields.at(4).toInt()}
                 });
@@ -785,6 +798,10 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 {QStringLiteral("originalText"), recognized}, {QStringLiteral("text"), recognized},
                 {QStringLiteral("lowConfidence"), low}, {QStringLiteral("words"), words},
                 {QStringLiteral("layout"), BookLayout::analyze(words, layoutImage)}};
+            record.insert(QStringLiteral("ocrWordCount"),int(words.size()));
+            if (!words.isEmpty()) record.insert(QStringLiteral("meanConfidence"),confidenceSum/words.size());
+            record.insert(QStringLiteral("arabicWordCount"),arabicWords);
+            record.insert(QStringLiteral("latinWordCount"),latinWords);
             record.insert(QStringLiteral("figures"), previous.value(QStringLiteral("figures")).toArray());
             record.insert(QStringLiteral("ocrLanguage"), selectedLanguage);
             record.insert(QStringLiteral("segmentation"), mode);

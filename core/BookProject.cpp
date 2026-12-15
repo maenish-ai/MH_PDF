@@ -1442,6 +1442,18 @@ QVariantMap auditProject(const QString &folder) {
             addIssue(index, QStringLiteral("book.audit_record"));
             continue;
         }
+        const QJsonValue crops = record.value(QStringLiteral("figures"));
+        bool validCrops = crops.isUndefined() || (crops.isArray() && crops.toArray().size()<=16);
+        if (validCrops)
+            for (const QJsonValue &crop:crops.toArray()) {
+                QRectF rect;
+                if (!crop.isArray() || !figureRect(crop.toArray(),rect)) { validCrops=false; break; }
+            }
+        if (!validCrops) {
+            ++invalid;
+            addIssue(index,QStringLiteral("book.audit_figures_bad"));
+            continue;
+        }
         if (!readableImage(pagePath(folder,index,QStringLiteral("png")))) {
             ++invalid;
             addIssue(index, QStringLiteral("book.audit_preview"));
@@ -1463,6 +1475,7 @@ QVariantMap auditProject(const QString &folder) {
         {QStringLiteral("originalsExpected"),originalsExpected},{QStringLiteral("originalsValid"),originalsValid},
         {QStringLiteral("appendedPhotosExpected"),project.contains(QStringLiteral("appendedPhotoBatches"))},
         {QStringLiteral("appendedPhotosValid"),verifyAppendedPhotoBatches(folder,project)},
+        {QStringLiteral("outputOrderValid"),!exportPageOrder(project).isEmpty()},
         {QStringLiteral("recognized"),recognized},{QStringLiteral("missing"),missing},
         {QStringLiteral("invalid"),invalid},{QStringLiteral("issues"),issues},
         {QStringLiteral("truncated"),missing+invalid>issues.size()}};
@@ -1479,9 +1492,14 @@ QVariantList reviewQueue(const QString &folder) {
         const int low = processed ? qMax(0, record.value(QStringLiteral("lowConfidence")).toInt()) : 0;
         const bool empty = processed && record.value(QStringLiteral("text")).toString().trimmed().isEmpty();
         const bool cropped = processed && record.value(QStringLiteral("autoCropApplied")).toBool();
-        if (!processed || (!reviewed && (low > 0 || empty || cropped)))
+        bool inferredTable = false;
+        if (processed)
+            for (const QJsonValue &region : record.value(QStringLiteral("layout")).toArray())
+                if (region.toObject().value(QStringLiteral("inferred")).toBool()) inferredTable = true;
+        if (!processed || (!reviewed && (low > 0 || empty || cropped || inferredTable)))
             result.append(QVariantMap{{QStringLiteral("index"), i}, {QStringLiteral("processed"), processed},
-                {QStringLiteral("low"), low}, {QStringLiteral("empty"), empty}, {QStringLiteral("cropped"), cropped}});
+                {QStringLiteral("low"), low}, {QStringLiteral("empty"), empty}, {QStringLiteral("cropped"), cropped},
+                {QStringLiteral("inferredTable"), inferredTable}});
     }
     return result;
 }
