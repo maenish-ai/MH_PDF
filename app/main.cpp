@@ -335,6 +335,25 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             if (checked.load(rewritten)!=QPdfDocument::Error::None || checked.pageCount()!=3 ||
                 !checked.getAllText(2).text().contains(QStringLiteral("Selection text page 3"))) return false;
         }
+        QTemporaryDir splitStage;
+        if (!splitStage.isValid() || !tools.splitPdf(selectionSource,splitStage.path(),2)) return false;
+        QDir splitDir(splitStage.path());
+        const QStringList parts=splitDir.entryList({QStringLiteral("*.pdf")},QDir::Files,QDir::Name);
+        if (parts.size()!=2) return false;
+        QStringList partHashes;
+        int splitPages=0;
+        for (const QString &name:parts) {
+            const QString path=splitDir.filePath(name);
+            QPdfDocument part;
+            if (part.load(path)!=QPdfDocument::Error::None || part.pageCount()<1 || part.pageCount()>2) return false;
+            for (int page=0;page<part.pageCount();++page)
+                if (!part.getAllText(page).text().contains(QStringLiteral("Selection text page %1").arg(++splitPages))) return false;
+            partHashes.append(BookProject::sourceDigest(path));
+        }
+        if (splitPages!=3 || tools.splitPdf(selectionSource,splitStage.path(),2) ||
+            tools.splitPdf(selectionSource,splitStage.path(),0)) return false;
+        for (int n=0;n<parts.size();++n)
+            if (partHashes.at(n).isEmpty() || BookProject::sourceDigest(splitDir.filePath(parts.at(n)))!=partHashes.at(n)) return false;
         const QString flattened=dir.filePath(QStringLiteral("verified-flatten.pdf"));
         if (tools.safeFlattenPdf(selectionSource,selectionSource) ||
             !tools.safeFlattenPdf(selectionSource,flattened,96)) return false;
