@@ -891,6 +891,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             static const QRegularExpression arabicScript(QStringLiteral("[\\p{Arabic}]"));
             static const QRegularExpression latinScript(QStringLiteral("[\\p{Latin}]"));
             while (!tsv.atEnd()) {
+                if (m_cancelBook.load()) break;
                 const QString line = QString::fromUtf8(tsv.readLine()).trimmed();
                 const QStringList fields = line.split(QLatin1Char('\t'));
                 if (fields.size() < 12 || fields.at(0) != QStringLiteral("5")) continue;
@@ -898,7 +899,12 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                 const double confidence = fields.at(10).toDouble(&valid);
                 if (!valid || !std::isfinite(confidence) || confidence < 0 || confidence > 100) continue;
                 const QString word = fields.mid(11).join(QLatin1Char('\t'));
-                if (word.isEmpty()) continue;
+                if (word.isEmpty() || word.size()>4096) continue;
+                bool okBlock=false,okParagraph=false,okLine=false;
+                const int block=fields.at(2).toInt(&okBlock),paragraph=fields.at(3).toInt(&okParagraph),
+                    lineNumber=fields.at(4).toInt(&okLine);
+                if (!okBlock || !okParagraph || !okLine || block<1 || paragraph<1 || lineNumber<1) continue;
+                if (words.size()>=50000) {fail(QStringLiteral("tools.error.ocr_process"),{page+1});return false;}
                 bool okX=false,okY=false,okW=false,okH=false;
                 const int x=fields.at(6).toInt(&okX), y=fields.at(7).toInt(&okY);
                 const int w=fields.at(8).toInt(&okW), h=fields.at(9).toInt(&okH);
@@ -913,8 +919,8 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                     {QStringLiteral("word"), word}, {QStringLiteral("confidence"), confidence},
                     {QStringLiteral("x"), x}, {QStringLiteral("y"), y},
                     {QStringLiteral("width"), w}, {QStringLiteral("height"), h},
-                    {QStringLiteral("block"), fields.at(2).toInt()}, {QStringLiteral("paragraph"), fields.at(3).toInt()},
-                    {QStringLiteral("line"), fields.at(4).toInt()}
+                    {QStringLiteral("block"), block}, {QStringLiteral("paragraph"), paragraph},
+                    {QStringLiteral("line"), lineNumber}
                 });
             }
             }
