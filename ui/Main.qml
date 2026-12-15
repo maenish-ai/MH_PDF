@@ -2839,6 +2839,70 @@ ApplicationWindow {
         footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookReviewDlg.close() } }
     }
     Dialog {
+        id: bookScanPreviewDlg
+        title: tx("book.filter_preview")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 36, 760)
+        height: Math.min(win.height - 36, 580)
+        property var comparison: ({})
+        property int mode: 0
+        function begin(selectedMode) {
+            mode=selectedMode
+            comparison=({})
+            open()
+        }
+        onOpened: comparison=pdfTools.previewBookScanFilter(bookEditorDlg.folder,bookEditorDlg.index,mode)
+        onClosed: comparison=({})
+        ColumnLayout {
+            anchors.fill: parent
+            Label {
+                text: tx("book.filter_preview_note")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !bookScanPreviewDlg.comparison.before || scanBefore.status===Image.Error || scanAfter.status===Image.Error
+                text: tx("book.filter_preview_failed")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                Layout.fillWidth:true
+                Layout.fillHeight:true
+                ColumnLayout {
+                    Layout.fillWidth:true
+                    Layout.fillHeight:true
+                    Label { text:tx("book.filter_before"); Layout.alignment:Qt.AlignHCenter }
+                    Image {
+                        id:scanBefore
+                        Layout.fillWidth:true
+                        Layout.fillHeight:true
+                        cache:false
+                        fillMode:Image.PreserveAspectFit
+                        source:bookScanPreviewDlg.comparison.before || ""
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth:true
+                    Layout.fillHeight:true
+                    Label { text:tx("book.filter_after"); Layout.alignment:Qt.AlignHCenter }
+                    Image {
+                        id:scanAfter
+                        Layout.fillWidth:true
+                        Layout.fillHeight:true
+                        cache:false
+                        fillMode:Image.PreserveAspectFit
+                        source:bookScanPreviewDlg.comparison.after || ""
+                    }
+                }
+            }
+        }
+        footer:DialogButtonBox {
+            Button {text:tx("dialog.close");onClicked:bookScanPreviewDlg.close()}
+        }
+    }
+    Dialog {
         id: bookRerunDlg
         property bool embedded: bookEditorDlg.pageData.textSource==="embedded"
         title: tx("book.rerun")
@@ -2884,6 +2948,12 @@ ApplicationWindow {
                 model: [tx("book.ocr_keep"), tx("book.enhance_none"), tx("book.enhance_denoise"), tx("book.enhance_sharp"), tx("book.enhance_binary"), tx("book.enhance_contrast"), tx("book.enhance_color_sharp"),tx("book.enhance_color_light"),tx("book.enhance_faint"),tx("book.enhance_edges"),tx("book.enhance_negative")]
             }
             Label { text: tx("book.enhance_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Button {
+                text:tx("book.filter_preview")
+                enabled:!pdfTools.busy
+                onClicked:bookScanPreviewDlg.begin(bookEnhance.currentIndex===0 ?
+                    (bookEditorDlg.pageData.enhancement || 0) : bookEnhance.currentIndex-1)
+            }
             Label { text: tx("book.bow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             RowLayout {
                 CheckBox { id: keepBookBow; text: tx("book.ocr_keep"); checked: true; enabled: !autoBookBow.checked }
