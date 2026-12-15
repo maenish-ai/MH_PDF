@@ -3139,15 +3139,15 @@ ApplicationWindow {
                 Label { text:tx("book.table_vertical") }
                 ComboBox { id:tableVertical; model:[tx("book.table_top"),tx("book.style_center"),tx("book.table_bottom")]; Layout.fillWidth:true }
                 Label { text:tx("book.table_header_fill") }
-                TextField { id:tableHeaderFill; placeholderText:"#E8EEF5"; maximumLength:7; Layout.fillWidth:true }
+                TextField { id:tableHeaderFill; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
                 Label { text:tx("book.table_body_fill") }
-                TextField { id:tableBodyFill; placeholderText:"#FFFFFF"; maximumLength:7; Layout.fillWidth:true }
+                TextField { id:tableBodyFill; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
                 Label { text:tx("book.table_alternate_fill") }
-                TextField { id:tableAlternateFill; placeholderText:"#F2F2F2"; maximumLength:7; Layout.fillWidth:true }
+                TextField { id:tableAlternateFill; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
                 Label { text:tx("book.table_text_color") }
-                TextField { id:tableTextColor; placeholderText:"#000000"; maximumLength:7; Layout.fillWidth:true }
+                TextField { id:tableTextColor; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
                 Label { text:tx("book.table_border_color") }
-                TextField { id:tableBorderColor; placeholderText:"#888888"; maximumLength:7; Layout.fillWidth:true }
+                TextField { id:tableBorderColor; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
             }
             Label { text:tx("book.table_color_note"); wrapMode:Text.WordWrap; Layout.fillWidth:true }
             }
@@ -3744,6 +3744,16 @@ ApplicationWindow {
         printOrientation.currentIndex = 0
         actualPrintSize.checked = true
         printScale.value = 100
+        printBooklet.checked=false
+        printBinding.currentIndex=0
+        printSignature.currentIndex=0
+        printSide.currentIndex=0
+        printSubset.currentIndex=0
+        printDuplex.currentIndex=0
+        printReverse.checked=false
+        printMono.checked=false
+        printFit.checked=false
+        printGutter.value=4
         printOptions.open()
     }
 
@@ -3754,25 +3764,41 @@ ApplicationWindow {
         title: tx("action.print")
         modal: true
         anchors.centerIn: parent
-        width: Math.min(520, win.width - 32)
+        width: Math.min(560, win.width - 32)
+        height: Math.min(680,win.height-40)
 
-        function submit(preview) {
-            var settings = {
+        function jobSettings() {
+            return {
                 printer: printerChoice.currentValue || "",
                 paper: printPaper.currentValue || "",
                 from: printFrom.value,
                 to: printTo.value,
                 copies: printCopies.value,
                 landscape: printOrientation.currentIndex === 1,
-                scale: actualPrintSize.checked ? 100 : printScale.value
+                scale: actualPrintSize.checked ? 100 : printScale.value,
+                fit:printFit.checked,monochrome:printMono.checked,
+                booklet:printBooklet.checked,rightBinding:printBooklet.checked && printBinding.currentIndex===1,
+                signature:printBooklet.checked?[0,4,8,16,32][printSignature.currentIndex]:0,
+                side:printBooklet.checked?["all","front","back"][printSide.currentIndex]:"all",
+                subset:printBooklet.checked?"all":["all","odd","even"][printSubset.currentIndex],
+                reverse:!printBooklet.checked && printReverse.checked,
+                gutterMm:printBooklet.checked?printGutter.value:0,
+                duplex:printDuplex.enabled && printDuplex.currentIndex>=0?printDuplex.currentValue:"none"
             }
+        }
+        property var planInfo: document ? printService.printPlanInfo(document.pageCount,jobSettings()) : ({})
+        function submit(preview) {
+            var settings=jobSettings()
             if (preview)
                 printService.printPreview(document, settings)
             else if (printService.printDocument(document, settings))
                 close()
         }
 
-        GridLayout {
+        ScrollView {
+            anchors.fill: parent
+            contentWidth: availableWidth
+            GridLayout {
             width: parent.width
             columns: 2
             columnSpacing: 16
@@ -3802,6 +3828,7 @@ ApplicationWindow {
                 id: printOrientation
                 Layout.fillWidth: true
                 model: [tx("print.portrait"), tx("print.landscape")]
+                enabled: !printBooklet.checked
                 Accessible.name: tx("print.orientation")
             }
             Label { text: tx("print.pages") }
@@ -3833,11 +3860,11 @@ ApplicationWindow {
             }
             Label { text: tx("print.scale_title"); Layout.alignment: Qt.AlignTop }
             ColumnLayout {
-                RadioButton { id: actualPrintSize; text: tx("print.actual_size"); checked: true }
-                RadioButton { id: customPrintSize; text: tx("print.custom_scale") }
+                RadioButton { id: actualPrintSize; text: tx("print.actual_size"); checked: true; enabled: !printBooklet.checked && !printFit.checked }
+                RadioButton { id: customPrintSize; text: tx("print.custom_scale"); enabled: !printBooklet.checked && !printFit.checked }
                 SpinBox {
                     id: printScale
-                    enabled: customPrintSize.checked
+                    enabled: customPrintSize.checked && !printFit.checked && !printBooklet.checked
                     from: 10
                     to: 400
                     value: 100
@@ -3845,24 +3872,72 @@ ApplicationWindow {
                     Accessible.name: tx("print.custom_scale")
                 }
             }
+            CheckBox { id:printFit; text:tx("print.fit"); Layout.columnSpan:2; enabled:!printBooklet.checked }
+            CheckBox { id:printMono; text:tx("print.grayscale"); Layout.columnSpan:2 }
+            CheckBox {
+                id:printBooklet
+                text:tx("print.booklet")
+                Layout.columnSpan:2
+                onToggled: { printDuplex.currentIndex=0; printSide.currentIndex=0 }
+            }
+            Label { text:tx("print.binding"); visible:printBooklet.checked }
+            ComboBox { id:printBinding; model:[tx("print.bind_left"),tx("print.bind_right")]; visible:printBooklet.checked; Layout.fillWidth:true }
+            Label { text:tx("print.signature"); visible:printBooklet.checked }
+            ComboBox { id:printSignature; model:[tx("print.signature_all"),"4","8","16","32"]; visible:printBooklet.checked; Layout.fillWidth:true }
+            Label { text:tx("print.sides"); visible:printBooklet.checked }
+            ComboBox {
+                id:printSide
+                model:[tx("print.all"),tx("print.front"),tx("print.back")]
+                visible:printBooklet.checked
+                Layout.fillWidth:true
+                onActivated: printDuplex.currentIndex=0
+            }
+            Label { text:tx("print.gutter"); visible:printBooklet.checked }
+            SpinBox { id:printGutter; from:0; to:20; value:4; editable:true; visible:printBooklet.checked }
+            Label { text:tx("print.subset"); visible:!printBooklet.checked }
+            ComboBox { id:printSubset; model:[tx("print.all"),tx("print.odd"),tx("print.even")]; visible:!printBooklet.checked; Layout.fillWidth:true }
+            CheckBox { id:printReverse; text:tx("print.reverse"); visible:!printBooklet.checked; Layout.columnSpan:2 }
+            Label { text:tx("print.duplex") }
+            ComboBox {
+                id:printDuplex
+                Layout.fillWidth:true
+                enabled: !printBooklet.checked || printSide.currentIndex===0
+                textRole:"label"
+                valueRole:"code"
+                model: {
+                    var modes=printService.duplexModes(printerChoice.currentValue || "")
+                    var rows=[{label:tx("print.one_side"),code:"none"}]
+                    if (!printBooklet.checked && modes.indexOf("long")>=0) rows.push({label:tx("print.duplex_long"),code:"long"})
+                    if (modes.indexOf("short")>=0) rows.push({label:tx("print.duplex_short"),code:"short"})
+                    return rows
+                }
+                onModelChanged: currentIndex=0
+            }
+            Label {
+                Layout.columnSpan:2
+                Layout.fillWidth:true
+                text:printOptions.planInfo.sides!==undefined?tx("print.plan_counts",[printOptions.planInfo.sides,printOptions.planInfo.blankSlots]):tx("print.error.invalid_plan")
+                wrapMode:Text.WordWrap
+            }
             Label {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                text: tx("print.scale_hint")
+                text: printBooklet.checked?tx("print.booklet_hint"):printFit.checked?tx("print.fit_hint"):tx("print.scale_hint")
                 wrapMode: Text.WordWrap
+            }
             }
         }
         footer: DialogButtonBox {
             Button {
                 text: tx("action.print")
                 highlighted: !printOptions.previewFirst
-                enabled: printerChoice.currentIndex >= 0 && printFrom.value <= printTo.value
+                enabled: printerChoice.currentIndex >= 0 && printOptions.planInfo.sides>0
                 onClicked: printOptions.submit(false)
             }
             Button {
                 text: tx("action.print_preview")
                 highlighted: printOptions.previewFirst
-                enabled: printFrom.value <= printTo.value
+                enabled: printOptions.planInfo.sides>0
                 onClicked: printOptions.submit(true)
             }
             Button { text: tx("dialog.cancel"); onClicked: printOptions.reject() }

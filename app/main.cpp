@@ -790,6 +790,27 @@ int main(int argc, char *argv[])
         if (!tools.restoreBookRevision(marginFolder,0) ||
             BookProject::page(marginFolder,0).value(QStringLiteral("text")).toString()!=marginOriginal.value(QStringLiteral("text")).toString())
             return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_PRINT_PLAN"));
+        QVariantMap bookletPlan{{QStringLiteral("booklet"),true}};
+        const QList<QList<int>> expectedBooklet{{7,0},{1,6},{5,2},{3,4}};
+        if (PrintService::pagePlan(8,bookletPlan)!=expectedBooklet ||
+            PrintService::pagePlan(5,bookletPlan)!=QList<QList<int>>{{-1,0},{1,-1},{-1,2},{3,4}}) return EXIT_FAILURE;
+        bookletPlan.insert(QStringLiteral("rightBinding"),true);
+        if (PrintService::pagePlan(8,bookletPlan)!=QList<QList<int>>{{0,7},{6,1},{2,5},{4,3}}) return EXIT_FAILURE;
+        bookletPlan.insert(QStringLiteral("signature"),4);
+        if (PrintService::pagePlan(8,bookletPlan)!=QList<QList<int>>{{0,3},{2,1},{4,7},{6,5}}) return EXIT_FAILURE;
+        bookletPlan.insert(QStringLiteral("side"),QStringLiteral("back"));
+        if (PrintService::pagePlan(8,bookletPlan)!=QList<QList<int>>{{2,1},{6,5}}) return EXIT_FAILURE;
+        bookletPlan.insert(QStringLiteral("from"),3);
+        bookletPlan.insert(QStringLiteral("to"),6);
+        if (PrintService::pagePlan(8,bookletPlan)!=QList<QList<int>>{{4,3}}) return EXIT_FAILURE;
+        bookletPlan.insert(QStringLiteral("signature"),5);
+        if (!PrintService::pagePlan(8,bookletPlan).isEmpty() ||
+            !PrintService::pagePlan(8,{{QStringLiteral("from"),1.5}}).isEmpty()) return EXIT_FAILURE;
+        const QVariantMap oddReverse{{QStringLiteral("subset"),QStringLiteral("odd")},{QStringLiteral("reverse"),true}};
+        if (PrintService::pagePlan(5,oddReverse)!=QList<QList<int>>{{4},{2},{0}} ||
+            PrintService::pagePlan(5,{{QStringLiteral("subset"),QStringLiteral("even")}})!=QList<QList<int>>{{1},{3}} ||
+            PrintService::pagePlan(1,{{QStringLiteral("subset"),QStringLiteral("even")}}).size()!=0) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_CONTINUOUS_FLOW"));
         if (!tools.saveBookPage(cropProject,0,QStringLiteral("First source page")) ||
             !tools.saveBookPage(cropProject,1,QStringLiteral("Second source page"))) return EXIT_FAILURE;
