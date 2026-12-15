@@ -494,7 +494,7 @@ ApplicationWindow {
         Rectangle {
             anchors.centerIn: parent
             width: 300
-            height: (pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup") ? 175 : 110
+            height: (pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup") ? 175 : pdfTools.currentOperation === "pageSelection" ? 145 : 110
             radius: 14
             color: panelColor
             border.color: borderColor
@@ -511,7 +511,7 @@ ApplicationWindow {
                     ProgressBar { from: 0; to: 1; value: bookProgressFraction; Layout.fillWidth: true; visible: pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" }
                     Label { text: bookTimingText; visible: pdfTools.currentOperation === "bookOcr"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     Button { text: tx("book.pause"); visible: pdfTools.currentOperation === "bookOcr"; onClicked: pdfTools.cancelBookOcr() }
-                    Button { text: tx("dialog.cancel"); visible: pdfTools.currentOperation === "bookBackup"; onClicked: pdfTools.cancelBookOcr() }
+                    Button { text: tx("dialog.cancel"); visible: pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "pageSelection"; onClicked: pdfTools.cancelBookOcr() }
                 }
             }
         }
@@ -1090,6 +1090,71 @@ ApplicationWindow {
         }
     }
 
+    Dialog {
+        id: pageSelectionDlg
+        title:tx("tools.page_plan")
+        modal:true
+        anchors.centerIn:parent
+        width:Math.min(win.width-40,560)
+        property string sourcePath:""
+        property int sourceCount:0
+        property var plan:pdfTools.previewPdfPagePlan(pageSelectionSpec.text,sourceCount)
+        function begin() {
+            if (pdfDocument.modified || pdfTools.busy || !pdfDocument.filePath) return
+            sourcePath=pdfDocument.filePath
+            sourceCount=pdfDocument.pageCount
+            pageSelectionSpec.text=sourceCount<=2000 ? (sourceCount===1?"1":"1-"+sourceCount) : ""
+            open()
+        }
+        ColumnLayout {
+            width:parent.width
+            Label { text:tx("tools.page_plan_note"); wrapMode:Text.WordWrap; Layout.fillWidth:true }
+            TextField {
+                id:pageSelectionSpec
+                Layout.fillWidth:true
+                maximumLength:16000
+                placeholderText:"3, 1-2, 7-5"
+            }
+            Label { text:tx("tools.page_plan_count",[pageSelectionDlg.plan.length,pageSelectionDlg.sourceCount]); Layout.fillWidth:true }
+            Label {
+                text:pageSelectionDlg.plan.length ? pageSelectionDlg.plan.slice(0,40).join(", ")+(pageSelectionDlg.plan.length>40?" …":"") : tx("tools.error.page_plan")
+                wrapMode:Text.WordWrap
+                textFormat:Text.PlainText
+                Layout.fillWidth:true
+            }
+            Label { text:tx("tools.page_plan_external_note"); visible:Qt.platform.os==="android"; wrapMode:Text.WordWrap; Layout.fillWidth:true }
+        }
+        footer:DialogButtonBox {
+            Button {text:tx("dialog.cancel");onClicked:pageSelectionDlg.close()}
+            Button {
+                text:tx("dialog.save")
+                highlighted:true
+                enabled:pageSelectionDlg.plan.length>0 && !pdfTools.busy
+                onClicked: {
+                    pageSelectionOutput.sourcePath=pageSelectionDlg.sourcePath
+                    pageSelectionOutput.spec=pageSelectionSpec.text
+                    pageSelectionDlg.close()
+                    pageSelectionOutput.open()
+                }
+            }
+        }
+    }
+    FileDialog {
+        id:pageSelectionOutput
+        property string sourcePath:""
+        property string spec:""
+        title:tx("file.choose_output")
+        fileMode:FileDialog.SaveFile
+        defaultSuffix:"pdf"
+        nameFilters:[tx("file.pdf_filter")]
+        onAccepted: {
+            if (pdfDocument.modified || pdfDocument.filePath!==sourcePath) {
+                showToast("tools.error.page_plan_changed",[])
+                return
+            }
+            pdfTools.startSelectPdfPages(sourcePath,selectedFile.toString(),spec)
+        }
+    }
     Dialog {
         id: splitDlg
         title: tx("dialog.split_title")
@@ -4422,6 +4487,7 @@ ApplicationWindow {
             Action { text: tx("action.crop"); enabled: !pdfDocument.locked; onTriggered: chooseTool("crop") }
             Action { text: tx("action.extract"); onTriggered: extractDlg.open() }
             Action { text: tx("action.split"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) splitDlg.open() } }
+            Action { text:tx("tools.page_plan"); enabled:pdfDocument.filePath!=="" && !pdfDocument.modified && !pdfTools.busy; onTriggered:{if(requireProvider("qpdf")) pageSelectionDlg.begin()} }
             MenuSeparator {}
             Action { text: tx("action.add_page_numbers"); enabled: !pdfDocument.locked; onTriggered: pdfDocument.addPageNumbers() }
             Action { text: tx("action.bates"); enabled: !pdfDocument.locked; onTriggered: batesDlg.open() }

@@ -323,7 +323,7 @@ QString PdfToolsService::checkPdf(const QString &inputPath) {
 bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &outputPath,const QString &selection) {
     if (!busy()) m_cancelBook.store(false);
     const auto cancelled=[this]{return m_cancelBook.load();};
-    const auto paused=[this]{done(QStringLiteral("book.done.paused"));return false;};
+    const auto paused=[this]{done(QStringLiteral("tools.done.page_plan_cancelled"));return false;};
     if (cancelled()) return paused();
     if (m_qpdf.isEmpty()) {fail(QStringLiteral("tools.error.qpdf_missing"));return false;}
     constexpr qint64 maxBytes=8LL*1024*1024*1024;
