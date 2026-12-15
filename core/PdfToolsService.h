@@ -68,6 +68,8 @@ public:
     Q_INVOKABLE bool startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false);
     Q_INVOKABLE bool startBookFromZip(const QString &archive, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop = false);
     Q_INVOKABLE bool resumeBook(const QString &folder);
+    bool appendBookPdf(const QString &folder, const QString &input);
+    Q_INVOKABLE bool startAppendBookPdf(const QString &folder, const QString &input);
     Q_INVOKABLE QVariantList bookSuggestedCorners(const QString &folder, int page);
     Q_INVOKABLE bool recognizeBookPageAgain(const QString &folder, int page, const QVariantList &corners, int segmentation = 0, int rotation = -1, bool resetCorners = false, int enhancement = -1, int bow = 999);
     Q_INVOKABLE bool restoreBookRevision(const QString &folder, int page);

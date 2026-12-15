@@ -1426,6 +1426,16 @@ ApplicationWindow {
         }
     }
     FileDialog {
+        id: bookAppendDlg
+        title: tx("book.append")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [tx("file.pdf_filter")]
+        onAccepted: {
+            if (pdfTools.startAppendBookPdf(bookEditorDlg.folder, selectedFile.toString()))
+                bookEditorDlg.close()
+        }
+    }
+    FileDialog {
         id: bookExportDlg
         property string format: "docx"
         property var bookExportSettings: ({})
@@ -2228,6 +2238,14 @@ ApplicationWindow {
                     if (!bookEditorDlg.savePage()) return
                     if (!requireProvider("tesseract")) return
                     if (pdfTools.resumeBook(bookEditorDlg.folder)) bookEditorDlg.close()
+                }
+            }
+            Button {
+                text: tx("book.append")
+                enabled: !pdfTools.busy
+                onClicked: {
+                    if (bookEditorDlg.savePage() && requireProvider("qpdf") && requireProvider("tesseract"))
+                        bookAppendDlg.open()
                 }
             }
             Button { text: tx("book.export_docx"); onClicked: bookEditorDlg.exportAs("docx") }

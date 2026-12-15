@@ -715,6 +715,12 @@ bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &se
     return !retained.isEmpty();
 }
 QString projectSource(const QString &folder, const QJsonObject &project) {
+    if (project.contains(QStringLiteral("sourceVersion"))) {
+        const QString name = project.value(QStringLiteral("sourceVersion")).toString();
+        if (!QRegularExpression(QStringLiteral("^source-[a-f0-9-]{36}\\.pdf$")).match(name).hasMatch()) return {};
+        const QFileInfo version(QDir(folder).filePath(name));
+        return version.isFile() && !version.isSymLink() ? version.absoluteFilePath() : QString();
+    }
     const QFileInfo retained(QDir(folder).filePath(QStringLiteral("source.pdf")));
     // Prefer the retained copy, even when the previous external path still exists.
     // recognizeBook independently verifies its recorded digest.
@@ -1371,6 +1377,7 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         targetFolder.startsWith(originalsFolder + QLatin1Char('/')))) return false;
     if (!targetFolder.isEmpty() && targetFolder == projectFolder &&
         (targetName == QStringLiteral("source.pdf") ||
+         QRegularExpression(QStringLiteral("^source-[a-f0-9-]{36}\\.pdf$")).match(targetName).hasMatch() ||
          targetName == QStringLiteral("book.json") ||
          targetName == QStringLiteral("dictionary.json") ||
          QRegularExpression(QStringLiteral("^page-\\d+\\.(?:json|png|clean\\.png|processed-[a-f0-9-]{36}\\.png)$")).match(targetName).hasMatch()))

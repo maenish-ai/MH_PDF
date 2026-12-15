@@ -197,6 +197,13 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Persist the chosen corners and flag automatically cropped pages for review. Manual single-page correction and reset remain available; resume and interrupted-photo recovery retain the project setting.
 - Added an end-to-end native two-page fixture for clear and ambiguous page boundaries, plus review-queue inclusion even with no low-confidence words. Native verification and real-book validation remain pending.
 
+## Batch 29: append pages from a PDF without re-recognizing saved pages
+
+- Append another PDF to an existing project using local qpdf, with source digest, page-count, size and PDF validation. Publish a new versioned source first, then atomically update the manifest. Keep initial source and all page records; discard previous generated version only after successful manifest update.
+- Resume recognition for missing pages only. Reject self-append and export over any generated source version. Failed OCR after source commit remains resumable. No full-book rasterization by append.
+- Native smoke asserts page count doubles, new pages recognized, old editable record byte-equivalent as JSON, initial source digest unchanged and source overwrite rejected. Native verification pending.
+- Requires local qpdf and Tesseract; appending raw photos directly to an existing project, insertion/reordering at arbitrary page positions and full crash injection are not yet implemented.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

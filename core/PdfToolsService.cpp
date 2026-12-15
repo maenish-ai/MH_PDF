@@ -982,6 +982,98 @@ bool PdfToolsService::startBookFromZip(const QString &archive, const QString &fo
         bookFromImages(images, folder, clean, spreadOrder, languages, dpi, autoCrop);
     });
 }
+bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &inputPath) {
+    if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
+    if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return false; }
+    if (!busy()) m_cancelBook.store(false);
+    const QString folder = normalizePath(folderPath);
+    const QString input = normalizePath(inputPath);
+    QJsonObject project = BookProject::manifest(folder);
+    if (project.isEmpty() || !QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink()) {
+        fail(QStringLiteral("book.error.folder")); return false;
+    }
+    const QString current = BookProject::projectSource(folder, project);
+    const QFileInfo oldFile(current), addition(input);
+    constexpr qint64 maxSourceBytes = 8LL * 1024 * 1024 * 1024;
+    if (current.isEmpty() || !oldFile.isFile() || oldFile.isSymLink() ||
+        !addition.isFile() || addition.isSymLink() ||
+        oldFile.canonicalFilePath() == addition.canonicalFilePath() ||
+        oldFile.size() <= 0 || addition.size() <= 0 ||
+        oldFile.size() > maxSourceBytes || addition.size() > maxSourceBytes - oldFile.size() ||
+        BookProject::sourceDigest(current) != project.value(QStringLiteral("sha256")).toString()) {
+        fail(QStringLiteral("book.error.append")); return false;
+    }
+    QPdfDocument oldPdf, newPdf;
+    QString errorKey;
+    if (!loadPdf(oldPdf, current, QString(), &errorKey) || !loadPdf(newPdf, input, QString(), &errorKey)) {
+        fail(errorKey); return false;
+    }
+    const int oldCount = project.value(QStringLiteral("pageCount")).toInt();
+    if (oldPdf.pageCount() != oldCount || newPdf.pageCount() < 1 ||
+        newPdf.pageCount() > 100000 - oldCount) {
+        fail(QStringLiteral("book.error.append")); return false;
+    }
+    const int newCount = oldCount + newPdf.pageCount();
+    oldPdf.close();
+    newPdf.close();
+    QTemporaryDir temporary(QDir(folder).filePath(QStringLiteral(".append-XXXXXX")));
+    if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
+    const QString merged = temporary.filePath(QStringLiteral("combined.pdf"));
+    if (!mergePdfs({current, input}, merged, temporary.path()) ||
+        QFileInfo(merged).size() <= 0 || QFileInfo(merged).size() > maxSourceBytes ||
+        !runProcess(m_qpdf, {QStringLiteral("--check"), merged}, 240000)) {
+        fail(QStringLiteral("book.error.append")); return false;
+    }
+    QPdfDocument verified;
+    if (!loadPdf(verified, merged, QString(), &errorKey) || verified.pageCount() != newCount) {
+        fail(QStringLiteral("book.error.append")); return false;
+    }
+    verified.close();
+    const QString digest = BookProject::sourceDigest(merged);
+    if (digest.isEmpty()) { fail(QStringLiteral("book.error.append")); return false; }
+    if (m_cancelBook.load()) {
+        emit bookReady(folder, oldCount);
+        done(QStringLiteral("book.done.paused"));
+        return true;
+    }
+    const QString name = QStringLiteral("source-%1.pdf").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    const QString destination = QDir(folder).filePath(name);
+    // Commit the immutable new source first. A crash before the atomic manifest
+    // write leaves the old source and all existing page records authoritative.
+    if (QFileInfo(destination).exists() || QFileInfo(destination).isSymLink() ||
+        !QFile::rename(merged, destination)) {
+        fail(QStringLiteral("book.error.append")); return false;
+    }
+    const QString previousVersion = project.value(QStringLiteral("sourceVersion")).toString();
+    project.insert(QStringLiteral("sourceVersion"), name);
+    project.insert(QStringLiteral("retainedSource"), true);
+    project.insert(QStringLiteral("pageCount"), newCount);
+    project.insert(QStringLiteral("sha256"), digest);
+    if (!BookProject::writeObject(QDir(folder).filePath(QStringLiteral("book.json")), project)) {
+        QFile::remove(destination);
+        fail(QStringLiteral("book.error.save")); return false;
+    }
+    // Never delete the initial source.pdf or an external source.
+    if (!previousVersion.isEmpty() && current == QDir(folder).filePath(previousVersion))
+        QFile::remove(current);
+    if (m_cancelBook.load()) {
+        emit bookReady(folder, newCount);
+        done(QStringLiteral("book.done.paused"));
+        return true;
+    }
+    const bool recognized = recognizeBook(destination, folder, project.value(QStringLiteral("languages")).toString(),
+        project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool(),
+        -1, {}, 0, -1, false, -1, 999, project.value(QStringLiteral("autoCrop")).toBool());
+    if (!recognized) emit bookReady(folder, newCount);
+    return recognized;
+}
+bool PdfToolsService::startAppendBookPdf(const QString &folder, const QString &input) {
+    if (busy()) return false;
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookOcr"), [this, folder, input] {
+        appendBookPdf(folder, input);
+    });
+}
 bool PdfToolsService::resumeBook(const QString &folder) {
     const QJsonObject project = BookProject::manifest(normalizePath(folder));
     if (project.isEmpty()) {

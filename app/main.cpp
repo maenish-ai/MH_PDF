@@ -653,6 +653,21 @@ int main(int argc, char *argv[])
         QPdfDocument digital;
         if (digital.load(QDir(folder).filePath(QStringLiteral("digital.pdf"))) != QPdfDocument::Error::None ||
             !digital.getAllText(0).text().contains(edited)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_APPEND"));
+        const QJsonObject beforeAppend = BookProject::manifest(folder);
+        const int beforeCount = beforeAppend.value(QStringLiteral("pageCount")).toInt();
+        const QJsonObject beforePage = BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json")));
+        if (!tools.appendBookPdf(folder, launchArguments.at(2))) return EXIT_FAILURE;
+        const QJsonObject afterAppend = BookProject::manifest(folder);
+        const QString afterSource = BookProject::projectSource(folder,afterAppend);
+        if (afterAppend.value(QStringLiteral("pageCount")).toInt() != beforeCount * 2 ||
+            afterAppend.value(QStringLiteral("sourceVersion")).toString().isEmpty() ||
+            BookProject::sourceDigest(afterSource) != afterAppend.value(QStringLiteral("sha256")).toString() ||
+            BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json"))) != beforePage ||
+            BookProject::page(folder,beforeCount).isEmpty() ||
+            BookProject::sourceDigest(retainedSource) != beforeAppend.value(QStringLiteral("sha256")).toString() ||
+            tools.exportBook(folder, afterSource, QStringLiteral("pdf")) ||
+            tools.appendBookPdf(folder,afterSource)) return EXIT_FAILURE;
         AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BOOK_SMOKE_PASS"));
         return EXIT_SUCCESS;
     }
