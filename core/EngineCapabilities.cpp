@@ -60,6 +60,8 @@ QVariantMap EngineCapabilities::current() {
     capabilities[QStringLiteral("batesNumbering")] = true;
     capabilities[QStringLiteral("cropPage")] = true;
     capabilities[QStringLiteral("qpdfTools")] = qpdf;
+    capabilities[QStringLiteral("structuralPageSelection")] = qpdf;
+    // Page-object extraction is not arbitrary content-stream text editing.
     capabilities[QStringLiteral("ocrSearchablePdf")] = qpdf && tesseract;
     capabilities[QStringLiteral("officeBridge")] = libreOffice;
     capabilities[QStringLiteral("localOnlyProcessing")] = true;
