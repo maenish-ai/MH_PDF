@@ -980,6 +980,31 @@ int main(int argc, char *argv[])
         fullHeading.insert(QStringLiteral("y"), 75);
         withHeadings.replace(4, fullHeading);
         if (!BookLayout::proposeColumns(withHeadings, false).isEmpty()) return EXIT_FAILURE;
+        // Three/four-column proposals must preserve every original region.
+        for (int count : {3,4}) {
+            QJsonArray many;
+            QStringList expectedLtr, expectedRtl;
+            for (int row=0;row<3;++row) for (int col=0;col<count;++col) {
+                QJsonObject item=columns.first().toObject();
+                item.insert(QStringLiteral("text"),QStringLiteral("%1-%2").arg(col).arg(row));
+                item.insert(QStringLiteral("x"),20+col*220);
+                item.insert(QStringLiteral("y"),30+row*60);
+                many.append(item);
+            }
+            for (int col=0;col<count;++col) for (int row=0;row<3;++row) {
+                expectedLtr.append(QStringLiteral("%1-%2").arg(col).arg(row));
+                expectedRtl.append(QStringLiteral("%1-%2").arg(count-1-col).arg(row));
+            }
+            const auto ltr=BookLayout::proposeColumns(many,false);
+            const auto rtl=BookLayout::proposeColumns(many,true);
+            if (ltr.size()!=many.size() || rtl.size()!=many.size() ||
+                BookLayout::toText(ltr)!=expectedLtr.join(QLatin1Char('\n')) ||
+                BookLayout::toText(rtl)!=expectedRtl.join(QLatin1Char('\n'))) return EXIT_FAILURE;
+            QJsonObject isolated=many.first().toObject();
+            isolated.insert(QStringLiteral("x"),20+count*220);
+            many.append(isolated);
+            if (!BookLayout::proposeColumns(many,false).isEmpty()) return EXIT_FAILURE;
+        }
         QJsonObject invalidFamily = columns.first().toObject();
         invalidFamily.insert(QStringLiteral("style"), QJsonObject{{QStringLiteral("family"), 123}});
         if (BookLayout::valid(QJsonArray{invalidFamily})) return EXIT_FAILURE;

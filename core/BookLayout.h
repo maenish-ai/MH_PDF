@@ -7,7 +7,7 @@ namespace BookLayout {
 // Conservative OCR structure; original OCR text remains independently stored.
 QJsonArray analyze(const QJsonArray &words, const QImage &recognitionImage);
 QJsonArray plain(const QString &text);
-// Returns a proposal for two clearly separated, vertically overlapping columns,
+// Returns a proposal for two to four clearly separated, vertically overlapping columns,
 // optionally with noninterleaved full-width headings above or below.
 QJsonArray proposeColumns(const QJsonArray &regions, bool rightFirst);
 QString toText(const QJsonArray &regions);

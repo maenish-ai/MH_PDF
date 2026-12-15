@@ -383,21 +383,38 @@ QJsonArray proposeColumns(const QJsonArray &regions, bool rightFirst) {
     if (body.size() < 4) return {};
     boxes = body;
     std::stable_sort(boxes.begin(),boxes.end(),[](const Box &a,const Box &b){return a.rect.left()<b.rect.left();});
-    int farRight=boxes.first().rect.right(), cut=0, bestGap=0;
     QRect extent;
     for (const Box &box:boxes) extent=extent.united(box.rect);
+    const int minimumGap=qMax(12,extent.width()/25);
+    QList<int> cuts;
+    int farRight=boxes.first().rect.right();
     for (int i=1;i<boxes.size();++i) {
         const int gap=boxes.at(i).rect.left()-farRight-1;
-        if (i>=2 && boxes.size()-i>=2 && gap>bestGap) {bestGap=gap;cut=i;}
+        if (gap>=minimumGap) cuts.append(i);
         farRight=qMax(farRight,boxes.at(i).rect.right());
     }
-    if (cut==0 || bestGap<qMax(12,extent.width()/25)) return {};
-    QList<Box> left=boxes.mid(0,cut),right=boxes.mid(cut);
-    QRect l,r;
-    for (const Box &box:left) l=l.united(box.rect);
-    for (const Box &box:right) r=r.united(box.rect);
-    const int overlap=qMin(l.bottom(),r.bottom())-qMax(l.top(),r.top())+1;
-    if (overlap<qMin(l.height(),r.height())/2 || overlap<=0) return {};
+    if (cuts.isEmpty() || cuts.size()>3) return {};
+    cuts.append(int(boxes.size()));
+    QList<QList<Box>> columns;
+    QList<QRect> extents;
+    int begin=0;
+    for (int cut:cuts) {
+        if (cut-begin<2) return {}; // Single isolated blocks are ambiguous.
+        const auto column=boxes.mid(begin,cut-begin);
+        QRect bounds;
+        for (const Box &box:column) bounds=bounds.united(box.rect);
+        columns.append(column);
+        extents.append(bounds);
+        begin=cut;
+    }
+    for (int i=0;i<extents.size();++i) {
+        for (int j=i+1;j<extents.size();++j) {
+            const QRect a=extents.at(i), b=extents.at(j);
+            const int overlap=qMin(a.bottom(),b.bottom())-qMax(a.top(),b.top())+1;
+            if (overlap<=0 || overlap<qMin(a.height(),b.height())/2) return {};
+        }
+    }
+    const QRect l=extents.first(), r=extents.last();
     QList<Box> before, after;
     for (const Box &box : spanning) {
         // A heading must reach both column extents and be vertically separate.
@@ -410,14 +427,17 @@ QJsonArray proposeColumns(const QJsonArray &regions, bool rightFirst) {
         if (a.rect.top()!=b.rect.top()) return a.rect.top()<b.rect.top();
         return a.rect.left()<b.rect.left();
     };
-    std::stable_sort(left.begin(),left.end(),byRow);
-    std::stable_sort(right.begin(),right.end(),byRow);
+    for (auto &column:columns) std::stable_sort(column.begin(),column.end(),byRow);
     std::stable_sort(before.begin(),before.end(),byRow);
     std::stable_sort(after.begin(),after.end(),byRow);
     QJsonArray result;
     const auto append=[&](const QList<Box> &column){for (const Box &box:column) result.append(box.region);};
     append(before);
-    if (rightFirst) {append(right);append(left);} else {append(left);append(right);}
+    if (rightFirst) {
+        for (qsizetype i=columns.size();i>0;--i) append(columns.at(i-1));
+    } else {
+        for (const auto &column:columns) append(column);
+    }
     append(after);
     return result;
 }
