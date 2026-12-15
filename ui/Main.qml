@@ -3455,6 +3455,7 @@ ApplicationWindow {
         function savePage() {
             if (!dirty) return true
             if (!pdfTools.saveBookPage(folder, index, bookText.text)) return false
+            pageData=pdfTools.bookPage(folder,index)
             dirty = false
             return true
         }
