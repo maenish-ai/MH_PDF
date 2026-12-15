@@ -2354,36 +2354,40 @@ bool PdfToolsService::startCheckPdf(const QString &input) {
 }
 
 
-bool PdfToolsService::batchOptimize(const QStringList &inputs, const QString &outputDirectory) {
-    if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
-    const QString dirPath = normalizePath(outputDirectory);
+bool PdfToolsService::batchOptimize(const QStringList &inputs,const QString &outputDirectory) {
+    if (m_qpdf.isEmpty()) {fail(QStringLiteral("tools.error.qpdf_missing"));return false;}
+    const QString dirPath=outputDirectory.trimmed().isEmpty()?QString():normalizePath(outputDirectory);
     QDir dir(dirPath);
-    if (inputs.isEmpty() || dirPath.isEmpty() || (!dir.exists() && !dir.mkpath(QStringLiteral(".")))) {
-        fail(QStringLiteral("tools.error.path"));
-        return false;
+    if (inputs.isEmpty() || inputs.size()>1000 || dirPath.isEmpty() ||
+        QFileInfo(dirPath).isSymLink() || (!dir.exists() && !dir.mkpath(QStringLiteral(".")))) {
+        fail(QStringLiteral("tools.error.path"));return false;
     }
-    int completed = 0;
-    for (const QString &entry : inputs) {
-        const QString input = normalizePath(entry);
-        if (input.isEmpty() || !QFileInfo::exists(input))
-            continue;
+    QList<QPair<QString,QString>> jobs;
+    QSet<QString> sources,targets;
+    for (const QString &entry:inputs) {
+        const QString input=entry.trimmed().isEmpty()?QString():normalizePath(entry);
         const QFileInfo info(input);
-        QString outName = info.completeBaseName() + QStringLiteral("-optimized.pdf");
-        const QString output = dir.filePath(outName);
-        const bool ok = runProcess(m_qpdf, {QStringLiteral("--object-streams=generate"), QStringLiteral("--compress-streams=y"),
-                                            QStringLiteral("--recompress-flate"), QStringLiteral("--linearize"), input, output}, 180000);
-        if (!ok) {
-            fail(QStringLiteral("tools.error.process"));
-            return false;
+        const QString output=dir.filePath(info.completeBaseName()+QStringLiteral("-optimized.pdf"));
+        const QString sourceKey=info.canonicalFilePath().toCaseFolded();
+        const QString outputKey=QFileInfo(output).absoluteFilePath().toCaseFolded();
+        if (!info.isFile() || info.isSymLink() || sourceKey.isEmpty() ||
+            sources.contains(sourceKey) || targets.contains(outputKey) ||
+            QFileInfo(output).exists() || QFileInfo(output).isSymLink() ||
+            !safeLocalPdfTarget(input,output)) {
+            fail(QStringLiteral("tools.error.path"));return false;
+        }
+        sources.insert(sourceKey);targets.insert(outputKey);jobs.append({input,output});
+    }
+    int completed=0;
+    for (const auto &job:jobs) {
+        if (QFileInfo(job.second).exists() || QFileInfo(job.second).isSymLink() ||
+            !rewritePdfVerified(job.first,job.second,{QStringLiteral("--object-streams=generate"),
+                QStringLiteral("--compress-streams=y"),QStringLiteral("--recompress-flate"),QStringLiteral("--linearize")})) {
+            fail(QStringLiteral("tools.error.batch_partial"),{completed,int(jobs.size())});return false;
         }
         ++completed;
     }
-    if (completed == 0) {
-        fail(QStringLiteral("tools.error.input_missing"));
-        return false;
-    }
-    done(QStringLiteral("tools.done.batch_optimize"), {completed});
-    return true;
+    done(QStringLiteral("tools.done.batch_optimize"),{completed});return true;
 }
 
 bool PdfToolsService::startBatchOptimize(const QStringList &inputs, const QString &outputDirectory) {
