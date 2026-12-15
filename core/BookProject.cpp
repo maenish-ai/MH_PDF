@@ -150,10 +150,14 @@ QJsonObject effectiveStyle(const QJsonObject &item) {
     if (!style.contains(QStringLiteral("bold"))) style.insert(QStringLiteral("bold"), heading);
     return style;
 }
+bool styleRtl(const QJsonObject &style, const QString &text) {
+    const QString direction = style.value(QStringLiteral("direction")).toString();
+    return direction == QStringLiteral("rtl") || (direction != QStringLiteral("ltr") && text.isRightToLeft());
+}
 QString styleAlignment(const QJsonObject &style, const QString &text) {
     const QString alignment = style.value(QStringLiteral("alignment")).toString();
     return alignment.isEmpty() || alignment == QStringLiteral("auto")
-        ? (text.isRightToLeft() ? QStringLiteral("right") : QStringLiteral("left")) : alignment;
+        ? (styleRtl(style,text) ? QStringLiteral("right") : QStringLiteral("left")) : alignment;
 }
 int headingLevel(const QJsonObject &item) {
     return item.value(QStringLiteral("type")).toString() == QStringLiteral("heading") ?
@@ -169,8 +173,11 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
         xml.writeEmptyElement(QStringLiteral("w:pStyle"));
         xml.writeAttribute(QStringLiteral("w:val"), QStringLiteral("Heading%1").arg(level));
     }
-    if (text.isRightToLeft()) xml.writeEmptyElement(QStringLiteral("w:bidi"));
-    if (style.contains(QStringLiteral("linePercent")) || style.contains(QStringLiteral("afterPt"))) {
+    if (style.value(QStringLiteral("keepLines")).toBool()) xml.writeEmptyElement(QStringLiteral("w:keepLines"));
+    if (style.value(QStringLiteral("pageBreakBefore")).toBool()) xml.writeEmptyElement(QStringLiteral("w:pageBreakBefore"));
+    if (styleRtl(style,text)) xml.writeEmptyElement(QStringLiteral("w:bidi"));
+    if (style.contains(QStringLiteral("linePercent")) || style.contains(QStringLiteral("afterPt")) ||
+        style.contains(QStringLiteral("beforePt"))) {
         xml.writeEmptyElement(QStringLiteral("w:spacing"));
         if (style.contains(QStringLiteral("linePercent"))) {
             xml.writeAttribute(QStringLiteral("w:line"), QString::number(qRound(style.value(QStringLiteral("linePercent")).toInt() * 2.4)));
@@ -178,6 +185,19 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
         }
         if (style.contains(QStringLiteral("afterPt")))
             xml.writeAttribute(QStringLiteral("w:after"), QString::number(style.value(QStringLiteral("afterPt")).toInt() * 20));
+        if (style.contains(QStringLiteral("beforePt")))
+            xml.writeAttribute(QStringLiteral("w:before"), QString::number(style.value(QStringLiteral("beforePt")).toInt() * 20));
+    }
+    if (style.contains(QStringLiteral("leftPt")) || style.contains(QStringLiteral("rightPt")) || style.contains(QStringLiteral("firstPt"))) {
+        xml.writeEmptyElement(QStringLiteral("w:ind"));
+        if (style.contains(QStringLiteral("leftPt")))
+            xml.writeAttribute(QStringLiteral("w:left"),QString::number(style.value(QStringLiteral("leftPt")).toInt()*20));
+        if (style.contains(QStringLiteral("rightPt")))
+            xml.writeAttribute(QStringLiteral("w:right"),QString::number(style.value(QStringLiteral("rightPt")).toInt()*20));
+        if (style.contains(QStringLiteral("firstPt"))) {
+            const int first = style.value(QStringLiteral("firstPt")).toInt();
+            xml.writeAttribute(first < 0 ? QStringLiteral("w:hanging") : QStringLiteral("w:firstLine"),QString::number(qAbs(first)*20));
+        }
     }
     xml.writeEmptyElement(QStringLiteral("w:jc"));
     const QString alignment = styleAlignment(style, text);
@@ -204,10 +224,15 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
             xml.writeEmptyElement(QStringLiteral("w:i"));
             xml.writeEmptyElement(QStringLiteral("w:iCs"));
         }
+        if (style.value(QStringLiteral("strike")).toBool()) xml.writeEmptyElement(QStringLiteral("w:strike"));
         const QString color = style.value(QStringLiteral("color")).toString();
         if (!color.isEmpty()) {
             xml.writeEmptyElement(QStringLiteral("w:color"));
             xml.writeAttribute(QStringLiteral("w:val"), color.mid(1).toUpper());
+        }
+        if (style.contains(QStringLiteral("letterSpacingPt"))) {
+            xml.writeEmptyElement(QStringLiteral("w:spacing"));
+            xml.writeAttribute(QStringLiteral("w:val"),QString::number(style.value(QStringLiteral("letterSpacingPt")).toInt()*20));
         }
         const QString size = QString::number(qRound(style.value(QStringLiteral("size")).toDouble() * 2));
         for (const QString &key : {QStringLiteral("sz"), QStringLiteral("szCs")}) {
@@ -218,7 +243,14 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
             xml.writeEmptyElement(QStringLiteral("w:u"));
             xml.writeAttribute(QStringLiteral("w:val"), QStringLiteral("single"));
         }
-        if (text.isRightToLeft()) xml.writeEmptyElement(QStringLiteral("w:rtl"));
+        const QString highlight = style.value(QStringLiteral("highlight")).toString();
+        if (highlight.startsWith(QLatin1Char('#'))) {
+            xml.writeEmptyElement(QStringLiteral("w:shd"));
+            xml.writeAttribute(QStringLiteral("w:val"),QStringLiteral("clear"));
+            xml.writeAttribute(QStringLiteral("w:color"),QStringLiteral("auto"));
+            xml.writeAttribute(QStringLiteral("w:fill"),highlight.mid(1).toUpper());
+        }
+        if (styleRtl(style,text)) xml.writeEmptyElement(QStringLiteral("w:rtl"));
         xml.writeEndElement();
     }
     const QStringList lines = text.split(QLatin1Char('\n'));
@@ -427,7 +459,7 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
     auto textElement = [&xml](const QString &tag, const QString &text, const QJsonObject &style = QJsonObject(), const QString &anchor = QString()) {
         xml.writeStartElement(tag);
         if (!anchor.isEmpty()) xml.writeAttribute(QStringLiteral("id"), anchor);
-        xml.writeAttribute(QStringLiteral("dir"), text.isRightToLeft() ? QStringLiteral("rtl") : QStringLiteral("ltr"));
+        xml.writeAttribute(QStringLiteral("dir"), styleRtl(style,text) ? QStringLiteral("rtl") : QStringLiteral("ltr"));
         if (!style.isEmpty()) {
             QString css = QStringLiteral("font-size:%1pt;text-align:%2;")
                 .arg(style.value(QStringLiteral("size")).toDouble()).arg(styleAlignment(style, text));
@@ -441,7 +473,22 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
             if (!color.isEmpty()) css += QStringLiteral("color:%1;").arg(color);
             if (style.value(QStringLiteral("bold")).toBool()) css += QStringLiteral("font-weight:bold;");
             if (style.value(QStringLiteral("italic")).toBool()) css += QStringLiteral("font-style:italic;");
-            if (style.value(QStringLiteral("underline")).toBool()) css += QStringLiteral("text-decoration:underline;");
+            QStringList decorations;
+            if (style.value(QStringLiteral("underline")).toBool()) decorations << QStringLiteral("underline");
+            if (style.value(QStringLiteral("strike")).toBool()) decorations << QStringLiteral("line-through");
+            if (!decorations.isEmpty()) css += QStringLiteral("text-decoration:%1;").arg(decorations.join(QLatin1Char(' ')));
+            const QString highlight = style.value(QStringLiteral("highlight")).toString();
+            if (highlight.startsWith(QLatin1Char('#'))) css += QStringLiteral("background-color:%1;").arg(highlight);
+            const QList<QPair<QString,QString>> lengths{
+                {QStringLiteral("beforePt"),QStringLiteral("margin-top")},
+                {QStringLiteral("leftPt"),QStringLiteral("margin-left")},
+                {QStringLiteral("rightPt"),QStringLiteral("margin-right")},
+                {QStringLiteral("firstPt"),QStringLiteral("text-indent")},
+                {QStringLiteral("letterSpacingPt"),QStringLiteral("letter-spacing")}};
+            for (const auto &pair : lengths)
+                if (style.contains(pair.first)) css += QStringLiteral("%1:%2pt;").arg(pair.second).arg(style.value(pair.first).toInt());
+            if (style.value(QStringLiteral("keepLines")).toBool()) css += QStringLiteral("break-inside:avoid;");
+            if (style.value(QStringLiteral("pageBreakBefore")).toBool()) css += QStringLiteral("break-before:page;");
             xml.writeAttribute(QStringLiteral("style"), css);
         }
         xml.writeCharacters(text);
@@ -1708,6 +1755,7 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                 if (region.value(QStringLiteral("type")).toString() == QStringLiteral("table")) continue;
                 QJsonObject style = effectiveStyle(region);
                 style.insert(QStringLiteral("color"), QStringLiteral("#000000"));
+                style.remove(QStringLiteral("highlight"));
                 region.insert(QStringLiteral("style"), style);
                 selected.replace(j, region);
             }
@@ -1809,6 +1857,13 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                     style.setFontWeight(settings.value(QStringLiteral("bold")).toBool() ? QFont::Bold : QFont::Normal);
                     style.setFontItalic(settings.value(QStringLiteral("italic")).toBool());
                     style.setFontUnderline(settings.value(QStringLiteral("underline")).toBool());
+                    style.setFontStrikeOut(settings.value(QStringLiteral("strike")).toBool());
+                    const QString highlight = settings.value(QStringLiteral("highlight")).toString();
+                    if (highlight.startsWith(QLatin1Char('#'))) style.setBackground(QColor(highlight));
+                    if (settings.contains(QStringLiteral("letterSpacingPt"))) {
+                        style.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+                        style.setFontLetterSpacing(settings.value(QStringLiteral("letterSpacingPt")).toInt()*96.0/72.0);
+                    }
                     const QString family = settings.value(QStringLiteral("family")).toString();
                     if (!family.isEmpty()) style.setFontFamilies(QStringList{family});
                     const QString color = settings.value(QStringLiteral("color")).toString();
@@ -1820,7 +1875,18 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                         paragraph.setLineHeight(settings.value(QStringLiteral("linePercent")).toInt(), QTextBlockFormat::ProportionalHeight);
                     if (settings.contains(QStringLiteral("afterPt")))
                         paragraph.setBottomMargin(settings.value(QStringLiteral("afterPt")).toInt() * 96.0 / 72.0);
-                    paragraph.setLayoutDirection(text.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight);
+                    if (settings.contains(QStringLiteral("beforePt")))
+                        paragraph.setTopMargin(settings.value(QStringLiteral("beforePt")).toInt()*96.0/72.0);
+                    if (settings.contains(QStringLiteral("leftPt")))
+                        paragraph.setLeftMargin(settings.value(QStringLiteral("leftPt")).toInt()*96.0/72.0);
+                    if (settings.contains(QStringLiteral("rightPt")))
+                        paragraph.setRightMargin(settings.value(QStringLiteral("rightPt")).toInt()*96.0/72.0);
+                    if (settings.contains(QStringLiteral("firstPt")))
+                        paragraph.setTextIndent(settings.value(QStringLiteral("firstPt")).toInt()*96.0/72.0);
+                    if (settings.value(QStringLiteral("keepLines")).toBool()) paragraph.setNonBreakableLines(true);
+                    if (cursor.position() > 0 && settings.value(QStringLiteral("pageBreakBefore")).toBool())
+                        paragraph.setPageBreakPolicy(paragraph.pageBreakPolicy() | QTextFormat::PageBreak_AlwaysBefore);
+                    paragraph.setLayoutDirection(styleRtl(settings,text) ? Qt::RightToLeft : Qt::LeftToRight);
                     paragraph.setAlignment(alignment == QStringLiteral("center") ? Qt::AlignHCenter :
                         alignment == QStringLiteral("right") ? Qt::AlignRight :
                         alignment == QStringLiteral("justify") ? Qt::AlignJustify : Qt::AlignLeft);

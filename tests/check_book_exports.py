@@ -19,7 +19,17 @@ with zipfile.ZipFile(root / "editable.docx") as docx:
     assert paragraph.find(".//" + w + "color").attrib[w + "val"] == "174EA6"
     spacing = paragraph.find(".//" + w + "spacing").attrib
     assert spacing[w + "line"] == "360" and spacing[w + "lineRule"] == "auto"
-    assert spacing[w + "after"] == "240"
+    assert spacing[w + "after"] == "240" and spacing[w + "before"] == "120"
+    ppr = paragraph.find(w + "pPr")
+    assert ppr.find(w + "bidi") is not None
+    assert ppr.find(w + "keepLines") is not None
+    assert ppr.find(w + "pageBreakBefore") is not None
+    indent = ppr.find(w + "ind").attrib
+    assert indent[w + "left"] == "160" and indent[w + "right"] == "200" and indent[w + "hanging"] == "80"
+    rpr = paragraph.find(".//" + w + "rPr")
+    assert rpr.find(w + "strike") is not None
+    assert rpr.find(w + "shd").get(w + "fill") == "FFF59D"
+    assert rpr.find(w + "spacing").get(w + "val") == "20"
 html = ET.parse(root / "editable.html").getroot()
 assert edited in "".join(html.itertext())
 assert len(list(html.iter(xhtml + "td"))) == 4
@@ -28,6 +38,10 @@ assert "font-size:18pt" in styled.attrib["style"]
 assert "text-align:center" in styled.attrib["style"]
 assert "line-height:150%" in styled.attrib["style"]
 assert "margin-bottom:12pt" in styled.attrib["style"]
+assert styled.attrib["dir"] == "rtl"
+for token in ["margin-top:6pt", "margin-left:8pt", "margin-right:10pt", "text-indent:-4pt",
+              "line-through", "background-color:#FFF59D", "break-inside:avoid", "break-before:page", "letter-spacing:1pt"]:
+    assert token in styled.attrib["style"], token
 with zipfile.ZipFile(root / "editable.epub") as epub:
     assert epub.testzip() is None
     assert epub.infolist()[0].filename == "mimetype"

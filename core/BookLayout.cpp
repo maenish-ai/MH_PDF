@@ -266,7 +266,25 @@ bool valid(const QJsonArray &regions) {
                 const int high = key == QStringLiteral("linePercent") ? 200 : 36;
                 if (!v.isDouble() || v.toDouble() < low || v.toDouble() > high || v.toDouble() != v.toInt()) return false;
             }
-            for (const QString &key : {QStringLiteral("bold"), QStringLiteral("italic"), QStringLiteral("underline")})
+            if (style.contains(QStringLiteral("direction"))) {
+                const QString direction = style.value(QStringLiteral("direction")).toString();
+                if (direction != QStringLiteral("auto") && direction != QStringLiteral("rtl") && direction != QStringLiteral("ltr")) return false;
+            }
+            if (style.contains(QStringLiteral("highlight"))) {
+                const QString highlight = style.value(QStringLiteral("highlight")).toString();
+                if (highlight != QStringLiteral("none") && !colorPattern.match(highlight).hasMatch()) return false;
+            }
+            for (const QString &key : {QStringLiteral("beforePt"), QStringLiteral("leftPt"),
+                    QStringLiteral("rightPt"), QStringLiteral("firstPt"), QStringLiteral("letterSpacingPt")}) {
+                if (!style.contains(key)) continue;
+                const QJsonValue v = style.value(key);
+                const int low = key == QStringLiteral("firstPt") ? -36 : 0;
+                const int high = key == QStringLiteral("letterSpacingPt") ? 5 :
+                    key == QStringLiteral("beforePt") ? 36 : 72;
+                if (!v.isDouble() || v.toDouble() < low || v.toDouble() > high || v.toDouble() != v.toInt()) return false;
+            }
+            for (const QString &key : {QStringLiteral("bold"), QStringLiteral("italic"), QStringLiteral("underline"),
+                    QStringLiteral("strike"), QStringLiteral("keepLines"), QStringLiteral("pageBreakBefore")})
                 if (style.contains(key) && !style.value(key).isBool()) return false;
         }
         if (kind == QStringLiteral("table")) {

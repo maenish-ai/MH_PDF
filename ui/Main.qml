@@ -2159,6 +2159,7 @@ ApplicationWindow {
     }
     Dialog {
         id: bookLayoutDlg
+        property var advancedStyle: ({})
         property var regions: []
         property int selectedRegion: -1
         property bool changing: false
@@ -2188,6 +2189,12 @@ ApplicationWindow {
                     linePercent: regionLineSpacing.value,
                     afterPt: regionAfterSpacing.value
                 }
+                var advancedKeys = ["direction","beforePt","leftPt","rightPt","firstPt","strike",
+                                    "highlight","keepLines","pageBreakBefore","letterSpacingPt"]
+                for (var k = 0; k < advancedKeys.length; ++k) {
+                    var key = advancedKeys[k]
+                    if (advancedStyle[key] !== undefined) region.style[key] = advancedStyle[key]
+                }
             } else {
                 var rows = regionText.text.split("\n")
                 var cells = []
@@ -2212,6 +2219,7 @@ ApplicationWindow {
                 regionText.text = region.text
                 regionHeadingLevel.value = region.headingLevel || 2
                 var style = region.style || {}
+                advancedStyle = JSON.parse(JSON.stringify(style))
                 regionFont.text = style.family || ""
                 regionSize.value = style.size || (region.type === "heading" ? 15 : 11)
                 regionBold.checked = style.bold === undefined ? region.type === "heading" : style.bold
@@ -2360,6 +2368,12 @@ ApplicationWindow {
                 Label { text: tx("book.after_spacing") }
                 SpinBox { id: regionAfterSpacing; from: 0; to: 36; value: 0; editable: true }
             }
+            Button {
+                text: tx("book.advanced_style")
+                visible: kindBox.currentIndex !== 3
+                enabled: bookLayoutDlg.selectedRegion >= 0
+                onClicked: bookAdvancedStyleDlg.open()
+            }
             Label { text: tx("book.table_hint"); visible: kindBox.currentIndex === 3; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             ScrollView {
                 Layout.fillWidth: true
@@ -2380,6 +2394,81 @@ ApplicationWindow {
                 }
             }
             Button { text: tx("dialog.cancel"); onClicked: bookLayoutDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookAdvancedStyleDlg
+        title: tx("book.advanced_style")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 40, 540)
+        height: Math.min(win.height - 40, 560)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            var s = bookLayoutDlg.advancedStyle
+            advancedDirection.currentIndex = Math.max(0,advancedDirection.indexOfValue(s.direction || "auto"))
+            advancedBefore.value = s.beforePt || 0
+            advancedLeft.value = s.leftPt || 0
+            advancedRight.value = s.rightPt || 0
+            advancedFirst.value = s.firstPt || 0
+            advancedLetter.value = s.letterSpacingPt || 0
+            advancedStrike.checked = !!s.strike
+            advancedHighlight.currentIndex = Math.max(0,advancedHighlight.indexOfValue(s.highlight || "none"))
+            advancedKeep.checked = !!s.keepLines
+            advancedBreak.checked = !!s.pageBreakBefore
+        }
+        onAccepted: bookLayoutDlg.advancedStyle = {
+            direction: advancedDirection.currentValue, beforePt: advancedBefore.value,
+            leftPt: advancedLeft.value, rightPt: advancedRight.value, firstPt: advancedFirst.value,
+            strike: advancedStrike.checked, highlight: advancedHighlight.currentValue,
+            keepLines: advancedKeep.checked, pageBreakBefore: advancedBreak.checked,
+            letterSpacingPt: advancedLetter.value
+        }
+        ScrollView {
+            anchors.fill: parent
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: parent.width
+                Label { text: tx("book.style_direction") }
+                ComboBox {
+                    id: advancedDirection
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "code"
+                    model: [{label:tx("book.style_auto"),code:"auto"},
+                            {label:tx("book.style_rtl"),code:"rtl"},
+                            {label:tx("book.style_ltr"),code:"ltr"}]
+                }
+                GridLayout {
+                    columns: 2
+                    Layout.fillWidth: true
+                    Label { text: tx("book.style_before") }
+                    SpinBox { id: advancedBefore; from: 0; to: 36; editable: true }
+                    Label { text: tx("book.style_left_indent") }
+                    SpinBox { id: advancedLeft; from: 0; to: 72; editable: true }
+                    Label { text: tx("book.style_right_indent") }
+                    SpinBox { id: advancedRight; from: 0; to: 72; editable: true }
+                    Label { text: tx("book.style_first_indent") }
+                    SpinBox { id: advancedFirst; from: -36; to: 72; editable: true }
+                    Label { text: tx("book.style_letter_spacing") }
+                    SpinBox { id: advancedLetter; from: 0; to: 5; editable: true }
+                }
+                CheckBox { id: advancedStrike; text: tx("book.style_strike") }
+                Label { text: tx("book.style_highlight") }
+                ComboBox {
+                    id: advancedHighlight
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "code"
+                    model: [{label:tx("book.style_no_highlight"),code:"none"},
+                            {label:tx("book.style_yellow_highlight"),code:"#FFF59D"},
+                            {label:tx("book.style_blue_highlight"),code:"#BBDEFB"},
+                            {label:tx("book.style_green_highlight"),code:"#C8E6C9"}]
+                }
+                CheckBox { id: advancedKeep; text: tx("book.style_keep_lines") }
+                CheckBox { id: advancedBreak; text: tx("book.style_break_before") }
+                Label { text: tx("book.style_advanced_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            }
         }
     }
     Dialog {

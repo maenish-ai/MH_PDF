@@ -691,7 +691,12 @@ int main(int argc, char *argv[])
             {QStringLiteral("bold"), true}, {QStringLiteral("italic"), true},
             {QStringLiteral("underline"), true}, {QStringLiteral("color"), QStringLiteral("#174EA6")},
             {QStringLiteral("alignment"), QStringLiteral("center")},
-            {QStringLiteral("linePercent"), 150}, {QStringLiteral("afterPt"), 12}});
+            {QStringLiteral("linePercent"), 150}, {QStringLiteral("afterPt"), 12},
+            {QStringLiteral("direction"), QStringLiteral("rtl")}, {QStringLiteral("beforePt"), 6},
+            {QStringLiteral("leftPt"), 8}, {QStringLiteral("rightPt"), 10}, {QStringLiteral("firstPt"), -4},
+            {QStringLiteral("strike"), true}, {QStringLiteral("highlight"), QStringLiteral("#FFF59D")},
+            {QStringLiteral("keepLines"), true}, {QStringLiteral("pageBreakBefore"), true},
+            {QStringLiteral("letterSpacingPt"), 1}});
         formatted.replace(0, paragraph);
         QJsonArray invalidSpacing = formatted;
         QJsonObject invalidParagraph = paragraph;
@@ -700,6 +705,20 @@ int main(int argc, char *argv[])
         invalidParagraph.insert(QStringLiteral("style"), invalidStyle);
         invalidSpacing.replace(0, invalidParagraph);
         if (BookLayout::valid(invalidSpacing)) return EXIT_FAILURE;
+        const QList<QPair<QString,QJsonValue>> invalidAdvanced{
+            {QStringLiteral("direction"), QJsonValue(QStringLiteral("bad"))},
+            {QStringLiteral("beforePt"), QJsonValue(37)}, {QStringLiteral("leftPt"), QJsonValue(73)},
+            {QStringLiteral("rightPt"), QJsonValue(-1)}, {QStringLiteral("firstPt"), QJsonValue(-37)},
+            {QStringLiteral("strike"), QJsonValue(1)}, {QStringLiteral("highlight"), QJsonValue(QStringLiteral("bad"))},
+            {QStringLiteral("keepLines"), QJsonValue(1)}, {QStringLiteral("pageBreakBefore"), QJsonValue(1)},
+            {QStringLiteral("letterSpacingPt"), QJsonValue(6)}};
+        for (const auto &pair : invalidAdvanced) {
+            QJsonObject bad = paragraph;
+            QJsonObject style = bad.value(QStringLiteral("style")).toObject();
+            style.insert(pair.first,pair.second);
+            bad.insert(QStringLiteral("style"),style);
+            if (BookLayout::valid(QJsonArray{bad})) return EXIT_FAILURE;
+        }
         if (!tools.saveBookLayout(folder, 0, formatted.toVariantList())) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_EXPORT"));
         if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("editable.docx")), QStringLiteral("docx")) ||
