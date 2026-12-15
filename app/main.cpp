@@ -281,7 +281,8 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     const QVariantMap manualPage=BookProject::page(manualProject.path(),0);
     if (!embeddedPage.value(QStringLiteral("text")).toString().contains(QStringLiteral("Embedded native text 123")) ||
         embeddedPage.value(QStringLiteral("textSource")).toString()!=QStringLiteral("embedded") ||
-        embeddedPage.contains(QStringLiteral("meanConfidence")) || manualPage.isEmpty() ||
+        embeddedPage.contains(QStringLiteral("meanConfidence")) ||
+        BookProject::reviewQueue(embeddedProject.path()).isEmpty() || manualPage.isEmpty() ||
         !manualPage.value(QStringLiteral("text")).toString().isEmpty() ||
         !tools.saveBookPage(manualProject.path(),0,QStringLiteral("Manual transcription")) ||
         !tools.recognizeBook(manualSource,manualProject.path(),QStringLiteral("embedded"),100,false,0,{},0,90) ||

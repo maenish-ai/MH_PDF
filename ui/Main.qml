@@ -2752,6 +2752,7 @@ ApplicationWindow {
                           modelData.qualityReview ? tx("book.quality_flag") :
                           modelData.cropped ? tx("book.auto_crop_review") :
                           modelData.empty ? tx("book.review_empty") :
+                          modelData.manualReview ? tx("book.lang_embedded") :
                           modelData.inferredTable ? tx("book.review_inferred_table") : tx("book.low", [modelData.low]))
                     onClicked: {
                         bookEditorDlg.loadPage(modelData.index)

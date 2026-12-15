@@ -2449,11 +2449,12 @@ QVariantList reviewQueue(const QString &folder) {
         if (processed)
             for (const QJsonValue &region : record.value(QStringLiteral("layout")).toArray())
                 if (region.toObject().value(QStringLiteral("inferred")).toBool()) inferredTable = true;
-        if (!processed || (!reviewed && (low > 0 || empty || cropped || inferredTable || orientationReview || bowReview || qualityReview)))
+        const bool manualReview=processed && record.value(QStringLiteral("textSource")).toString()==QStringLiteral("embedded");
+        if (!processed || (!reviewed && (manualReview || low > 0 || empty || cropped || inferredTable || orientationReview || bowReview || qualityReview)))
             result.append(QVariantMap{{QStringLiteral("index"), i}, {QStringLiteral("processed"), processed},
                 {QStringLiteral("low"), low}, {QStringLiteral("empty"), empty}, {QStringLiteral("cropped"), cropped},
                 {QStringLiteral("inferredTable"), inferredTable},{QStringLiteral("orientationReview"),orientationReview},
-                {QStringLiteral("bowReview"),bowReview},{QStringLiteral("qualityReview"),qualityReview}});
+                {QStringLiteral("bowReview"),bowReview},{QStringLiteral("qualityReview"),qualityReview},{QStringLiteral("manualReview"),manualReview}});
     }
     return result;
 }
