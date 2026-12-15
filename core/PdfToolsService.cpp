@@ -112,9 +112,9 @@ void PdfToolsService::done(const QString &key, const QVariantList &args) {
 }
 
 bool PdfToolsService::runProcess(const QString &program, const QStringList &arguments, int timeoutMs,
-                                 QByteArray *standardOutput, QByteArray *standardError, int *exitCode) const {
+                                 QByteArray *standardOutput, QByteArray *standardError, int *exitCode, bool cancellable) const {
     if (exitCode) *exitCode = -1;
-    if (program.isEmpty())
+    if (program.isEmpty() || (cancellable && m_cancelBook.load()))
         return false;
     QProcess process;
     process.setProcessChannelMode(QProcess::SeparateChannels);
@@ -131,7 +131,8 @@ bool PdfToolsService::runProcess(const QString &program, const QStringList &argu
         return false;
     QElapsedTimer timer;
     timer.start();
-    while (process.state() != QProcess::NotRunning && timer.elapsed() < timeoutMs) {
+    while (process.state() != QProcess::NotRunning && timer.elapsed() < timeoutMs &&
+           !(cancellable && m_cancelBook.load())) {
         process.waitForFinished(35);
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 10);
     }
@@ -140,6 +141,7 @@ bool PdfToolsService::runProcess(const QString &program, const QStringList &argu
         process.waitForFinished(3000);
         return false;
     }
+    if (cancellable && m_cancelBook.load()) return false;
     if (standardOutput)
         *standardOutput = process.readAllStandardOutput();
     if (standardError)
@@ -329,6 +331,9 @@ bool PdfToolsService::imageToPdf(const QString &imagePath, const QString &output
 }
 
 bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &outputPath, int spreadOrder, bool preserveOrder) {
+    return writeImagesPdf(imagePaths, outputPath, spreadOrder, preserveOrder, false);
+}
+bool PdfToolsService::writeImagesPdf(const QStringList &imagePaths, const QString &outputPath, int spreadOrder, bool preserveOrder, bool cancellable) {
     const QString normalizedOutput = outputPath.trimmed().isEmpty() ? QString() : normalizePath(outputPath);
     if (imagePaths.isEmpty() || normalizedOutput.isEmpty() || spreadOrder < 0 || spreadOrder > 4) {
         fail(QStringLiteral("tools.error.path"));
@@ -338,6 +343,7 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
     QStringList inputs;
     const QString outputCanonical = QFileInfo(output).canonicalFilePath();
     for (const QString &entry : imagePaths) {
+        if (cancellable && m_cancelBook.load()) return false;
         const QString input = entry.trimmed().isEmpty() ? QString() : normalizePath(entry);
         const QFileInfo info(input);
         if (input.isEmpty() || !info.isFile() || !info.isReadable() ||
@@ -373,6 +379,7 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
         writer.setCreator(QStringLiteral("MaenPDF"));
         QPainter painter;
         for (qsizetype page = 0; page < inputs.size(); ++page) {
+            if (cancellable && m_cancelBook.load()) return false;
             // Decode only one input image at a time; the global decoder allocation cap still applies.
             QImageReader reader(inputs.at(page));
             reader.setAutoTransform(true);
@@ -386,6 +393,7 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
             const bool split = splitColumn > 0;
             const int parts = split ? 2 : 1;
             for (int part = 0; part < parts; ++part) {
+                if (cancellable && m_cancelBook.load()) return false;
                 QRect sourceRect = image.rect();
                 if (split) {
                     const int middle = splitColumn;
@@ -411,6 +419,7 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
         }
     }
     // Commit only after the writer is destroyed and the full PDF has been written.
+    if (cancellable && m_cancelBook.load()) return false;
     if (!destination.commit()) {
         fail(QStringLiteral("tools.error.write_pdf"));
         return false;
@@ -730,7 +739,13 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             if (!runProcess(m_tesseract, {recognitionImage, out, QStringLiteral("-l"), selectedLanguage,
                     QStringLiteral("--dpi"), QString::number(dpi), QStringLiteral("--psm"), QString::number(mode),
                     QStringLiteral("-c"), QStringLiteral("tessedit_create_txt=1"),
-                    QStringLiteral("-c"), QStringLiteral("tessedit_create_tsv=1")}, 240000)) {
+                    QStringLiteral("-c"), QStringLiteral("tessedit_create_tsv=1")}, 240000,
+                    nullptr, nullptr, nullptr, true)) {
+                if (m_cancelBook.load()) {
+                    emit bookReady(folder, document.pageCount());
+                    done(QStringLiteral("book.done.paused"));
+                    return true;
+                }
                 fail(QStringLiteral("tools.error.ocr_process"), {page + 1}); return false;
             }
             QFile txt(out + QStringLiteral(".txt"));
@@ -759,6 +774,11 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                     {QStringLiteral("block"), fields.at(2).toInt()}, {QStringLiteral("paragraph"), fields.at(3).toInt()},
                     {QStringLiteral("line"), fields.at(4).toInt()}
                 });
+            }
+            if (m_cancelBook.load()) {
+                emit bookReady(folder, document.pageCount());
+                done(QStringLiteral("book.done.paused"));
+                return true;
             }
             QJsonObject record{{QStringLiteral("index"), page},
                 {QStringLiteral("originalText"), recognized}, {QStringLiteral("text"), recognized},
@@ -1031,10 +1051,12 @@ bool PdfToolsService::bookFromImages(const QStringList &images, const QString &f
         return false;
     }
     if (m_cancelBook.load()) { done(QStringLiteral("book.done.paused")); return true; }
-    if (!imagesToPdf(retained, source, spreadOrder, true)) {
+    if (!writeImagesPdf(retained, source, spreadOrder, true, true)) {
         // Retained copies and settings allow retry even after original files disappear.
+        if (m_cancelBook.load()) { done(QStringLiteral("book.done.paused")); return true; }
         return false;
     }
+    if (m_cancelBook.load()) { done(QStringLiteral("book.done.paused")); return true; }
     return recognizeBook(source, folder, languages, dpi, clean, -1, {}, 0, -1, false, -1, 999, autoCrop);
 }
 bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop) {
@@ -1106,13 +1128,23 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
     int mergeExit = -1;
     const bool mergedOk = runProcess(m_qpdf, {QStringLiteral("--empty"), QStringLiteral("--pages"),
         current, QStringLiteral("1-z"), input, QStringLiteral("1-z"), QStringLiteral("--"), merged},
-        240000, nullptr, nullptr, &mergeExit);
+        240000, nullptr, nullptr, &mergeExit, true);
+    if (m_cancelBook.load()) {
+        emit bookReady(folder, oldCount);
+        done(QStringLiteral("book.done.paused"));
+        return true;
+    }
     if ((!mergedOk && mergeExit != 3) ||
         QFileInfo(merged).size() <= 0 || QFileInfo(merged).size() > maxSourceBytes) {
         fail(QStringLiteral("book.error.append_merge"), {mergeExit}); return false;
     }
     int checkExit = -1;
-    if (!runProcess(m_qpdf, {QStringLiteral("--check"), merged}, 240000, nullptr, nullptr, &checkExit)) {
+    if (!runProcess(m_qpdf, {QStringLiteral("--check"), merged}, 240000, nullptr, nullptr, &checkExit, true)) {
+        if (m_cancelBook.load()) {
+            emit bookReady(folder, oldCount);
+            done(QStringLiteral("book.done.paused"));
+            return true;
+        }
         fail(QStringLiteral("book.error.append_check"), {checkExit}); return false;
     }
     {
@@ -1185,7 +1217,11 @@ bool PdfToolsService::resumeBook(const QString &folder) {
                 fail(QStringLiteral("book.error.recover_photos")); return;
             }
             const QString source = QDir(path).filePath(QStringLiteral("source.pdf"));
-            if (!imagesToPdf(photos, source, settings.value(QStringLiteral("spreadOrder")).toInt(), true)) return;
+            if (!writeImagesPdf(photos, source, settings.value(QStringLiteral("spreadOrder")).toInt(), true, true)) {
+                if (m_cancelBook.load()) done(QStringLiteral("book.done.paused"));
+                return;
+            }
+            if (m_cancelBook.load()) { done(QStringLiteral("book.done.paused")); return; }
             recognizeBook(source, path, settings.value(QStringLiteral("languages")).toString(),
                 settings.value(QStringLiteral("dpi")).toInt(), settings.value(QStringLiteral("clean")).toBool(),
                 -1, {}, 0, -1, false, -1, 999, settings.value(QStringLiteral("autoCrop")).toBool());

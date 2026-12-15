@@ -771,6 +771,22 @@ int main(int argc, char *argv[])
             !BookProject::publishSourceVersion(retainedSource,publishTest.path(),publishName,publishDigest) ||
             BookProject::sourceDigest(publishTest.filePath(publishName)) != publishDigest ||
             BookProject::publishSourceVersion(retainedSource,publishTest.path(),publishName,publishDigest)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_CANCEL_RECOGNITION"));
+        const QString cancelRecordPath = BookProject::pagePath(folder, 0, QStringLiteral("json"));
+        const QJsonObject beforeCancel = BookProject::readObject(cancelRecordPath);
+        bool cancelDelivered = false;
+        bool pauseReported = false;
+        const auto pauseSignal = QObject::connect(&tools, &PdfToolsService::operationFinished, &tools,
+            [&](const QString &key, const QVariantList &) { if (key == QStringLiteral("book.done.paused")) pauseReported = true; });
+        const auto cancelSignal = QObject::connect(&tools, &PdfToolsService::bookTiming, &tools,
+            [&](int completed, int, qint64, qint64) {
+                if (completed == 0) QTimer::singleShot(0, &tools, [&] { cancelDelivered = true; tools.cancelBookOcr(); });
+            });
+        const bool cancelOk = tools.recognizeBook(retainedSource, folder, QStringLiteral("eng+ara"), 150, false, 0);
+        QObject::disconnect(cancelSignal);
+        QObject::disconnect(pauseSignal);
+        if (!cancelOk || !cancelDelivered || !pauseReported || BookProject::readObject(cancelRecordPath) != beforeCancel)
+            return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_APPEND"));
         const QJsonObject beforeAppend = BookProject::manifest(folder);
         const int beforeCount = beforeAppend.value(QStringLiteral("pageCount")).toInt();

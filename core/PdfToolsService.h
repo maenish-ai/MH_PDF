@@ -116,7 +116,9 @@ signals:
 
 private:
     bool runProcess(const QString &program, const QStringList &arguments, int timeoutMs,
-                    QByteArray *standardOutput = nullptr, QByteArray *standardError = nullptr, int *exitCode = nullptr) const;
+                    QByteArray *standardOutput = nullptr, QByteArray *standardError = nullptr, int *exitCode = nullptr,
+                    bool cancellable = false) const;
+    bool writeImagesPdf(const QStringList &images, const QString &output, int spreadOrder, bool preserveOrder, bool cancellable);
     bool loadPdf(QPdfDocument &document, const QString &path, const QString &password, QString *errorKey) const;
     bool writeFlattened(QPdfDocument &document, const QString &output, int dpi) const;
     bool mergePdfs(const QStringList &files, const QString &output, const QString &temporaryDirectory) const;

@@ -280,3 +280,9 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 - CI 49488148875 passed source audits and Android APK build; Windows compiled and passed interaction, bilingual OCR and 200-image import, but the archive smoke returned exit 1 without a checkpoint. The append smoke was not reached.
 - Close the ZIP image header reader before deleting rejected staged files, avoiding a possible Windows file-handle conflict in the oversized fixture. Keep all rejection/cleanup assertions and add non-sensitive checkpoints for each archive test stage. Exact failing assertion is not established until native retest.
 - Bound verified source copying to its initial byte length and recheck the destination before committing; this does not claim concurrency-proof no-replace publication. Native retest remains required.
+
+## Batch 43: cancellable provider execution and photo PDF generation
+
+- CI 49500175686 passed source/localization/release audits, Windows native smoke (including ZIP, append, reconstructed exports and OCR), Android ARM64/ARMv7 APK build and the 200-page synthetic editable OCR/checkpoint benchmark. This is evidence for the previous head, not new changes or physical-device acceptance.
+- Book OCR and staged qpdf append now observe cancellation in the provider wait loop, kill a running provider and discard its unpublished temporary outputs. Existing page JSON and authoritative source remain unchanged when cancelled before publication. Other provider operations do not use the book cancellation flag.
+- Photo-to-PDF generation for book import/resume observes cancellation between images and spreads and before the atomic commit, retaining published originals for retry. A single image decode or writer finalization may still take time. Native regression schedules cancellation during single-page OCR and asserts the reviewed record is unchanged and pause is reported. New native verification pending.
