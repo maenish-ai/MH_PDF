@@ -1224,7 +1224,7 @@ ApplicationWindow {
                 bookImageDestinationDlg.open()
         }
         onRejected: {
-            if (bookInputMode === "archive") pdfTools.discardBookZipReview()
+            pdfTools.discardBookZipReview()
             bookInputImages = []
         }
     }
@@ -1237,7 +1237,7 @@ ApplicationWindow {
         property int selected: 0
         property bool proceed: false
         onClosed: {
-            if (!proceed && (bookInputMode === "archive" || bookInputMode === "append-archive")) pdfTools.discardBookZipReview()
+            if (!proceed) pdfTools.discardBookZipReview()
             images = []
             originalImages = []
             history = []
@@ -1440,15 +1440,15 @@ ApplicationWindow {
         title: tx("book.create_folder")
         onAccepted: {
             bookProgressText = ""
-            if (bookInputMode === "archive")
-                pdfTools.startBookFromReviewedZip(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
-            else
-                pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
+            var started=bookInputMode === "archive"
+                ? pdfTools.startBookFromReviewedZip(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
+                : pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
+            if (!started) pdfTools.discardBookZipReview()
             bookInputImages = []
             bookInputArchive = ""
         }
         onRejected: {
-            if (bookInputMode === "archive") pdfTools.discardBookZipReview()
+            pdfTools.discardBookZipReview()
             bookInputImages = []
             bookInputArchive = ""
         }
@@ -1964,11 +1964,11 @@ ApplicationWindow {
                     : pdfTools.startAppendBookImages(bookEditorDlg.folder, bookInputImages, appendSpread.currentIndex)
             }
             if (started) bookEditorDlg.close()
-            else if (archived) pdfTools.discardBookZipReview()
+            else pdfTools.discardBookZipReview()
             bookInputImages = []
         }
         onRejected: {
-            if (bookInputMode === "append-archive") pdfTools.discardBookZipReview()
+            pdfTools.discardBookZipReview()
             bookInputImages = []
         }
     }

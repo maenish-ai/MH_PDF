@@ -4,7 +4,11 @@
 #include <QHash>
 #include <functional>
 
+class QIODevice;
 namespace BookArchive {
+// Stream a selected input into a private staging file, without trusting its size.
+bool copyBounded(QIODevice &source,const QString &destination,qint64 limit,
+                 const std::function<bool()> &cancelled = {});
 // The caller supplies a private empty temporary directory. Returned paths use
 // generated filenames, never paths supplied by the archive.
 bool extractImages(const QString &archive, const QString &destination, QStringList &images,

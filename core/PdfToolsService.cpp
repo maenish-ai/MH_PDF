@@ -54,6 +54,16 @@ QString findProviderExecutable(const QStringList &relativeCandidates, const QStr
     return QStandardPaths::findExecutable(systemName);
 }
 
+bool contentUri(const QString &path) {
+    return QUrl(path).scheme().compare(QStringLiteral("content"),Qt::CaseInsensitive)==0;
+}
+QString stageContentArchive(const QString &uri,QTemporaryDir &stage,const std::function<bool()> &cancelled) {
+    if (!stage.isValid()) return {};
+    QFile source(uri);
+    if (!source.open(QIODevice::ReadOnly)) return {};
+    const QString path=stage.filePath(QStringLiteral("selected.zip"));
+    return BookArchive::copyBounded(source,path,8LL*1024*1024*1024,cancelled)?path:QString();
+}
 QString ensurePdfSuffix(QString path) {
     if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive))
         path += QStringLiteral(".pdf");
@@ -1120,9 +1130,73 @@ QVariantList PdfToolsService::inspectBookImages(const QStringList &images, const
 bool PdfToolsService::startInspectBookImages(const QStringList &images) {
     if (busy()) return false;
     discardBookZipReview();
-    return beginAsync(QStringLiteral("bookInspect"), [this, images] {
-        const QVariantList result = inspectBookImages(images);
-        if (!result.isEmpty()) emit bookImagesReady(result);
+    m_cancelBook.store(false);
+    return beginAsync(QStringLiteral("bookOcr"), [this, images] {
+        const auto cancelled=[this] {return m_cancelBook.load();};
+        if (images.isEmpty() || images.size()>10000) {fail(QStringLiteral("book.error.image_selection"));return;}
+        const bool needsStaging=std::any_of(images.begin(),images.end(),contentUri);
+        if (!needsStaging) {
+            const QVariantList result=inspectBookImages(images,cancelled);
+            if (cancelled()) done(QStringLiteral("book.done.paused"));
+            else if (!result.isEmpty()) emit bookImagesReady(result);
+            return;
+        }
+        const auto stage=std::make_shared<QTemporaryDir>();
+        if (!stage->isValid()) {fail(QStringLiteral("tools.error.temp"));return;}
+        QStringList paths;
+        QHash<QString,QString> names;
+        QSet<QString> seenUris;
+        const QSet<QByteArray> formats{"jpg","jpeg","png","bmp","tif","tiff","webp","heic","heif"};
+        qint64 bytes=0;
+        for (qsizetype i=0;i<images.size();++i) {
+            if (cancelled()) {done(QStringLiteral("book.done.paused"));return;}
+            const QString entry=images.at(i);
+            if (!contentUri(entry)) {
+                paths.append(normalizePath(entry));
+                continue;
+            }
+            const QString key=QUrl(entry).toString(QUrl::FullyEncoded);
+            if (seenUris.contains(key)) {fail(QStringLiteral("book.error.image_selection"));return;}
+            seenUris.insert(key);
+            QFile source(entry);
+            const QString temporary=stage->filePath(QStringLiteral("input-%1.tmp").arg(i+1,6,10,QLatin1Char('0')));
+            if (!source.open(QIODevice::ReadOnly) ||
+                !BookArchive::copyBounded(source,temporary,qMin(256LL*1024*1024,4LL*1024*1024*1024-bytes),cancelled)) {
+                if (cancelled()) done(QStringLiteral("book.done.paused"));
+                else fail(QStringLiteral("tools.error.image_read"));
+                return;
+            }
+            source.close();
+            bytes+=QFileInfo(temporary).size();
+            QByteArray format;
+            {
+                QImageReader probe(temporary);
+                probe.setDecideFormatFromContent(true);
+                format=probe.format().toLower();
+                const QSize size=probe.size();
+                if (!formats.contains(format) || !probe.canRead() || !size.isValid() ||
+                    qint64(size.width())*size.height()>64000000) {
+                    fail(QStringLiteral("tools.error.book_image_page"),{i+1});return;
+                }
+            }
+            const QString generated=QStringLiteral("photo-%1.%2").arg(i+1,6,10,QLatin1Char('0')).arg(QString::fromLatin1(format));
+            const QString path=stage->filePath(generated);
+            if (!QFile::rename(temporary,path)) {fail(QStringLiteral("book.error.save"));return;}
+            // SAF document identifiers can contain private path information.
+            // Use a generated selection-order name instead of persisting the URI.
+            names.insert(path,generated);
+            paths.append(path);
+        }
+        const QVariantList result=inspectBookImages(paths,cancelled,names);
+        if (cancelled()) {done(QStringLiteral("book.done.paused"));return;}
+        if (result.isEmpty()) return;
+        QMetaObject::invokeMethod(this,[this,stage,paths,names,result] {
+            if (m_cancelBook.load()) {done(QStringLiteral("book.done.paused"));return;}
+            m_archiveReview=stage;
+            m_archiveReviewImages=paths;
+            m_archiveReviewNames=names;
+            emit bookImagesReady(result);
+        },Qt::QueuedConnection);
     });
 }
 bool PdfToolsService::startInspectBookFolder(const QString &folder) {
@@ -1159,7 +1233,9 @@ bool PdfToolsService::startInspectBookZip(const QString &archive) {
     discardBookZipReview();
     m_cancelBook.store(false);
     return beginAsync(QStringLiteral("bookOcr"), [this, archive] {
-        const QString local = archive.trimmed().isEmpty() ? QString() : normalizePath(archive);
+        QTemporaryDir sourceStage;
+        const QString local=contentUri(archive)?stageContentArchive(archive,sourceStage,[this]{return m_cancelBook.load();}):
+            (archive.trimmed().isEmpty()?QString():normalizePath(archive));
         const auto stage = std::make_shared<QTemporaryDir>();
         if (!stage->isValid()) { fail(QStringLiteral("tools.error.temp")); return; }
         QStringList images;
@@ -1240,6 +1316,7 @@ bool PdfToolsService::bookFromImages(const QStringList &images, const QString &f
 }
 bool PdfToolsService::startBookFromImages(const QStringList &images, const QString &folder, bool clean, int spreadOrder, const QString &languages, int dpi, bool autoCrop, bool autoOrientation, const QVariantMap &scanProfile) {
     if (busy()) return false;
+    if (m_archiveReview) return startBookFromReviewedZip(images,folder,clean,spreadOrder,languages,dpi,autoCrop,autoOrientation,scanProfile);
     m_cancelBook.store(false);
     return beginAsync(QStringLiteral("bookOcr"), [this, images, folder, clean, spreadOrder, languages, dpi, autoCrop, autoOrientation, scanProfile] {
         bookFromImages(images, folder, clean, spreadOrder, languages, dpi, autoCrop,{},autoOrientation,scanProfile);
@@ -1250,7 +1327,9 @@ bool PdfToolsService::startBookFromZip(const QString &archive, const QString &fo
     m_cancelBook.store(false);
     return beginAsync(QStringLiteral("bookOcr"), [this, archive, folder, clean, spreadOrder, languages, dpi, autoCrop,autoOrientation,scanProfile] {
         if (m_tesseract.isEmpty()) { fail(QStringLiteral("tools.error.tesseract_missing")); return; }
-        const QString local = archive.trimmed().isEmpty() ? QString() : normalizePath(archive);
+        QTemporaryDir sourceStage;
+        const QString local=contentUri(archive)?stageContentArchive(archive,sourceStage,[this]{return m_cancelBook.load();}):
+            (archive.trimmed().isEmpty()?QString():normalizePath(archive));
         QTemporaryDir temporary;
         if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return; }
         QStringList images;
@@ -1462,7 +1541,9 @@ bool PdfToolsService::appendBookZip(const QString &folderPath, const QString &ar
     if (!stage.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
     QStringList images;
     QHash<QString,QString> names;
-    if (!BookArchive::extractImages(normalizePath(archive),stage.path(),images,
+    QTemporaryDir sourceStage;
+    const QString local=contentUri(archive)?stageContentArchive(archive,sourceStage,[this]{return m_cancelBook.load();}):normalizePath(archive);
+    if (!BookArchive::extractImages(local,stage.path(),images,
             [this] { return m_cancelBook.load(); }, &names)) {
         if (m_cancelBook.load()) {
             emit bookReady(folder,project.value(QStringLiteral("pageCount")).toInt());
@@ -1496,6 +1577,7 @@ bool PdfToolsService::startAppendBookReviewedZip(const QString &folder, const QS
 }
 bool PdfToolsService::startAppendBookImages(const QString &folder, const QStringList &images, int spreadOrder) {
     if (busy()) return false;
+    if (m_archiveReview) return startAppendBookReviewedZip(folder,images,spreadOrder);
     m_cancelBook.store(false);
     return beginAsync(QStringLiteral("bookOcr"), [this, folder, images, spreadOrder] {
         if (!appendBookImages(folder, images, spreadOrder)) {

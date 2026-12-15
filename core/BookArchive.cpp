@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QImageReader>
 #include <QImage>
 #include <QLocale>
@@ -115,6 +116,28 @@ bool safeName(const QString &name) {
 }
 
 namespace BookArchive {
+bool copyBounded(QIODevice &source,const QString &destination,qint64 limit,
+                 const std::function<bool()> &cancelled) {
+    if (!source.isReadable() || limit<=0 || QFileInfo(destination).exists() ||
+        QFileInfo(destination).isSymLink() || (cancelled && cancelled())) return false;
+    QSaveFile output(destination);
+    output.setDirectWriteFallback(false);
+    if (!output.open(QIODevice::WriteOnly)) return false;
+    QByteArray buffer(256*1024,'\0');
+    qint64 total=0;
+    for (;;) {
+        if (cancelled && cancelled()) return false;
+        const qint64 n=source.read(buffer.data(),buffer.size());
+        if (n<0 || n>limit-total) return false;
+        if (!n) {
+            if (!source.atEnd()) return false;
+            break;
+        }
+        if (output.write(buffer.constData(),n)!=n) return false;
+        total+=n;
+    }
+    return total>0 && !(cancelled && cancelled()) && output.commit();
+}
 bool extractImages(const QString &archive, const QString &destination, QStringList &images,
                    const std::function<bool()> &cancelled, QHash<QString, QString> *entryNames) {
     images.clear();

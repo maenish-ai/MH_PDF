@@ -525,3 +525,10 @@ Native smoke covers every invalid field and an all-options record; independent D
 - CI 49549790939 stopped before builds: Arabic localization audit rejected the untranslated ZIP label in the append menu. Translate the label; keep the audit unchanged. Verify catalog parity and absence of disallowed Latin UI words against the same expression in this change.
 - Shared bounded UTF-16 remapper preserves formatting in unchanged prefix/suffix ranges and shifts offsets after insertions/deletions. Changed/ambiguous spans are removed with feedback; replacement preview reports lost formatting and keep-layout policy protects it. Explicitly reset inline editor state when switching regions. Add native remapping cases. This is conservative range mapping, not general semantic style transfer.
 - Add independent OCR scoring unit tests to the existing source CI gate; native and full CI results pending. No structural PDF or Android OCR acceptance claim.
+
+
+## Android content URI book input staging
+
+- Recognize user-selected content URIs for individual images and ZIP files using the platform QFile provider, then stream bounded copies into private temporary staging. Reject duplicate URIs, unknown image formats, oversized dimensions/streams, empty or unreadable files. Use generated selection-order names rather than persisting opaque document identifiers. Reuse staged selection validation, existing image review and append/new-book paths, with temporary ownership retained through import. Cancel or failed review releases staging. Local desktop file selection remains direct.
+- Shared atomic bounded stream helper rejects existing destinations, cancellation, empty input and byte-limit overruns. Native smoke exercises copy, refusal, cancellation, cleanup and byte identity. This does not implement Android camera acquisition, SAF folder trees/destination exports or a bundled Android OCR engine; actual content-provider behavior requires device testing.
+- Previous CI 49550164244 passed source audit; Windows and Android jobs in progress at development time. Native results for this revision pending.

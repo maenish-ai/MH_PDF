@@ -1,4 +1,5 @@
 #include <QByteArray>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QDebug>
@@ -215,6 +216,22 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
 {
     QTemporaryDir dir;
     if (!dir.isValid()) return false;
+    // Exercise staging without platform-specific content providers.
+    QByteArray bytes("bounded test");
+    QBuffer stream(&bytes);
+    const QString copy=dir.filePath(QStringLiteral("staged.bin"));
+    const QString rejected=dir.filePath(QStringLiteral("rejected.bin"));
+    if (!stream.open(QIODevice::ReadOnly) ||
+        !BookArchive::copyBounded(stream,copy,bytes.size()) ||
+        !stream.seek(0) || BookArchive::copyBounded(stream,copy,bytes.size()) ||
+        !stream.seek(0) || BookArchive::copyBounded(stream,rejected,bytes.size()-1) ||
+        QFileInfo::exists(rejected) ||
+        !stream.seek(0) || BookArchive::copyBounded(stream,rejected,bytes.size(),[]{return true;}) ||
+        QFileInfo::exists(rejected)) return false;
+    QFile copied(copy);
+    if (!copied.open(QIODevice::ReadOnly) || copied.readAll()!=bytes) return false;
+    copied.close();
+    if (!QFile::remove(copy)) return false;
     QStringList images;
     // Reverse input order intentionally; numeric sorting must restore page 1..1000.
     for (int i = 1000; i >= 1; --i) {
