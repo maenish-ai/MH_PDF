@@ -367,6 +367,24 @@ bool valid(const QJsonArray &regions) {
         }
         if (item.contains(QStringLiteral("inferred")) &&
             (kind != QStringLiteral("table") || !item.value(QStringLiteral("inferred")).isBool())) return false;
+        if (item.contains(QStringLiteral("tableStyle"))) {
+            if (kind != QStringLiteral("table") || !item.value(QStringLiteral("tableStyle")).isObject()) return false;
+            const QJsonObject style = item.value(QStringLiteral("tableStyle")).toObject();
+            for (auto it=style.begin(); it!=style.end(); ++it) {
+                const QString key=it.key();
+                const QJsonValue v=it.value();
+                if (key==QStringLiteral("header") || key==QStringLiteral("borders")) {
+                    if (!v.isBool()) return false;
+                } else if (key==QStringLiteral("direction")) {
+                    if (v.toString()!=QStringLiteral("rtl") && v.toString()!=QStringLiteral("ltr")) return false;
+                } else if (key==QStringLiteral("alignment")) {
+                    if (v.toString()!=QStringLiteral("left") && v.toString()!=QStringLiteral("center") &&
+                        v.toString()!=QStringLiteral("right")) return false;
+                } else if (key==QStringLiteral("padding")) {
+                    if (!v.isDouble() || v.toDouble()<0 || v.toDouble()>12 || v.toDouble()!=v.toInt()) return false;
+                } else return false;
+            }
+        }
         if (kind == QStringLiteral("table")) {
             const QJsonArray rows = item.value(QStringLiteral("rows")).toArray();
             if (rows.isEmpty() || rows.size() > 40) return false;

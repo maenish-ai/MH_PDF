@@ -284,17 +284,32 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
     xml.writeEndElement();
     xml.writeEndElement();
 }
-void writeTable(QXmlStreamWriter &xml, const QJsonArray &rows, int contentWidth) {
+void writeTable(QXmlStreamWriter &xml, const QJsonArray &rows, int contentWidth, const QJsonObject &style) {
     xml.writeStartElement(QStringLiteral("w:tbl"));
     xml.writeStartElement(QStringLiteral("w:tblPr"));
+    if (style.value(QStringLiteral("direction")).toString()==QStringLiteral("rtl"))
+        xml.writeEmptyElement(QStringLiteral("w:bidiVisual"));
+    if (style.contains(QStringLiteral("alignment"))) {
+        xml.writeEmptyElement(QStringLiteral("w:jc"));
+        xml.writeAttribute(QStringLiteral("w:val"),style.value(QStringLiteral("alignment")).toString());
+    }
     xml.writeStartElement(QStringLiteral("w:tblBorders"));
     for (const QString &edge : {QStringLiteral("top"), QStringLiteral("left"), QStringLiteral("bottom"),
          QStringLiteral("right"), QStringLiteral("insideH"), QStringLiteral("insideV")}) {
         xml.writeEmptyElement(QStringLiteral("w:") + edge);
-        xml.writeAttribute(QStringLiteral("w:val"), QStringLiteral("single"));
+        xml.writeAttribute(QStringLiteral("w:val"), style.value(QStringLiteral("borders")).toBool(true) ? QStringLiteral("single") : QStringLiteral("nil"));
         xml.writeAttribute(QStringLiteral("w:sz"), QStringLiteral("4"));
     }
     xml.writeEndElement();
+    if (style.contains(QStringLiteral("padding"))) {
+        xml.writeStartElement(QStringLiteral("w:tblCellMar"));
+        for (const QString &side : {QStringLiteral("top"),QStringLiteral("left"),QStringLiteral("bottom"),QStringLiteral("right")}) {
+            xml.writeEmptyElement(QStringLiteral("w:")+side);
+            xml.writeAttribute(QStringLiteral("w:w"),QString::number(style.value(QStringLiteral("padding")).toInt()*20));
+            xml.writeAttribute(QStringLiteral("w:type"),QStringLiteral("dxa"));
+        }
+        xml.writeEndElement();
+    }
     xml.writeEndElement();
     xml.writeStartElement(QStringLiteral("w:tblGrid"));
     const int columns = int(rows.first().toArray().size());
@@ -303,11 +318,18 @@ void writeTable(QXmlStreamWriter &xml, const QJsonArray &rows, int contentWidth)
         xml.writeAttribute(QStringLiteral("w:w"), QString::number(contentWidth / columns));
     }
     xml.writeEndElement();
-    for (const QJsonValue &row : rows) {
+    for (qsizetype r=0;r<rows.size();++r) {
+        const QJsonArray row=rows.at(r).toArray();
+        const bool header=r==0 && style.value(QStringLiteral("header")).toBool();
         xml.writeStartElement(QStringLiteral("w:tr"));
-        for (const QJsonValue &cell : row.toArray()) {
+        if (header) {
+            xml.writeStartElement(QStringLiteral("w:trPr"));
+            xml.writeEmptyElement(QStringLiteral("w:tblHeader"));
+            xml.writeEndElement();
+        }
+        for (const QJsonValue &cell : row) {
             xml.writeStartElement(QStringLiteral("w:tc"));
-            writeParagraph(xml, cell.toString());
+            writeParagraph(xml,cell.toString(),header ? QJsonObject{{QStringLiteral("size"),11},{QStringLiteral("bold"),true}} : QJsonObject());
             xml.writeEndElement();
         }
         xml.writeEndElement();
@@ -385,7 +407,7 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const Expo
                 const int i = item.value(QStringLiteral("figureIndex")).toInt();
                 writeDocxFigure(xml, i, figures.at(i), settings);
             } else if (type == QStringLiteral("table"))
-                writeTable(xml, item.value(QStringLiteral("rows")).toArray(), twips(settings.paperMm.width() - 2 * settings.margin));
+                writeTable(xml, item.value(QStringLiteral("rows")).toArray(), twips(settings.paperMm.width() - 2 * settings.margin),item.value(QStringLiteral("tableStyle")).toObject());
             else
                 writeParagraph(xml, item.value(QStringLiteral("text")).toString(), effectiveStyle(item), headingLevel(item));
         }
@@ -394,6 +416,8 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const Expo
     xml.writeEmptyElement(QStringLiteral("w:pgSz"));
     xml.writeAttribute(QStringLiteral("w:w"), QString::number(twips(settings.paperMm.width())));
     xml.writeAttribute(QStringLiteral("w:h"), QString::number(twips(settings.paperMm.height())));
+    if (settings.paperMm.width()>settings.paperMm.height())
+        xml.writeAttribute(QStringLiteral("w:orient"),QStringLiteral("landscape"));
     xml.writeEmptyElement(QStringLiteral("w:pgMar"));
     for (const QString &side : {QStringLiteral("top"), QStringLiteral("right"), QStringLiteral("bottom"), QStringLiteral("left")})
         xml.writeAttribute(QStringLiteral("w:") + side, QString::number(twips(settings.margin)));
@@ -548,11 +572,35 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
                 xml.writeAttribute(QStringLiteral("src"), epub ? figureName(i) :
                     QStringLiteral("data:image/png;base64,") + QString::fromLatin1(figures.at(i).png.toBase64()));
             } else if (type == QStringLiteral("table")) {
+                const QJsonObject style=item.value(QStringLiteral("tableStyle")).toObject();
+                const QJsonArray rows=item.value(QStringLiteral("rows")).toArray();
+                const bool header=style.value(QStringLiteral("header")).toBool();
+                const bool bordered=style.value(QStringLiteral("borders")).toBool(true);
+                const QString alignment=style.value(QStringLiteral("alignment")).toString();
                 xml.writeStartElement(QStringLiteral("table"));
-                xml.writeStartElement(QStringLiteral("tbody"));
-                for (const QJsonValue &row : item.value(QStringLiteral("rows")).toArray()) {
+                if (style.contains(QStringLiteral("direction"))) xml.writeAttribute(QStringLiteral("dir"),style.value(QStringLiteral("direction")).toString());
+                if (!alignment.isEmpty()) {
+                    QString css=QStringLiteral("width:auto;");
+                    if (alignment==QStringLiteral("center")) css+=QStringLiteral("margin-left:auto;margin-right:auto;");
+                    else if (alignment==QStringLiteral("right")) css+=QStringLiteral("margin-left:auto;margin-right:0;");
+                    else css+=QStringLiteral("margin-left:0;margin-right:auto;");
+                    xml.writeAttribute(QStringLiteral("style"),css);
+                }
+                for (qsizetype r=0;r<rows.size();++r) {
+                    if (r==0) xml.writeStartElement(header ? QStringLiteral("thead") : QStringLiteral("tbody"));
+                    if (r==1 && header) { xml.writeEndElement(); xml.writeStartElement(QStringLiteral("tbody")); }
                     xml.writeStartElement(QStringLiteral("tr"));
-                    for (const QJsonValue &cell : row.toArray()) textElement(QStringLiteral("td"), cell.toString());
+                    for (const QJsonValue &cell:rows.at(r).toArray()) {
+                        xml.writeStartElement(header && r==0 ? QStringLiteral("th") : QStringLiteral("td"));
+                        xml.writeAttribute(QStringLiteral("dir"),cell.toString().isRightToLeft()?QStringLiteral("rtl"):QStringLiteral("ltr"));
+                        if (header && r==0) xml.writeAttribute(QStringLiteral("scope"),QStringLiteral("col"));
+                        QString css=bordered?QStringLiteral("border:1px solid #888;"):QStringLiteral("border:none;");
+                        css+=QStringLiteral("white-space:pre-wrap;overflow-wrap:break-word;");
+                        if (style.contains(QStringLiteral("padding"))) css+=QStringLiteral("padding:%1pt;").arg(style.value(QStringLiteral("padding")).toInt());
+                        xml.writeAttribute(QStringLiteral("style"),css);
+                        xml.writeCharacters(cell.toString());
+                        xml.writeEndElement();
+                    }
                     xml.writeEndElement();
                 }
                 xml.writeEndElement();
@@ -1572,6 +1620,8 @@ bool addFigure(const QString &folder, int index, const QVariantList &rect) {
     QJsonArray figures = record.value(QStringLiteral("figures")).toArray();
     if (figures.size() >= 16) return false;
     figures.append(values);
+    const QJsonObject previous=record;
+    rememberPrevious(record,previous);
     record.insert(QStringLiteral("figures"), figures);
     record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
@@ -1585,6 +1635,9 @@ bool saveFigures(const QString &folder, int index, const QVariantList &figures) 
     }
     const QString path = pagePath(folder, index, QStringLiteral("json"));
     QJsonObject record = readObject(path);
+    if (record.value(QStringLiteral("figures")).toArray()==values) return true;
+    const QJsonObject previous=record;
+    rememberPrevious(record,previous);
     record.insert(QStringLiteral("figures"), values);
     record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
@@ -1596,6 +1649,8 @@ bool removeLastFigure(const QString &folder, int index) {
     QJsonArray figures = record.value(QStringLiteral("figures")).toArray();
     if (figures.isEmpty()) return false;
     figures.removeLast();
+    const QJsonObject previous=record;
+    rememberPrevious(record,previous);
     record.insert(QStringLiteral("figures"), figures);
     record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
@@ -1607,6 +1662,7 @@ QJsonObject textSnapshot(const QJsonObject &record) {
         {QStringLiteral("originalText"), record.value(QStringLiteral("originalText"))},
         {QStringLiteral("layoutEdited"), record.value(QStringLiteral("layoutEdited"))},
         {QStringLiteral("layout"), record.value(QStringLiteral("layout"))},
+        {QStringLiteral("figures"), record.value(QStringLiteral("figures")).toArray()},
         {QStringLiteral("savedAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
 }
 void pushRevision(QJsonArray &stack, const QJsonObject &snapshot) {
@@ -1632,11 +1688,20 @@ bool stepRevision(const QString &folder, int index, bool redo) {
     if (!snapshot.value(QStringLiteral("text")).isString()) return false;
     const QJsonArray layout = snapshot.value(QStringLiteral("layout")).toArray();
     if (!BookLayout::valid(layout)) return false;
+    if (snapshot.contains(QStringLiteral("figures"))) {
+        const QJsonValue figures=snapshot.value(QStringLiteral("figures"));
+        if (!figures.isArray() || figures.toArray().size()>16) return false;
+        for (const QJsonValue &value:figures.toArray()) {
+            QRectF rect;
+            if (!value.isArray() || !figureRect(value.toArray(),rect)) return false;
+        }
+    }
     pushRevision(target, textSnapshot(record));
     source.removeLast();
     record.insert(QStringLiteral("text"), snapshot.value(QStringLiteral("text")));
     record.insert(QStringLiteral("layoutEdited"), snapshot.value(QStringLiteral("layoutEdited")).toBool());
     if (snapshot.value(QStringLiteral("layout")).isArray()) record.insert(QStringLiteral("layout"), layout);
+    if (snapshot.contains(QStringLiteral("figures"))) record.insert(QStringLiteral("figures"),snapshot.value(QStringLiteral("figures")));
     record.insert(from, source);
     record.insert(to, target);
     record.insert(QStringLiteral("reviewed"), false);
@@ -1864,7 +1929,9 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                 const QRect crop = QRectF(rect.x()*size.width(), rect.y()*size.height(),
                     rect.width()*size.width(), rect.height()*size.height()).toAlignedRect().intersected(source.rect());
                 if (crop.width() < 2 || crop.height() < 2 || figures.size() >= 1000) return false;
-                const QImage image = source.copy(crop);
+                QImage image = source.copy(crop);
+                if (settings.monochrome) image=image.convertToFormat(QImage::Format_Grayscale8);
+                if (image.isNull()) return false;
                 figurePixels += qint64(image.width()) * image.height();
                 if (figurePixels > 16000000) return false;
                 QByteArray png;
@@ -1929,14 +1996,24 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                 } else if (kind == QStringLiteral("table")) {
                     const QJsonArray rows = item.value(QStringLiteral("rows")).toArray();
                     QTextTableFormat tableFormat;
-                    tableFormat.setBorder(0.7);
-                    tableFormat.setCellPadding(4);
+                    const QJsonObject tableStyle=item.value(QStringLiteral("tableStyle")).toObject();
+                    tableFormat.setBorder(tableStyle.value(QStringLiteral("borders")).toBool(true)?0.7:0.0);
+                    tableFormat.setCellPadding(tableStyle.contains(QStringLiteral("padding"))?
+                        tableStyle.value(QStringLiteral("padding")).toInt()*96.0/72.0:4.0);
+                    tableFormat.setHeaderRowCount(tableStyle.value(QStringLiteral("header")).toBool()?1:0);
+                    if (tableStyle.contains(QStringLiteral("direction")))
+                        tableFormat.setLayoutDirection(tableStyle.value(QStringLiteral("direction")).toString()==QStringLiteral("rtl")?Qt::RightToLeft:Qt::LeftToRight);
+                    const QString tableAlign=tableStyle.value(QStringLiteral("alignment")).toString();
+                    if (!tableAlign.isEmpty()) tableFormat.setAlignment(tableAlign==QStringLiteral("center")?Qt::AlignHCenter:
+                        tableAlign==QStringLiteral("right")?Qt::AlignRight:Qt::AlignLeft);
                     QTextTable *table = cursor.insertTable(int(rows.size()), int(rows.first().toArray().size()), tableFormat);
                     for (int r = 0; r < rows.size(); ++r) {
                         const QJsonArray cells = rows.at(r).toArray();
                         for (int c = 0; c < cells.size(); ++c) {
                             QTextCursor cellCursor = table->cellAt(r, c).firstCursorPosition();
-                            cellCursor.insertText(cells.at(c).toString());
+                            QTextCharFormat cellStyle;
+                            if (r==0 && tableStyle.value(QStringLiteral("header")).toBool()) cellStyle.setFontWeight(QFont::Bold);
+                            cellCursor.insertText(cells.at(c).toString(),cellStyle);
                         }
                     }
                     cursor.movePosition(QTextCursor::End);

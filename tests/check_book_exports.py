@@ -30,6 +30,11 @@ with zipfile.ZipFile(root / "editable.docx") as docx:
     assert rpr.find(w + "strike") is not None
     assert rpr.find(w + "shd").get(w + "fill") == "FFF59D"
     assert rpr.find(w + "spacing").get(w + "val") == "20"
+    table = document.find(".//" + w + "tbl")
+    assert table.find(".//" + w + "tblHeader") is not None
+    assert table.find(".//" + w + "bidiVisual") is not None
+    assert table.find(".//" + w + "tblBorders/" + w + "top").get(w + "val") == "nil"
+    assert table.find(".//" + w + "tblCellMar/" + w + "left").get(w + "w") == "100"
 dc = "{http://purl.org/dc/elements/1.1/}"
 with zipfile.ZipFile(root / "editable.docx") as z:
     core = ET.fromstring(z.read("docProps/core.xml"))
@@ -40,11 +45,18 @@ with zipfile.ZipFile(root / "clean-print.docx") as z:
     clean = ET.fromstring(z.read("word/document.xml"))
     pg = clean.find(".//" + w + "pgSz")
     assert int(pg.get(w + "w")) > int(pg.get(w + "h"))
+    assert pg.get(w + "orient") == "landscape"
     assert clean.find(".//" + w + "shd") is None
 html = ET.parse(root / "editable.html").getroot()
 assert html.find(".//" + xhtml + "title").text == "MaenPDF & test book"
 assert edited in "".join(html.itertext())
-assert len(list(html.iter(xhtml + "td"))) == 4
+assert len(list(html.iter(xhtml + "td"))) == 2
+assert len(list(html.iter(xhtml + "th"))) == 2
+table = html.find(".//" + xhtml + "table")
+assert table.get("dir") == "rtl" and "margin-left:auto" in table.get("style")
+assert table.find(".//" + xhtml + "th").get("scope") == "col"
+assert "border:none" in table.find(".//" + xhtml + "td").get("style")
+assert "padding:5pt" in table.find(".//" + xhtml + "td").get("style")
 styled = next(p for p in html.iter(xhtml + "p") if edited in "".join(p.itertext()))
 assert "font-size:18pt" in styled.attrib["style"]
 assert "text-align:center" in styled.attrib["style"]
@@ -66,7 +78,8 @@ with zipfile.ZipFile(root / "editable.epub") as epub:
     assert metadata.find(".//" + dc + "creator").text == "Test author"
     book = ET.fromstring(epub.read("OEBPS/book.xhtml"))
     assert edited in "".join(book.itertext())
-    assert len(list(book.iter(xhtml + "td"))) == 4
+    assert len(list(book.iter(xhtml + "td"))) == 2
+    assert len(list(book.iter(xhtml + "th"))) == 2
 with zipfile.ZipFile(root / "editable.odt") as odt:
     assert odt.testzip() is None
     assert odt.read("mimetype") == b"application/vnd.oasis.opendocument.text"

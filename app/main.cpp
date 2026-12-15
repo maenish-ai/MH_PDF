@@ -716,7 +716,19 @@ int main(int argc, char *argv[])
             !tools.restoreBookRevision(folder, 0) ||
             tools.bookPage(folder, 0).value(QStringLiteral("text")).toString() != edited) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_SAVE_TABLE"));
-        if (!tools.saveBookLayout(folder, 1, detected.toVariantList())) return EXIT_FAILURE;
+        QJsonArray styledTable=detected;
+        QJsonObject tableRegion=styledTable.first().toObject();
+        const QJsonObject tableStyle{{QStringLiteral("header"),true},{QStringLiteral("borders"),false},
+            {QStringLiteral("direction"),QStringLiteral("rtl")},{QStringLiteral("alignment"),QStringLiteral("center")},
+            {QStringLiteral("padding"),5}};
+        tableRegion.insert(QStringLiteral("tableStyle"),tableStyle);
+        styledTable.replace(0,tableRegion);
+        QJsonObject badTable=tableRegion;
+        QJsonObject badTableStyle=tableStyle;
+        badTableStyle.insert(QStringLiteral("padding"),13);
+        badTable.insert(QStringLiteral("tableStyle"),badTableStyle);
+        if (BookLayout::valid(QJsonArray{badTable}) ||
+            !tools.saveBookLayout(folder,1,styledTable.toVariantList())) return EXIT_FAILURE;
         QJsonArray formatted = BookLayout::plain(edited);
         QJsonObject paragraph = formatted.first().toObject();
         paragraph.insert(QStringLiteral("style"), QJsonObject{
@@ -821,6 +833,10 @@ int main(int argc, char *argv[])
             tools.saveBookFigures(folder,0,{QVariant(QVariantList{0.9,0.9,0.5,0.5})}) ||
             tools.bookPage(folder,0).value(QStringLiteral("figures")).toList() != reordered ||
             !tools.saveBookFigures(folder,0,{QVariant(firstCrop)})) return EXIT_FAILURE;
+        if (!tools.restoreBookRevision(folder,0) ||
+            tools.bookPage(folder,0).value(QStringLiteral("figures")).toList()!=reordered ||
+            !tools.redoBookRevision(folder,0) ||
+            tools.bookPage(folder,0).value(QStringLiteral("figures")).toList()!=QVariantList{QVariant(firstCrop)}) return EXIT_FAILURE;
         for (const QString &format : {QStringLiteral("docx"), QStringLiteral("html"), QStringLiteral("epub"),
                                      QStringLiteral("odt"), QStringLiteral("pdf")})
             if (!tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("illustrated.") + format), format))

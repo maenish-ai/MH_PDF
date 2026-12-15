@@ -2200,6 +2200,7 @@ ApplicationWindow {
     Dialog {
         id: bookLayoutDlg
         property var advancedStyle: ({})
+        property var tableOptions: ({})
         property var regions: []
         property int selectedRegion: -1
         property bool changing: false
@@ -2240,6 +2241,7 @@ ApplicationWindow {
                 var cells = []
                 for (var r = 0; r < rows.length; ++r) cells.push(rows[r].split("\t"))
                 region.rows = cells
+                region.tableStyle = JSON.parse(JSON.stringify(tableOptions))
             }
             regions[selectedRegion] = region
         }
@@ -2254,6 +2256,7 @@ ApplicationWindow {
                 for (var r = 0; r < region.rows.length; ++r) lines.push(region.rows[r].join("\t"))
                 regionText.text = lines.join("\n")
                 kindBox.currentIndex = 3
+                tableOptions = JSON.parse(JSON.stringify(region.tableStyle || {}))
             } else {
                 kindBox.currentIndex = region.type === "heading" ? 1 : region.type === "list" ? 2 : 0
                 regionText.text = region.text
@@ -2271,6 +2274,26 @@ ApplicationWindow {
                 regionAlign.currentIndex = Math.max(0, regionAlign.indexOfValue(style.alignment || "auto"))
             }
             changing = false
+        }
+        function tableCells() {
+            var rows=regionText.text.split("\n").map(function(line) { return line.split("\t") })
+            if (!rows.length || !rows[0].length) return []
+            for (var r=0;r<rows.length;++r) if (rows[r].length!==rows[0].length) return []
+            return rows
+        }
+        function resizeTable(axis, delta) {
+            var cells=tableCells()
+            if (!cells.length) return
+            if (axis==="row") {
+                if (delta>0 && cells.length<40) cells.push(Array(cells[0].length).fill(""))
+                else if (delta<0 && cells.length>1 && cells[cells.length-1].every(function(s){return s===""})) cells.pop()
+                else return
+            } else {
+                if (delta>0 && cells[0].length<24) cells.forEach(function(r){r.push("")})
+                else if (delta<0 && cells[0].length>1 && cells.every(function(r){return r[r.length-1]===""})) cells.forEach(function(r){r.pop()})
+                else return
+            }
+            regionText.text=cells.map(function(r){return r.join("\t")}).join("\n")
         }
         function changeRegions(rows, index) {
             selectedRegion = -1
@@ -2415,6 +2438,22 @@ ApplicationWindow {
                 onClicked: bookAdvancedStyleDlg.open()
             }
             Label { text: tx("book.table_hint"); visible: kindBox.currentIndex === 3; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Flow {
+                Layout.fillWidth: true
+                visible: kindBox.currentIndex===3
+                spacing: 5
+                Button { text: tx("book.table_add_row"); onClicked: bookLayoutDlg.resizeTable("row",1) }
+                Button { text: tx("book.table_add_column"); onClicked: bookLayoutDlg.resizeTable("column",1) }
+                Button { text: tx("book.table_remove_row"); onClicked: bookLayoutDlg.resizeTable("row",-1) }
+                Button { text: tx("book.table_remove_column"); onClicked: bookLayoutDlg.resizeTable("column",-1) }
+                Button { text: tx("book.table_options"); onClicked: bookTableOptionsDlg.open() }
+            }
+            Label {
+                visible: kindBox.currentIndex===3
+                text: tx("book.table_resize_note")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
             ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -2434,6 +2473,39 @@ ApplicationWindow {
                 }
             }
             Button { text: tx("dialog.cancel"); onClicked: bookLayoutDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookTableOptionsDlg
+        title: tx("book.table_options")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            var s=bookLayoutDlg.tableOptions
+            tableHeader.checked=!!s.header
+            tableBorders.checked=s.borders===undefined || s.borders
+            tableDirection.currentIndex=s.direction==="rtl"?1:0
+            tableAlignment.currentIndex=s.alignment==="right"?2:s.alignment==="center"?1:0
+            tablePadding.value=s.padding===undefined?3:s.padding
+        }
+        onAccepted: bookLayoutDlg.tableOptions={
+            header:tableHeader.checked,borders:tableBorders.checked,
+            direction:tableDirection.currentIndex===1?"rtl":"ltr",
+            alignment:["left","center","right"][tableAlignment.currentIndex],
+            padding:tablePadding.value
+        }
+        ColumnLayout {
+            CheckBox { id:tableHeader; text:tx("book.table_header") }
+            CheckBox { id:tableBorders; text:tx("book.table_borders") }
+            Label { text:tx("book.style_direction") }
+            ComboBox { id:tableDirection; model:[tx("book.style_ltr"),tx("book.style_rtl")]; Layout.fillWidth:true }
+            Label { text:tx("book.table_alignment") }
+            ComboBox { id:tableAlignment; model:[tx("book.style_left"),tx("book.style_center"),tx("book.style_right")]; Layout.fillWidth:true }
+            RowLayout {
+                Label { text:tx("book.table_padding") }
+                SpinBox { id:tablePadding; from:0; to:12; editable:true }
+            }
         }
     }
     Dialog {
