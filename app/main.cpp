@@ -493,6 +493,24 @@ int main(int argc, char *argv[])
             qGray(bent.pixel(100,100)) != 255 || !BookProject::flattenBow(bent,9).isNull()) return EXIT_FAILURE;
         for (int x = 0; x < bent.width(); x += 10)
             if (qGray(flattened.pixel(x,100)) > 40) return EXIT_FAILURE;
+        // Several rows of consistent symmetric bow, not a single line.
+        QImage bowedRows(400,400,QImage::Format_RGB32);
+        bowedRows.fill(Qt::white);
+        for (int x=40;x<360;++x) {
+            const double t=2.0*x/399-1.0;
+            const double d=(1-t*t)*399*0.05;
+            for (int center:{65,120,180,240,300,340}) {
+                const double weight=center<=199.5 ? center/199.5 : (399-center)/199.5;
+                const int y=qRound(center+d*weight);
+                for (int dy=-1;dy<=1;++dy) bowedRows.setPixel(x,y+dy,qRgb(0,0,0));
+            }
+        }
+        const int bowEstimate=BookProject::suggestBow(bowedRows);
+        if (bowEstimate<3 || bowEstimate>7) return EXIT_FAILURE;
+        QImage blankBow(400,400,QImage::Format_RGB32);
+        blankBow.fill(Qt::white);
+        if (BookProject::suggestBow(blankBow)!=0 ||
+            BookProject::suggestBow(BookProject::flattenBow(bowedRows,bowEstimate))!=0) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_ENHANCEMENT"));
         QImage noisy(160, 120, QImage::Format_Grayscale8);
         noisy.fill(220);

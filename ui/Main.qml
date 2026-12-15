@@ -2084,6 +2084,7 @@ ApplicationWindow {
                     width: bookReviewList.width
                     text: (modelData.index + 1) + " — " + (!modelData.processed ? tx("book.not_processed") :
                           modelData.orientationReview ? tx("book.orientation_review") :
+                          modelData.bowReview ? tx("book.bow_review") :
                           modelData.cropped ? tx("book.auto_crop_review") :
                           modelData.empty ? tx("book.review_empty") :
                           modelData.inferredTable ? tx("book.review_inferred_table") : tx("book.low", [modelData.low]))
@@ -2139,9 +2140,11 @@ ApplicationWindow {
             Label { text: tx("book.enhance_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             Label { text: tx("book.bow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             RowLayout {
-                CheckBox { id: keepBookBow; text: tx("book.ocr_keep"); checked: true }
-                SpinBox { id: bookBow; from: -8; to: 8; value: 0; editable: true; enabled: !keepBookBow.checked }
+                CheckBox { id: keepBookBow; text: tx("book.ocr_keep"); checked: true; enabled: !autoBookBow.checked }
+                SpinBox { id: bookBow; from: -8; to: 8; value: 0; editable: true; enabled: !keepBookBow.checked && !autoBookBow.checked }
             }
+            CheckBox { id: autoBookBow; text: tx("book.bow_auto"); checked: false }
+            Label { text: tx("book.bow_auto_note"); visible: autoBookBow.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             CheckBox { id: bookResetCrop; text: tx("book.reset_crop"); Layout.fillWidth: true }
         }
         onOpened: {
@@ -2151,13 +2154,14 @@ ApplicationWindow {
             bookResetCrop.checked = false
             bookEnhance.currentIndex = 0
             keepBookBow.checked = true
+            autoBookBow.checked = false
             bookBow.value = bookEditorDlg.pageData.bow || 0
         }
         onAccepted: {
             var modes = [0, 3, 6, 11]
             var rotations = [-1, 0, 90, 180, 270, -2]
             if (bookEditorDlg.savePage() && requireProvider("tesseract") &&
-                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1, keepBookBow.checked ? 999 : bookBow.value, bookPageLanguage.currentValue))
+                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1, autoBookBow.checked ? 998 : (keepBookBow.checked ? 999 : bookBow.value), bookPageLanguage.currentValue))
                 bookEditorDlg.close()
         }
     }
@@ -2639,6 +2643,7 @@ ApplicationWindow {
             Label { text: tx("book.note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.auto_crop_review"); visible: !!bookEditorDlg.pageData.autoCropApplied && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.orientation_review"); visible: !!bookEditorDlg.pageData.orientationReview && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.bow_review"); visible: !!bookEditorDlg.pageData.bowReview && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label {
                 visible: bookEditorDlg.pageData.meanConfidence !== undefined
                 text: tx("book.ocr_stats", [Math.round(bookEditorDlg.pageData.meanConfidence || 0),

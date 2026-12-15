@@ -1243,6 +1243,59 @@ QImage rotateScan(const QImage &source, int degrees) {
     if (degrees == 0) return source;
     return source.transformed(QTransform().rotate(degrees), Qt::FastTransformation);
 }
+int suggestBow(const QImage &source) {
+    if (source.isNull() || source.width() < 100 || source.height() < 100) return 0;
+    const QImage sample = source.scaled(480,480,Qt::KeepAspectRatio,Qt::SmoothTransformation)
+        .convertToFormat(QImage::Format_Grayscale8);
+    const int w = sample.width(), h = sample.height();
+    if (w < 100 || h < 100) return 0;
+    // Test the inverse of the existing monotonic bow transform using a
+    // bounded preview. Require ink across the width and multiple text bands.
+    const double mid = (h-1)*0.5;
+    QList<QPoint> ink;
+    int thirds[3]{}, bands[4]{};
+    for (int y=h/10; y<h-h/10; ++y) {
+        const uchar *row=sample.constScanLine(y);
+        for (int x=w/10; x<w-w/10; ++x) {
+            if (row[x]>=105) continue;
+            ink.append(QPoint(x,y));
+            ++thirds[qMin(2,x*3/w)];
+            ++bands[qMin(3,y*4/h)];
+        }
+    }
+    if (ink.size()<300 || ink.size()>qint64(w)*h/5) return 0;
+    for (int count:thirds) if (count<ink.size()/10) return 0;
+    int occupied=0;
+    for (int count:bands) if (count>=ink.size()/10) ++occupied;
+    if (occupied<3) return 0;
+    double scores[17]{};
+    for (int percent=-8; percent<=8; ++percent) {
+        QVector<double> projection(h,0.0);
+        QVector<double> offsets(w,0.0);
+        for (int x=0;x<w;++x) {
+            const double t=2.0*x/(w-1)-1.0;
+            offsets[x]=(1.0-t*t)*(h-1)*percent/100.0;
+        }
+        for (const QPoint &p:ink) {
+            const double d=offsets[p.x()];
+            const double y=p.y()<=mid+d ? p.y()/(1.0+d/mid) :
+                (p.y()-2.0*d)/(1.0-d/mid);
+            const double bounded=qBound(0.0,y,double(h-1));
+            const int row=int(bounded);
+            const double f=bounded-row;
+            projection[row]+=1.0-f;
+            if (row+1<h) projection[row+1]+=f;
+        }
+        for (double v:projection) scores[percent+8]+=v*v;
+    }
+    int best=0;
+    for (int p=-8;p<=8;++p) if (scores[p+8]>scores[best+8]) best=p;
+    if (qAbs(best)<2 || qAbs(best)==8 || scores[best+8]<scores[8]*1.30) return 0;
+    // Reject competing corrections separated by more than two percentage points.
+    for (int p=-8;p<=8;++p)
+        if (qAbs(p-best)>2 && scores[p+8]>scores[best+8]*0.91) return 0;
+    return best;
+}
 QImage flattenBow(const QImage &source, int percent) {
     if (source.isNull() || percent < -8 || percent > 8) return {};
     if (percent == 0) return source;
@@ -1655,14 +1708,16 @@ QVariantList reviewQueue(const QString &folder) {
         const bool empty = processed && record.value(QStringLiteral("text")).toString().trimmed().isEmpty();
         const bool cropped = processed && record.value(QStringLiteral("autoCropApplied")).toBool();
         const bool orientationReview=processed && record.value(QStringLiteral("orientationReview")).toBool();
+        const bool bowReview=processed && record.value(QStringLiteral("bowReview")).toBool();
         bool inferredTable = false;
         if (processed)
             for (const QJsonValue &region : record.value(QStringLiteral("layout")).toArray())
                 if (region.toObject().value(QStringLiteral("inferred")).toBool()) inferredTable = true;
-        if (!processed || (!reviewed && (low > 0 || empty || cropped || inferredTable || orientationReview)))
+        if (!processed || (!reviewed && (low > 0 || empty || cropped || inferredTable || orientationReview || bowReview)))
             result.append(QVariantMap{{QStringLiteral("index"), i}, {QStringLiteral("processed"), processed},
                 {QStringLiteral("low"), low}, {QStringLiteral("empty"), empty}, {QStringLiteral("cropped"), cropped},
-                {QStringLiteral("inferredTable"), inferredTable},{QStringLiteral("orientationReview"),orientationReview}});
+                {QStringLiteral("inferredTable"), inferredTable},{QStringLiteral("orientationReview"),orientationReview},
+                {QStringLiteral("bowReview"),bowReview}});
     }
     return result;
 }

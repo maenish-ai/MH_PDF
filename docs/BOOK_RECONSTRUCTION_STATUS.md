@@ -368,3 +368,9 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Add selectable robust grayscale contrast (percentile endpoints, bounded twofold gain, low-dynamic-range fallback) and mild color-preserving luminance sharpening (bounded per-channel offset and alpha retention). Persist new filter IDs through existing per-page OCR processing; bilingual controls explain that earlier grayscale cleanup cannot be reversed by the color filter. Source is unchanged. No measured OCR improvement claimed.
 - Reject oversized enhancement and cleanup rasters before allocating a converted image, keeping the existing 16-megapixel enhancement limit. Reject ambiguous duplicate orientation/confidence fields and embedded nulls in local OSD reports; retain manual orientation as fallback.
 - Native smoke covers contrast gain, flat input, color/alpha retention, unsupported filter IDs, unchanged source and ambiguous OSD. Native verification pending; full curved-page dewarping and automatic language recognition remain open.
+
+
+## Automatic symmetric line-bow proposal and review
+
+- Add a bounded preview-based estimate for the existing symmetric monotonic dewarping transform. Compare horizontal ink concentration under candidate corrections, require distributed ink and clear improvement, reject competing or extreme corrections. Expose an explicit per-page automatic rerun option; keep the saved manual correction when the estimate is ambiguous. Persist a review flag and display it in the review queue and editor. Source is unchanged.
+- Native synthetic smoke checks a known curved multi-line fixture, blank rejection and rejection of already corrected lines. This is not general automatic dewarping, binding-dependent asymmetric warps or real-book OCR accuracy. Native verification pending.

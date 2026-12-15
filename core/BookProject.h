@@ -34,6 +34,8 @@ QImage rectifyScan(const QImage &source, const QVariantList &corners);
 QImage rotateScan(const QImage &source, int degrees);
 QVariantMap orientationFromOsd(const QString &report);
 QImage enhanceScan(const QImage &source, int mode);
+// Conservative estimate for a symmetric line bow; zero means no reliable correction.
+int suggestBow(const QImage &source);
 QImage flattenBow(const QImage &source, int percent);
 bool writePreview(const QString &path, const QImage &image);
 QVariantMap page(const QString &folder, int index);
