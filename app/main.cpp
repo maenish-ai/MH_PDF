@@ -420,6 +420,20 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         !tools.recognizeBook(manualSource,manualProject.path(),QStringLiteral("embedded"),100)) return false;
     const QVariantMap embeddedPage=BookProject::page(embeddedProject.path(),0);
     const QVariantMap manualPage=BookProject::page(manualProject.path(),0);
+    const QString previewPath=BookProject::pagePath(manualProject.path(),0,QStringLiteral("png"));
+    const QString recordPath=BookProject::pagePath(manualProject.path(),0,QStringLiteral("json"));
+    const QString previewDigest=BookProject::sourceDigest(previewPath);
+    const QString recordDigest=BookProject::sourceDigest(recordPath);
+    const QStringList originalEntries=QDir(manualProject.path()).entryList(QDir::AllEntries|QDir::Hidden|QDir::System|QDir::NoDotAndDotDot);
+    const QVariantMap compared=tools.previewBookScanFilter(manualProject.path(),0,9);
+    if (previewDigest.isEmpty() || recordDigest.isEmpty() || compared.isEmpty() ||
+        compared.value(QStringLiteral("before")).toString().isEmpty() ||
+        compared.value(QStringLiteral("after")).toString().isEmpty() ||
+        !tools.previewBookScanFilter(manualProject.path(),1,9).isEmpty() ||
+        !tools.previewBookScanFilter(manualProject.path(),0,-1).isEmpty() ||
+        BookProject::sourceDigest(previewPath)!=previewDigest ||
+        BookProject::sourceDigest(recordPath)!=recordDigest ||
+        QDir(manualProject.path()).entryList(QDir::AllEntries|QDir::Hidden|QDir::System|QDir::NoDotAndDotDot)!=originalEntries) return false;
     if (!embeddedPage.value(QStringLiteral("text")).toString().contains(QStringLiteral("Embedded native text 123")) ||
         embeddedPage.value(QStringLiteral("textSource")).toString()!=QStringLiteral("embedded") ||
         embeddedPage.contains(QStringLiteral("meanConfidence")) ||
