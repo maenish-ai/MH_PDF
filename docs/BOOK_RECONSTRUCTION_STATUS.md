@@ -628,3 +628,5 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Add paired same-fixture benchmark comparison with configurable slowdown and memory growth thresholds and no OCR-accuracy regression; one local unit test passed. Comparable hardware remains a manual prerequisite.
 
 - Add bounded independent archive/XML checks of DOCX, ODT and EPUB, required parts, editable text and table cells; one synthetic unit test passed. This is not full format conformance or Office/reader interoperability certification.
+
+- Add combined limited local acceptance report integrating source/project checks, reference OCR coverage and accuracy, editable package checks, optional backup and 200-page benchmark evidence. All seven active new diagnostic unit tests passed locally; no final GOAL completion, Windows/Android runtime, real-book performance, or export text-equivalence claim.
