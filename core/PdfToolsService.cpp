@@ -1577,6 +1577,34 @@ bool PdfToolsService::addBookFigure(const QString &folder, int page, const QVari
     }
     return true;
 }
+QVariantList PdfToolsService::bookSuggestedFigures(const QString &folder, int page) {
+    if (busy()) return {};
+    const QString path=normalizePath(folder);
+    const QVariantMap record=BookProject::page(path,page);
+    // Do not apply processed-image coordinates to the original preview.
+    if (record.isEmpty() || !record.value(QStringLiteral("processedFile")).toString().isEmpty() ||
+        record.contains(QStringLiteral("cleanPreview"))) return {};
+    QImageReader reader(BookProject::pagePath(path,page,QStringLiteral("png")));
+    const QSize size=reader.size();
+    if (!size.isValid() || qint64(size.width())*size.height()>64000000 ||
+        size.width()!=record.value(QStringLiteral("ocrWidth")).toInt() ||
+        size.height()!=record.value(QStringLiteral("ocrHeight")).toInt()) return {};
+    // Scale both the image and the recognized word boxes before decoding.
+    const QSize small=size.scaled(480,480,Qt::KeepAspectRatio);
+    reader.setScaledSize(small);
+    const QImage image=reader.read();
+    if (image.isNull() || image.size()!=small) return {};
+    QJsonArray words;
+    for (const QVariant &value:record.value(QStringLiteral("words")).toList()) {
+        QJsonObject word=QJsonObject::fromVariantMap(value.toMap());
+        for (const QString &key:{QStringLiteral("x"),QStringLiteral("width")})
+            word.insert(key,word.value(key).toDouble()*small.width()/size.width());
+        for (const QString &key:{QStringLiteral("y"),QStringLiteral("height")})
+            word.insert(key,word.value(key).toDouble()*small.height()/size.height());
+        words.append(word);
+    }
+    return BookProject::suggestFigures(image,words,QJsonArray::fromVariantList(record.value(QStringLiteral("figures")).toList()));
+}
 bool PdfToolsService::saveBookFigures(const QString &folder, int page, const QVariantList &figures) {
     if (busy() || !BookProject::saveFigures(normalizePath(folder), page, figures)) {
         fail(QStringLiteral("book.error.figure")); return false;

@@ -51,6 +51,8 @@ bool markReviewed(const QString &folder, int index, bool reviewed);
 bool addFigure(const QString &folder, int index, const QVariantList &rect);
 bool removeLastFigure(const QString &folder, int index);
 bool saveFigures(const QString &folder, int index, const QVariantList &figures);
+// Conservative dense non-text region proposals in original image coordinates.
+QVariantList suggestFigures(const QImage &source, const QJsonArray &words, const QJsonArray &existing);
 void rememberPrevious(QJsonObject &next, const QJsonObject &previous);
 bool edit(const QString &folder, int index, const QString &text);
 bool restorePrevious(const QString &folder, int index);

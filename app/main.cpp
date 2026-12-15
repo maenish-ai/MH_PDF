@@ -970,6 +970,23 @@ int main(int argc, char *argv[])
             !BookProject::searchBook(folder, QStringLiteral("MAENPDF EDITED TEXT"), true)
                 .value(QStringLiteral("hits")).toList().isEmpty() ||
             !BookProject::searchBook(folder, QStringLiteral(" "), false).isEmpty()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_FIGURE_SUGGESTION"));
+        QImage illustratedFixture(480,480,QImage::Format_RGB32);
+        illustratedFixture.fill(Qt::white);
+        {
+            QPainter painter(&illustratedFixture);
+            painter.fillRect(QRect(96,132,144,144),QColor(70,90,100));
+        }
+        const QJsonArray fixtureWords{QJsonObject{{QStringLiteral("x"),24},{QStringLiteral("y"),48},
+            {QStringLiteral("width"),120},{QStringLiteral("height"),24}}};
+        const QVariantList proposals=BookProject::suggestFigures(illustratedFixture,fixtureWords,{});
+        if (proposals.size()!=1 || proposals.first().toList().size()!=4 ||
+            qAbs(proposals.first().toList().at(0).toDouble()-0.2)>0.03 ||
+            qAbs(proposals.first().toList().at(2).toDouble()-0.3)>0.03 ||
+            !BookProject::suggestFigures(illustratedFixture,fixtureWords,QJsonArray::fromVariantList(proposals)).isEmpty() ||
+            !BookProject::suggestFigures(illustratedFixture,{},{}).isEmpty()) return EXIT_FAILURE;
+        illustratedFixture.fill(Qt::white);
+        if (!BookProject::suggestFigures(illustratedFixture,fixtureWords,{}).isEmpty()) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_FIGURES"));
         if (!BookProject::addFigure(folder, 0, {0.1,0.1,0.35,0.35}) ||
             BookProject::addFigure(folder, 0, {0.9,0.9,0.3,0.3}) ||

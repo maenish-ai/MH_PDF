@@ -1770,6 +1770,87 @@ bool addFigure(const QString &folder, int index, const QVariantList &rect) {
     record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
 }
+QVariantList suggestFigures(const QImage &source, const QJsonArray &words, const QJsonArray &existing) {
+    if (source.isNull() || source.width()<100 || source.height()<100 ||
+        words.isEmpty() || words.size()>20000 || existing.size()>=16) return {};
+    const QImage gray=source.scaled(480,480,Qt::KeepAspectRatio,Qt::SmoothTransformation)
+        .convertToFormat(QImage::Format_Grayscale8);
+    const int w=gray.width(), h=gray.height();
+    if (w<100 || h<100) return {};
+    constexpr int tile=12;
+    const int cols=w/tile, rows=h/tile;
+    QVector<uchar> state(cols*rows,0);
+    QList<QRectF> blocked;
+    for (const QJsonValue &value:words) {
+        const QJsonObject word=value.toObject();
+        const QJsonValue vx=word.value(QStringLiteral("x")), vy=word.value(QStringLiteral("y")),
+            vw=word.value(QStringLiteral("width")), vh=word.value(QStringLiteral("height"));
+        if (!vx.isDouble() || !vy.isDouble() || !vw.isDouble() || !vh.isDouble()) return {};
+        const double x=vx.toDouble(),y=vy.toDouble(),ww=vw.toDouble(),hh=vh.toDouble();
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(ww) || !std::isfinite(hh) ||
+            x<0 || y<0 || ww<=0 || hh<=0 || x+ww>source.width() || y+hh>source.height()) return {};
+        blocked.append(QRectF(x*w/source.width(),y*h/source.height(),
+            ww*w/source.width(),hh*h/source.height()).adjusted(-3,-3,3,3));
+    }
+    for (const QJsonValue &v:existing) {
+        QRectF rect;
+        if (!v.isArray() || !figureRect(v.toArray(),rect)) return {};
+        blocked.append(QRectF(rect.x()*w,rect.y()*h,rect.width()*w,rect.height()*h));
+    }
+    for (const QRectF &rect:blocked) {
+        const int left=qBound(0,int(std::floor(rect.left()/tile)),cols-1);
+        const int right=qBound(0,int(std::floor(rect.right()/tile)),cols-1);
+        const int top=qBound(0,int(std::floor(rect.top()/tile)),rows-1);
+        const int bottom=qBound(0,int(std::floor(rect.bottom()/tile)),rows-1);
+        for (int y=top;y<=bottom;++y) for (int x=left;x<=right;++x) state[y*cols+x]=2;
+    }
+    // Dense tiles away from page edges and recognized text; sparse lines
+    // and border artifacts are not sufficient evidence for a figure.
+    for (int y=1;y<rows-1;++y) for (int x=1;x<cols-1;++x) {
+        if (state[y*cols+x]) continue;
+        int dark=0;
+        for (int yy=y*tile;yy<(y+1)*tile;++yy) {
+            const uchar *line=gray.constScanLine(yy);
+            for (int xx=x*tile;xx<(x+1)*tile;++xx) if (line[xx]<170) ++dark;
+        }
+        if (dark*100>=tile*tile*40) state[y*cols+x]=1;
+    }
+    QList<QRect> proposals;
+    for (int seed=0;seed<state.size();++seed) {
+        if (state[seed]!=1) continue;
+        QVector<int> queue{seed};
+        state[seed]=2;
+        QRect extent;
+        for (qsizetype pos=0;pos<queue.size();++pos) {
+            const int p=queue.at(pos), x=p%cols, y=p/cols;
+            extent=extent.united(QRect(x,y,1,1));
+            const int next[4]={p-1,p+1,p-cols,p+cols};
+            for (int n:next) if (n>=0 && n<state.size() && state[n]==1) {
+                state[n]=2;
+                queue.append(n);
+            }
+        }
+        if (extent.width()<4 || extent.height()<4 ||
+            qint64(extent.width())*extent.height()*tile*tile<qint64(w)*h/40 ||
+            qint64(extent.width())*extent.height()*tile*tile>qint64(w)*h/2 ||
+            queue.size()*100<extent.width()*extent.height()*65) continue;
+        const QRect box(extent.x()*tile,extent.y()*tile,extent.width()*tile,extent.height()*tile);
+        bool overlaps=false;
+        for (const QRectF &rect:blocked) if (rect.intersects(QRectF(box))) overlaps=true;
+        if (!overlaps) proposals.append(box);
+    }
+    std::stable_sort(proposals.begin(),proposals.end(),[](const QRect &a,const QRect &b){
+        return a.width()*a.height()>b.width()*b.height();
+    });
+    QVariantList result;
+    const int limit=qMin(4,16-int(existing.size()));
+    for (const QRect &box:proposals) {
+        if (result.size()>=limit) break;
+        result.append(QVariant(QVariantList{double(box.x())/w,double(box.y())/h,
+            double(box.width())/w,double(box.height())/h}));
+    }
+    return result;
+}
 bool saveFigures(const QString &folder, int index, const QVariantList &figures) {
     if (page(folder, index).isEmpty() || figures.size() > 16) return false;
     const QJsonArray values = QJsonArray::fromVariantList(figures);

@@ -16,7 +16,8 @@ permissions:
 
 concurrency:
   group: maenpdf-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve useful native verification; newer queued revisions may supersede pending runs.
+  cancel-in-progress: false
 
 env:
   QT_VERSION: '6.11.2'

@@ -387,3 +387,10 @@ Native smoke covers every invalid field and an all-options record; independent D
 
 - Add an opt-in automatic language priority for new PDF/photo/ZIP book projects and explicit page reruns. A bounded local Tesseract OSD script report may prioritize Arabic before English; both models stay active. Ambiguous, missing or duplicate script fields fall back to the established English-first bilingual order. Save the actual model order and automatic mode on each page; preserve manual overrides on reruns. Existing project settings persist through resume. Both language files are required. This is script-based model ordering, not general language identification or a measured accuracy improvement.
 - Add bilingual controls and effective-order feedback, plus native parser fixtures for clear Arabic, Latin, low confidence and contradictory reports. Source checks performed; native and real-book validation pending.
+
+
+## Conservative illustration proposals and CI continuity
+
+- Add an explicit read-only illustration proposal tool for original, unprocessed OCR pages with matching raster dimensions. Use a bounded preview, exclude recognized text and saved crops, and require a dense connected region with minimum size and fill ratio. Show at most four candidate rectangles in the existing crop editor; only the existing explicit Add action persists a crop. No automatic classification of diagrams, handwriting, equations or sparse line art; processed-coordinate mapping is intentionally unsupported.
+- Add bilingual UI and synthetic native checks for a dense region, already-retained crop, missing OCR coordinates and blank rejection. Source and reviewed text remain unchanged. Native and real-book verification pending.
+- Stop cancelling running CI when a new revision arrives. GitHub may supersede queued pending runs; the current useful native verification can finish. Keep all acceptance gates. Earlier 49515502715 Windows job was cancelled by a later push; source audit and Android build passed but are not evidence of full acceptance.

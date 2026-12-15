@@ -1649,7 +1649,15 @@ ApplicationWindow {
         id: bookFigureDlg
         property var corners: []
         property int selectedFigure: 0
+        property var proposals: []
+        property int proposalIndex: 0
+        property bool proposalChecked: false
         property var savedFigures: bookEditorDlg.pageData.figures || []
+        function showProposal() {
+            if (proposals.length === 0) return
+            var r = proposals[proposalIndex]
+            corners = [r[0], r[1], r[0]+r[2], r[1]+r[3]]
+        }
         function persist(items, selected) {
             if (pdfTools.saveBookFigures(bookEditorDlg.folder, bookEditorDlg.index, items)) {
                 corners = []
@@ -1676,12 +1684,35 @@ ApplicationWindow {
         width: Math.min(win.width - 60, 780)
         height: Math.min(win.height - 60, 680)
         standardButtons: Dialog.NoButton
-        onOpened: { corners = []; selectedFigure = 0 }
+        onOpened: { corners = []; selectedFigure = 0; proposals = []; proposalIndex = 0; proposalChecked = false }
         onSelectedFigureChanged: figureOverlay.requestPaint()
         ColumnLayout {
             anchors.fill: parent
             Label { text: tx("book.figure_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label { text: tx("book.figure_count", [bookFigureDlg.savedFigures.length]) }
+            RowLayout {
+                Layout.fillWidth: true
+                Button {
+                    text: tx("book.figure_suggest")
+                    enabled: !pdfTools.busy && figureImage.status === Image.Ready && bookFigureDlg.savedFigures.length < 16
+                    onClicked: {
+                        bookFigureDlg.proposals = pdfTools.bookSuggestedFigures(bookEditorDlg.folder,bookEditorDlg.index)
+                        bookFigureDlg.proposalIndex = 0
+                        bookFigureDlg.proposalChecked = true
+                        bookFigureDlg.showProposal()
+                    }
+                }
+                Button {
+                    text: tx("book.figure_next_suggestion")
+                    enabled: bookFigureDlg.proposals.length > 1
+                    onClicked: {
+                        bookFigureDlg.proposalIndex = (bookFigureDlg.proposalIndex + 1) % bookFigureDlg.proposals.length
+                        bookFigureDlg.showProposal()
+                    }
+                }
+            }
+            Label { text: tx("book.figure_suggest_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.figure_no_suggestion"); visible: bookFigureDlg.proposalChecked && bookFigureDlg.proposals.length === 0; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             RowLayout {
                 Layout.fillWidth: true
                 Label { text: tx("book.figure_selected") }
@@ -1765,6 +1796,8 @@ ApplicationWindow {
                     var rect = [Math.min(p[0],p[2]),Math.min(p[1],p[3]),Math.abs(p[0]-p[2]),Math.abs(p[1]-p[3])]
                     if (pdfTools.addBookFigure(bookEditorDlg.folder, bookEditorDlg.index, rect)) {
                         bookFigureDlg.corners = []
+                        bookFigureDlg.proposals = []
+                        bookFigureDlg.proposalChecked = false
                         bookEditorDlg.loadPage(bookEditorDlg.index)
                     }
                 }
