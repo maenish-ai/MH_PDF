@@ -322,23 +322,34 @@ QString PdfToolsService::checkPdf(const QString &inputPath) {
 
 bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &outputPath,const QString &selection) {
     if (m_qpdf.isEmpty()) {fail(QStringLiteral("tools.error.qpdf_missing"));return false;}
-    const QString input=inputPath.trimmed().isEmpty()?QString():normalizePath(inputPath);
+    constexpr qint64 maxBytes=8LL*1024*1024*1024;
+    QTemporaryDir inputStage;
+    QString input=inputPath.trimmed().isEmpty()?QString():normalizePath(inputPath);
+    if (contentUri(inputPath)) {
+        QFile stream(inputPath);
+        input=inputStage.filePath(QStringLiteral("source.pdf"));
+        if (!inputStage.isValid() || !stream.open(QIODevice::ReadOnly) ||
+            !BookArchive::copyBounded(stream,input,maxBytes)) {
+            fail(QStringLiteral("error.content_read"));return false;
+        }
+    }
+    const bool external=contentUri(outputPath);
     const QString rawOutput=outputPath.trimmed().isEmpty()?QString():normalizePath(outputPath);
     const QString output=rawOutput.isEmpty()?QString():ensurePdfSuffix(rawOutput);
     const QFileInfo source(input),destination(output);
-    constexpr qint64 maxBytes=8LL*1024*1024*1024;
-    if (input.isEmpty() || output.isEmpty() || !source.isFile() || source.isSymLink() ||
-        source.size()<=0 || source.size()>maxBytes || destination.isSymLink() ||
-        (destination.exists() && !destination.isFile()) ||
-        source.canonicalFilePath()==destination.canonicalFilePath() ||
-        !ensureParent(output)) {fail(QStringLiteral("tools.error.path"));return false;}
+    if (input.isEmpty() || !source.isFile() || source.isSymLink() ||
+        source.size()<=0 || source.size()>maxBytes ||
+        (external && QUrl(inputPath)==QUrl(outputPath)) ||
+        (!external && (output.isEmpty() || destination.isSymLink() ||
+         (destination.exists() && !destination.isFile()) ||
+         source.canonicalFilePath()==destination.canonicalFilePath() || !ensureParent(output)))) {fail(QStringLiteral("tools.error.path"));return false;}
     QPdfDocument original;
     QString error;
     if (!loadPdf(original,input,QString(),&error)) {fail(error);return false;}
     const QList<int> pages=PdfPagePlan::parse(selection,original.pageCount());
     const QString range=PdfPagePlan::providerRange(pages);
     if (range.isEmpty()) {fail(QStringLiteral("tools.error.page_plan"));return false;}
-    QTemporaryDir stage(destination.dir().filePath(QStringLiteral(".page-selection-XXXXXX")));
+    QTemporaryDir stage((external?QDir(QDir::tempPath()):destination.dir()).filePath(QStringLiteral(".page-selection-XXXXXX")));
     if (!stage.isValid()) {fail(QStringLiteral("tools.error.temp"));return false;}
     const QString candidate=stage.filePath(QStringLiteral("selected.pdf"));
     // Build a new document from page objects, not rasterized images.
@@ -368,6 +379,20 @@ bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &out
     verified.close();
     original.close();
     QFile file(candidate);
+    if (external) {
+        QFile target(outputPath);
+        const qint64 size=file.size();
+        if (!file.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly|QIODevice::Truncate) ||
+            !BookArchive::copyExact(file,target,size) || !target.flush()) {
+            fail(QStringLiteral("book.error.external_export"));return false;
+        }
+        target.close();
+        if (!file.seek(0) || !target.open(QIODevice::ReadOnly) ||
+            !BookArchive::sameStream(file,target,size)) {
+            fail(QStringLiteral("book.error.external_export"));return false;
+        }
+        done(QStringLiteral("tools.done.page_plan"));return true;
+    }
     QSaveFile target(output);
     target.setDirectWriteFallback(false);
     if (QFileInfo(output).isSymLink() || !file.open(QIODevice::ReadOnly) ||
