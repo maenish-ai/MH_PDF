@@ -299,7 +299,7 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
         const QString text = object.value(QStringLiteral("word")).toString();
         const QJsonValue xv=object.value(QStringLiteral("x")),yv=object.value(QStringLiteral("y")),
             wv=object.value(QStringLiteral("width")),hv=object.value(QStringLiteral("height"));
-        const int x=xv.toInt(-1),y=yv.toInt(-1),w=wv.toInt(-1),h=hv.toInt(-1);
+        const int x=xv.toInt(),y=yv.toInt(),w=wv.toInt(),h=hv.toInt();
         if (!xv.isDouble() || !yv.isDouble() || !wv.isDouble() || !hv.isDouble() ||
             xv.toDouble()!=x || yv.toDouble()!=y || wv.toDouble()!=w || hv.toDouble()!=h ||
             x<0 || y<0 || w<=0 || h<=0 || qint64(x)+w>1000000 || qint64(y)+h>1000000 ||
