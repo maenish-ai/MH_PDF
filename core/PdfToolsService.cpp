@@ -6,6 +6,7 @@
 #include "PdfPagePlan.h"
 #include <QJsonArray>
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <QUuid>
 
@@ -474,17 +475,76 @@ bool PdfToolsService::selectPdfPages(const QString &inputPath,const QString &out
         !target.commit()) {fail(QStringLiteral("tools.error.write_pdf"));return false;}
     done(QStringLiteral("tools.done.page_plan"));return true;
 }
-bool PdfToolsService::splitPdf(const QString &inputPath, const QString &outputDirectory, int pagesPerFile) {
-    if (m_qpdf.isEmpty()) { fail(QStringLiteral("tools.error.qpdf_missing")); return false; }
-    const QString input = normalizePath(inputPath);
-    const QString dirPath = normalizePath(outputDirectory);
-    if (input.isEmpty() || dirPath.isEmpty()) { fail(QStringLiteral("tools.error.path")); return false; }
+bool PdfToolsService::splitPdf(const QString &inputPath,const QString &outputDirectory,int pagesPerFile) {
+    if (m_qpdf.isEmpty()) {fail(QStringLiteral("tools.error.qpdf_missing"));return false;}
+    const QString input=inputPath.trimmed().isEmpty()?QString():normalizePath(inputPath);
+    const QString dirPath=outputDirectory.trimmed().isEmpty()?QString():normalizePath(outputDirectory);
+    const QFileInfo source(input);
     QDir dir(dirPath);
-    if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) { fail(QStringLiteral("tools.error.path")); return false; }
-    const QString pattern = dir.filePath(QStringLiteral("page-%d.pdf"));
-    const bool ok = runProcess(m_qpdf, {QStringLiteral("--split-pages=") + QString::number(qMax(1, pagesPerFile)), input, pattern}, 180000);
-    if (ok) done(QStringLiteral("tools.done.split")); else fail(QStringLiteral("tools.error.process"));
-    return ok;
+    if (!source.isFile() || source.isSymLink() || source.size()<=0 || source.size()>maxPdfToolBytes ||
+        dirPath.isEmpty() || QFileInfo(dirPath).isSymLink() || pagesPerFile<1 || pagesPerFile>100 ||
+        (!dir.exists() && !dir.mkpath(QStringLiteral(".")))) {fail(QStringLiteral("tools.error.path"));return false;}
+    QPdfDocument original;
+    QString error;
+    if (!loadPdf(original,input,QString(),&error)) {fail(error);return false;}
+    const int count=original.pageCount();
+    if (count<1 || count>100000 || (count+pagesPerFile-1)/pagesPerFile>2000) {
+        fail(QStringLiteral("tools.error.page_plan"));return false;
+    }
+    QTemporaryDir stage(dir.filePath(QStringLiteral(".pdf-split-XXXXXX")));
+    if (!stage.isValid()) {fail(QStringLiteral("tools.error.temp"));return false;}
+    const QDir staging(stage.path());
+    const QString pattern=staging.filePath(QStringLiteral("page-%d.pdf"));
+    if (!runProcess(m_qpdf,{QStringLiteral("--split-pages=")+QString::number(pagesPerFile),input,pattern},180000)) {
+        fail(QStringLiteral("tools.error.process"));return false;
+    }
+    const QStringList files=staging.entryList(QDir::Files|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System);
+    const QRegularExpression namePattern(QStringLiteral("^page-([0-9]+)(?:-([0-9]+))?\\.pdf$"));
+    QMap<int,QString> ordered;
+    qint64 bytes=0,characters=0;
+    for (const QString &name:files) {
+        const auto match=namePattern.match(name);
+        const QFileInfo file(staging.filePath(name));
+        const int first=match.captured(1).toInt();
+        if (!match.hasMatch() || first<1 || first>count || ordered.contains(first) ||
+            !file.isFile() || file.isSymLink() || file.size()<=0 || file.size()>maxPdfToolBytes-bytes) {
+            fail(QStringLiteral("tools.error.page_verify"));return false;
+        }
+        ordered.insert(first,name);bytes+=file.size();
+    }
+    if (ordered.size()!=(count+pagesPerFile-1)/pagesPerFile) {fail(QStringLiteral("tools.error.page_verify"));return false;}
+    int next=1;
+    for (auto it=ordered.cbegin();it!=ordered.cend();++it) {
+        const QString name=it.value(),candidate=staging.filePath(name),output=dir.filePath(name);
+        QPdfDocument part;
+        if (it.key()!=next || QFileInfo(output).exists() || QFileInfo(output).isSymLink() ||
+            !runProcess(m_qpdf,{QStringLiteral("--check"),candidate},180000) ||
+            !loadPdf(part,candidate,QString(),&error) || part.pageCount()!=qMin(pagesPerFile,count-next+1)) {
+            fail(QStringLiteral("tools.error.page_verify"));return false;
+        }
+        for (int page=0;page<part.pageCount();++page) {
+            const QSizeF a=original.pagePointSize(next+page-1),b=part.pagePointSize(page);
+            const QString expected=original.getAllText(next+page-1).text().simplified(),actual=part.getAllText(page).text().simplified();
+            characters+=expected.size()+actual.size();
+            if (!a.isValid() || !b.isValid() || qAbs(a.width()-b.width())>.1 || qAbs(a.height()-b.height())>.1 ||
+                characters>64LL*1024*1024 || expected!=actual) {fail(QStringLiteral("tools.error.page_verify"));return false;}
+        }
+        next+=part.pageCount();
+    }
+    original.close();
+    if (next!=count+1) {fail(QStringLiteral("tools.error.page_verify"));return false;}
+    QStringList published;
+    for (const QString &name:ordered) {
+        const QString output=dir.filePath(name);
+        // Same-volume rename refuses an existing target. Only remove files
+        // from our own successful publications on a later failure.
+        if (QFileInfo(output).exists() || QFileInfo(output).isSymLink() || !QFile::rename(staging.filePath(name),output)) {
+            for (const QString &file:published) QFile::remove(file);
+            fail(QStringLiteral("tools.error.process"));return false;
+        }
+        published.append(output);
+    }
+    done(QStringLiteral("tools.done.split"));return true;
 }
 
 bool PdfToolsService::exportImages(const QString &inputPath, const QString &outputDirectory, int dpi,
