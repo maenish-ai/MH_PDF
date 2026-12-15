@@ -603,5 +603,6 @@
   "book.audit_preview": "Missing or unreadable preview",
   "book.audit_originals_none": "No retained original-photo collection found.",
   "book.audit_originals_ok": "Verified original photos: %1, covering %2 source pages.",
-  "book.audit_originals_bad": "The retained original-photo collection failed integrity verification."
+  "book.audit_originals_bad": "The retained original-photo collection failed integrity verification.",
+  "book.error.protected_record": "Page %1 has an invalid saved record or unsafe preview. Recognition stopped to protect existing edits; back up the project and inspect its integrity."
 }

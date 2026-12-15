@@ -551,7 +551,18 @@ int main(int argc, char *argv[])
         const QVariantMap damagedAudit = BookProject::auditProject(cropProject);
         if (damagedAudit.value(QStringLiteral("invalid")).toInt() != 1 ||
             damagedAudit.value(QStringLiteral("recognized")).toInt() != 1 ||
+            tools.recognizeBook(cropSource,cropProject,QStringLiteral("eng"),150,false,-1,{},0,-1,false,-1,999,true) ||
+            BookProject::readObject(auditRecordPath) != damaged ||
             !BookProject::writeObject(auditRecordPath,savedAuditRecord)) return EXIT_FAILURE;
+        if (!tools.saveBookPage(cropProject,1,QStringLiteral("Keep this corrected text"))) return EXIT_FAILURE;
+        const QJsonObject correctedRecord = BookProject::readObject(auditRecordPath);
+        const QString absentPreview = BookProject::pagePath(cropProject,1,QStringLiteral("png"));
+        if (!QFile::remove(absentPreview) ||
+            !tools.recognizeBook(cropSource,cropProject,QStringLiteral("eng"),150,false,-1,{},0,-1,false,-1,999,true) ||
+            !QFileInfo::exists(absentPreview) ||
+            BookProject::readObject(auditRecordPath) != correctedRecord ||
+            BookProject::page(cropProject,1).value(QStringLiteral("text")).toString() != QStringLiteral("Keep this corrected text"))
+            return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_CONTINUOUS_FLOW"));
         if (!tools.saveBookPage(cropProject,0,QStringLiteral("First source page")) ||
             !tools.saveBookPage(cropProject,1,QStringLiteral("Second source page"))) return EXIT_FAILURE;

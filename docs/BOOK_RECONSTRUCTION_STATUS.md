@@ -245,6 +245,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Report original-photo status separately from the active source digest. Appended PDF pages need not have corresponding original photos.
 - Extend native fixture to validate original photo mapping and reject modified bytes. Native CI pending.
 
+## Batch 37: protect saved edits during resume
+
+- Treat an existing malformed page record as protected data, not an unrecognized page. Stop instead of overwriting it, including on explicit re-recognition.
+- If a valid saved record has only a missing original preview, regenerate that preview from the checksum-verified source and leave the JSON record unchanged. Do not follow or replace symlink previews. Does not repair damaged processed previews or corrupt records.
+- Native fixture deliberately damages a record, asserts resume refuses to overwrite it, then restores the fixture, edits its text, removes its original preview and asserts resume recreates the preview with the full edited record unchanged. Native CI pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

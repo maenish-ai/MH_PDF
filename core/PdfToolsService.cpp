@@ -662,11 +662,39 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             done(QStringLiteral("book.done.paused"));
             return true;
         }
-        if (targetPage == page || BookProject::page(folder, page).isEmpty()) {
+        const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
+        const QFileInfo recordFile(recordPath);
+        const bool recordPresent = recordFile.exists() || recordFile.isSymLink();
+        const QJsonObject previous = BookProject::readObject(recordPath);
+        if (recordPresent && (!previous.value(QStringLiteral("index")).isDouble() ||
+                previous.value(QStringLiteral("index")).toDouble() != page ||
+                !previous.value(QStringLiteral("text")).isString() ||
+                (previous.contains(QStringLiteral("layout")) &&
+                    (!previous.value(QStringLiteral("layout")).isArray() ||
+                     !BookLayout::valid(previous.value(QStringLiteral("layout")).toArray()))))) {
+            // A corrupt record may contain user edits. Do not treat it as an
+            // unrecognized page, even when an explicit re-read was requested.
+            fail(QStringLiteral("book.error.protected_record"), {page + 1});
+            emit bookReady(folder, document.pageCount());
+            return false;
+        }
+        if (targetPage < 0 && recordPresent && BookProject::page(folder,page).isEmpty()) {
+            // Restore only a missing original preview, never OCR over a
+            // saved record simply because its preview has disappeared.
+            const QString preview = BookProject::pagePath(folder,page,QStringLiteral("png"));
+            const QFileInfo previewFile(preview);
+            if (previewFile.exists() || previewFile.isSymLink() ||
+                !BookProject::writePreview(preview, document.render(page, renderSize(document,page,dpi))) ||
+                BookProject::page(folder,page).isEmpty()) {
+                fail(QStringLiteral("book.error.protected_record"), {page + 1});
+                emit bookReady(folder,document.pageCount());
+                return false;
+            }
+            ++completed;
+        }
+        if (targetPage == page || !recordPresent) {
             QElapsedTimer pageClock;
             pageClock.start();
-            const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
-            const QJsonObject previous = BookProject::readObject(recordPath);
             const QString storedLanguage = previous.value(QStringLiteral("ocrLanguage")).toString();
             const QString selectedLanguage = pageLanguage == QStringLiteral("project") ? languages :
                 (!pageLanguage.isEmpty() ? pageLanguage :
