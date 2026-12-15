@@ -424,6 +424,8 @@
   "tools.error.ocr_process": "OCR failed on page %1.",
   "tools.error.password": "The PDF password is missing or incorrect.",
   "tools.error.password_or_process": "The password may be incorrect, or the local tool could not complete the operation.",
+  "tools.error.batch_partial": "Batch stopped after %1 of %2 files. Verified completed outputs remain; no existing file was intentionally overwritten.",
+  "tools.saved_source_required": "Save your changes first. This operation uses the saved PDF, not unsaved edits.",
   "tools.error.path": "The selected input or output path is not usable.",
   "tools.error.process": "The local tool could not complete the operation.",
   "tools.error.qpdf_missing": "The optional local PDF tools engine is not installed.",

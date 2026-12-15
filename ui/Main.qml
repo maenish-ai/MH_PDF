@@ -619,6 +619,10 @@ ApplicationWindow {
         nameFilters: [tx("file.pdf_filter")]
         defaultSuffix: "pdf"
         onAccepted: {
+            if (pdfDocument.modified) {
+                showToast("tools.saved_source_required",[])
+                return
+            }
             if (operation === "optimize")
                 pdfTools.startOptimizePdf(pdfDocument.filePath, selectedFile)
             else if (operation === "linearize")
@@ -643,7 +647,10 @@ ApplicationWindow {
     FolderDialog {
         id: splitFolderDlg
         title: tx("file.choose_folder")
-        onAccepted: pdfTools.startSplitPdf(pdfDocument.filePath, selectedFolder, splitPages.value)
+        onAccepted: {
+            if (pdfDocument.modified) showToast("tools.saved_source_required",[])
+            else pdfTools.startSplitPdf(pdfDocument.filePath, selectedFolder, splitPages.value)
+        }
     }
 
     FileDialog {
