@@ -85,13 +85,14 @@ public:
     Q_INVOKABLE bool redoBookRevision(const QString &folder, int page);
     Q_INVOKABLE QStringList bookSuggestions(const QString &folder, int page, const QString &word);
     Q_INVOKABLE bool addBookDictionaryWord(const QString &folder, const QString &word);
-    Q_INVOKABLE bool startBookReplaceAll(const QString &folder, const QString &needle, const QString &replacement);
+    Q_INVOKABLE bool startBookReplacementPreview(const QString &folder, const QString &needle, const QString &replacement, const QVariantMap &options);
+    Q_INVOKABLE bool startBookReplaceAll(const QString &folder, const QString &needle, const QString &replacement, const QVariantMap &options = QVariantMap());
     Q_INVOKABLE void cancelBookOcr();
     Q_INVOKABLE QVariantMap bookInfo(const QString &folder) const;
     Q_INVOKABLE QVariantMap bookPage(const QString &folder, int page) const;
     QVariantMap recognizeBookRegion(const QString &folder, int page, const QVariantList &rect);
     Q_INVOKABLE bool startBookRegionOcr(const QString &folder, int page, const QVariantList &rect);
-    Q_INVOKABLE bool startBookSearch(const QString &folder, const QString &needle, bool caseSensitive);
+    Q_INVOKABLE bool startBookSearch(const QString &folder, const QString &needle, bool caseSensitive, bool wholeWord = false);
     Q_INVOKABLE bool startBookAudit(const QString &folder);
     Q_INVOKABLE bool startBookReviewQueue(const QString &folder);
     Q_INVOKABLE bool addBookFigure(const QString &folder, int page, const QVariantList &rect);
@@ -117,6 +118,7 @@ signals:
     void bookReviewReady(QVariantList pages);
     void bookAuditReady(QVariantMap results);
     void bookSearchReady(QVariantMap results);
+    void bookReplacementPreviewReady(QVariantMap results);
     void bookRegionReady(QString folder, int page, QString text);
     void bookReady(QString folder, int total);
     void compareReady(QVariantList results);

@@ -1495,11 +1495,18 @@ bool PdfToolsService::addBookDictionaryWord(const QString &folder, const QString
     }
     return true;
 }
-bool PdfToolsService::startBookReplaceAll(const QString &folder, const QString &needle, const QString &replacement) {
-    return beginAsync(QStringLiteral("bookReplace"), [this, folder, needle, replacement] {
+bool PdfToolsService::startBookReplacementPreview(const QString &folder,const QString &needle,const QString &replacement,const QVariantMap &options) {
+    return beginAsync(QStringLiteral("bookReplacePreview"), [this,folder,needle,replacement,options] {
+        const QVariantMap result=BookProject::previewReplacement(normalizePath(folder),needle,replacement,options);
+        if (result.isEmpty()) fail(QStringLiteral("book.error.search"));
+        emit bookReplacementPreviewReady(result);
+    });
+}
+bool PdfToolsService::startBookReplaceAll(const QString &folder, const QString &needle, const QString &replacement,const QVariantMap &options) {
+    return beginAsync(QStringLiteral("bookReplace"), [this, folder, needle, replacement,options] {
         const QString path = normalizePath(folder);
         int count = 0, pages = 0;
-        const bool ok = BookProject::replaceAll(path, needle, replacement, count, pages);
+        const bool ok = BookProject::replaceAll(path, needle, replacement, count, pages,options);
         const QJsonObject project = BookProject::manifest(path);
         if (!project.isEmpty()) emit bookReady(path, project.value(QStringLiteral("pageCount")).toInt());
         if (ok) done(QStringLiteral("book.done.replace"), {count, pages});
@@ -1573,9 +1580,9 @@ bool PdfToolsService::startBookRegionOcr(const QString &folder, int pageIndex, c
         if (!result.isEmpty() && !m_cancelBook.load()) emit bookRegionReady(path,pageIndex,result.value(QStringLiteral("text")).toString());
     });
 }
-bool PdfToolsService::startBookSearch(const QString &folder, const QString &needle, bool caseSensitive) {
-    return beginAsync(QStringLiteral("bookSearch"), [this, folder, needle, caseSensitive] {
-        const QVariantMap result = BookProject::searchBook(normalizePath(folder), needle, caseSensitive);
+bool PdfToolsService::startBookSearch(const QString &folder, const QString &needle, bool caseSensitive,bool wholeWord) {
+    return beginAsync(QStringLiteral("bookSearch"), [this, folder, needle, caseSensitive,wholeWord] {
+        const QVariantMap result = BookProject::searchBook(normalizePath(folder), needle, caseSensitive,wholeWord);
         if (result.isEmpty()) { fail(QStringLiteral("book.error.search")); return; }
         emit bookSearchReady(result);
     });

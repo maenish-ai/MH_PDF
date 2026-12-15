@@ -49,7 +49,7 @@ QString scriptEvidence(int arabicWords, int latinWords, int totalWords);
 QVariantMap page(const QString &folder, int index);
 QVariantList reviewQueue(const QString &folder);
 QVariantMap auditProject(const QString &folder);
-QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSensitive);
+QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSensitive, bool wholeWord = false);
 bool markReviewed(const QString &folder, int index, bool reviewed);
 bool addFigure(const QString &folder, int index, const QVariantList &rect);
 bool removeLastFigure(const QString &folder, int index);
@@ -62,7 +62,8 @@ bool restorePrevious(const QString &folder, int index);
 bool restoreNext(const QString &folder, int index);
 QStringList suggest(const QString &folder, int index, const QString &word);
 bool addDictionaryWord(const QString &folder, const QString &word);
-bool replaceAll(const QString &folder, const QString &needle, const QString &replacement, int &occurrences, int &changedPages);
+QVariantMap previewReplacement(const QString &folder, const QString &needle, const QString &replacement, const QVariantMap &options);
+bool replaceAll(const QString &folder, const QString &needle, const QString &replacement, int &occurrences, int &changedPages, const QVariantMap &options = {});
 bool editLayout(const QString &folder, int index, const QVariantList &regions);
 bool exportDocument(const QString &folder, const QString &output, const QString &format, const QVariantMap &options = {});
 }

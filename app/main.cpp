@@ -904,6 +904,32 @@ int main(int argc, char *argv[])
             replacementCount != 0 || changedPages != 0 ||
             BookProject::readObject(BookProject::pagePath(folder, 0, QStringLiteral("json"))) != firstBefore ||
             !BookProject::writeObject(secondRecordPath, secondRecord)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_SCOPED_REPLACEMENT"));
+        const QVariantMap scope{{QStringLiteral("first"),1},{QStringLiteral("last"),1},
+            {QStringLiteral("caseSensitive"),false},{QStringLiteral("wholeWord"),true},
+            {QStringLiteral("skipReviewed"),false},{QStringLiteral("keepLayout"),true}};
+        const QVariantMap planned=BookProject::previewReplacement(folder,QStringLiteral("EDITED"),QStringLiteral("corrected"),scope);
+        if (planned.value(QStringLiteral("occurrences")).toInt()!=1 ||
+            planned.value(QStringLiteral("pages")).toInt()!=1 ||
+            BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json")))!=firstBefore ||
+            !BookProject::searchBook(folder,QStringLiteral("edit"),false,true).value(QStringLiteral("hits")).toList().isEmpty())
+            return EXIT_FAILURE;
+        QVariantMap applyScope=scope;
+        applyScope.insert(QStringLiteral("previewToken"),QStringLiteral("stale"));
+        if (BookProject::replaceAll(folder,QStringLiteral("EDITED"),QStringLiteral("corrected"),replacementCount,changedPages,applyScope) ||
+            replacementCount!=0 || changedPages!=0) return EXIT_FAILURE;
+        applyScope.insert(QStringLiteral("previewToken"),planned.value(QStringLiteral("token")));
+        if (!BookProject::replaceAll(folder,QStringLiteral("EDITED"),QStringLiteral("corrected"),replacementCount,changedPages,applyScope) ||
+            replacementCount!=1 || changedPages!=1 ||
+            !tools.restoreBookRevision(folder,0) ||
+            tools.bookPage(folder,0).value(QStringLiteral("text")).toString()!=edited) return EXIT_FAILURE;
+        if (!tools.markBookReviewed(folder,0,true)) return EXIT_FAILURE;
+        QVariantMap protect=scope;
+        protect.insert(QStringLiteral("skipReviewed"),true);
+        const QVariantMap protectedPreview=BookProject::previewReplacement(folder,QStringLiteral("edited"),QStringLiteral("test"),protect);
+        if (protectedPreview.value(QStringLiteral("occurrences")).toInt()!=0 ||
+            protectedPreview.value(QStringLiteral("protectedPages")).toInt()!=1 ||
+            !tools.markBookReviewed(folder,0,false)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_SAVE_TABLE"));
         QJsonArray styledTable=detected;
         QJsonObject tableRegion=styledTable.first().toObject();

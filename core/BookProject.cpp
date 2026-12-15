@@ -39,6 +39,7 @@
 #include <QtMath>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace {
 constexpr qint64 maxPageBytes = 32 * 1024 * 1024;
@@ -1798,7 +1799,22 @@ QVariantMap page(const QString &folder, int index) {
         result.insert(QStringLiteral("layout"), BookLayout::analyze(words, QImage()).toVariantList());
     return result;
 }
-QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSensitive) {
+static bool wordCharacter(QChar c) {
+    return c.isLetterOrNumber() || c.isMark() || c.isSurrogate() || c==QLatin1Char('_');
+}
+static qsizetype nextMatch(const QString &text,const QString &needle,qsizetype start,
+                           Qt::CaseSensitivity sensitivity,bool wholeWord) {
+    while (start<text.size()) {
+        const qsizetype p=text.indexOf(needle,start,sensitivity);
+        if (p<0) return -1;
+        const qsizetype end=p+needle.size();
+        if (!wholeWord || ((p==0 || !wordCharacter(text.at(p-1))) &&
+                           (end==text.size() || !wordCharacter(text.at(end))))) return p;
+        start=p+1;
+    }
+    return -1;
+}
+QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSensitive, bool wholeWord) {
     const QJsonObject project = manifest(folder);
     if (project.isEmpty() || needle.trimmed().isEmpty() || needle.size() > 256) return {};
     const int count = project.value(QStringLiteral("pageCount")).toInt();
@@ -1815,7 +1831,7 @@ QVariantMap searchBook(const QString &folder, const QString &needle, bool caseSe
         const QString text = record.value(QStringLiteral("text")).toString();
         qsizetype start = 0;
         while (start < text.size()) {
-            const qsizetype position = text.indexOf(needle, start, sensitivity);
+            const qsizetype position = nextMatch(text,needle,start,sensitivity,wholeWord);
             if (position < 0) break;
             if (hits.size() >= maxHits) { truncated = true; break; }
             const qsizetype excerptStart = qMax(qsizetype(0), position - 40);
@@ -2205,93 +2221,143 @@ QStringList suggest(const QString &folder, int index, const QString &word) {
     }
     return result;
 }
-bool replaceAll(const QString &folder, const QString &needle, const QString &replacement,
-                int &occurrences, int &changedPages) {
-    occurrences = 0; changedPages = 0;
-    const QJsonObject project = manifest(folder);
-    if (project.isEmpty() || needle.isEmpty() || needle.size() > 1000 || replacement.size() > 1000) return false;
-    const int total = project.value(QStringLiteral("pageCount")).toInt();
-    if (needle == replacement) return true;
-    // Read-only preflight across the entire book before modifying any page.
-    // Keep memory bounded to one page; I/O failures during publication can
-    // still leave earlier pages changed, with their normal saved history.
-    for (int index = 0; index < total; ++index) {
-        const QString path = pagePath(folder, index, QStringLiteral("json"));
+namespace {
+struct ReplacementScope {
+    int first=0,last=0;
+    bool wholeWord=false,skipReviewed=false,keepLayout=false;
+    Qt::CaseSensitivity sensitivity=Qt::CaseSensitive;
+};
+bool replacementScope(const QVariantMap &options,int total,ReplacementScope &scope) {
+    const QJsonObject values=QJsonObject::fromVariantMap(options);
+    for (const QString &key:{QStringLiteral("caseSensitive"),QStringLiteral("wholeWord"),
+        QStringLiteral("skipReviewed"),QStringLiteral("keepLayout")})
+        if (values.contains(key) && !values.value(key).isBool()) return false;
+    const QJsonValue first=values.value(QStringLiteral("first")),last=values.value(QStringLiteral("last"));
+    if ((!first.isUndefined() && (!first.isDouble() || first.toDouble()!=first.toInt())) ||
+        (!last.isUndefined() && (!last.isDouble() || last.toDouble()!=last.toInt()))) return false;
+    const int begin=first.toInt(1),finish=last.toInt(total);
+    if (begin<1 || finish<begin || finish>total) return false;
+    scope.first=begin-1; scope.last=finish;
+    scope.wholeWord=values.value(QStringLiteral("wholeWord")).toBool();
+    scope.skipReviewed=values.value(QStringLiteral("skipReviewed")).toBool();
+    scope.keepLayout=values.value(QStringLiteral("keepLayout")).toBool();
+    scope.sensitivity=values.value(QStringLiteral("caseSensitive")).toBool(true)?Qt::CaseSensitive:Qt::CaseInsensitive;
+    return true;
+}
+QString replacementText(const QString &text,const QString &needle,const QString &replacement,
+                        const ReplacementScope &scope,int &count,bool &ok) {
+    count=0;
+    qsizetype p=0;
+    while ((p=nextMatch(text,needle,p,scope.sensitivity,scope.wholeWord))>=0) {
+        ++count; p+=needle.size();
+    }
+    if (qint64(text.size())+qint64(count)*(replacement.size()-needle.size())>maxPageBytes/4) {
+        ok=false; return {};
+    }
+    if (!count) return text;
+    QString result;
+    result.reserve(text.size()+qsizetype(count)*(replacement.size()-needle.size()));
+    qsizetype cursor=0;
+    while ((p=nextMatch(text,needle,cursor,scope.sensitivity,scope.wholeWord))>=0) {
+        result+=text.mid(cursor,p-cursor); result+=replacement; cursor=p+needle.size();
+    }
+    result+=text.mid(cursor);
+    return result;
+}
+bool prepareReplacement(const QJsonObject &record,const QString &needle,const QString &replacement,
+                        const ReplacementScope &scope,QJsonObject &next,int &count,bool &losesLayout) {
+    count=0; losesLayout=false; next=record;
+    if (scope.skipReviewed && record.value(QStringLiteral("reviewed")).toBool()) return true;
+    const QString oldText=record.value(QStringLiteral("text")).toString();
+    bool ok=true;
+    const QString updated=replacementText(oldText,needle,replacement,scope,count,ok);
+    if (!ok) return false;
+    if (updated==oldText) {count=0;return true;}
+    const QJsonArray original=record.value(QStringLiteral("layout")).toArray();
+    QJsonArray changed;
+    bool preserved=BookLayout::valid(original) && BookLayout::toText(original)==oldText;
+    if (preserved) {
+        for (const QJsonValue &value:original) {
+            QJsonObject region=value.toObject();
+            int ignored=0;
+            if (region.value(QStringLiteral("type")).toString()==QStringLiteral("table")) {
+                QJsonArray rows;
+                for (const QJsonValue &row:region.value(QStringLiteral("rows")).toArray()) {
+                    QJsonArray cells;
+                    for (const QJsonValue &cell:row.toArray())
+                        cells.append(replacementText(cell.toString(),needle,replacement,scope,ignored,ok));
+                    rows.append(cells);
+                }
+                region.insert(QStringLiteral("rows"),rows);
+            } else region.insert(QStringLiteral("text"),replacementText(region.value(QStringLiteral("text")).toString(),
+                needle,replacement,scope,ignored,ok));
+            changed.append(region);
+        }
+        preserved=ok && BookLayout::valid(changed) && BookLayout::toText(changed)==updated;
+    }
+    losesLayout=!preserved && record.value(QStringLiteral("layoutEdited")).toBool();
+    if (losesLayout && scope.keepLayout) {count=0;return true;}
+    rememberPrevious(next,record);
+    next.insert(QStringLiteral("text"),updated);
+    if (preserved) next.insert(QStringLiteral("layout"),changed);
+    else next.insert(QStringLiteral("layoutEdited"),false);
+    next.insert(QStringLiteral("reviewed"),false);
+    return QJsonDocument(next).toJson(QJsonDocument::Compact).size()<=maxPageBytes;
+}
+}
+QVariantMap previewReplacement(const QString &folder,const QString &needle,const QString &replacement,const QVariantMap &options) {
+    const QJsonObject project=manifest(folder);
+    ReplacementScope scope;
+    if (project.isEmpty() || needle.isEmpty() || needle.size()>1000 || replacement.size()>1000 ||
+        !replacementScope(options,project.value(QStringLiteral("pageCount")).toInt(),scope)) return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    QVariantMap bound=options;
+    bound.remove(QStringLiteral("previewToken"));
+    hash.addData(QJsonDocument(QJsonObject::fromVariantMap(bound)).toJson(QJsonDocument::Compact));
+    hash.addData(QJsonDocument(QJsonArray{needle,replacement}).toJson(QJsonDocument::Compact));
+    int occurrences=0,pages=0,protectedPages=0,layoutRisk=0,unprocessed=0;
+    for (int i=scope.first;i<scope.last;++i) {
+        const QString path=pagePath(folder,i,QStringLiteral("json"));
+        const QFileInfo file(path);
+        if (!file.exists() && !file.isSymLink()) {++unprocessed;hash.addData(QByteArray::number(i)+":missing;");continue;}
+        const QJsonObject record=readObject(path);
+        if (!file.isFile() || file.isSymLink() || !validPageRecord(record,i)) return {};
+        hash.addData(QJsonDocument(record).toJson(QJsonDocument::Compact));
+        if (scope.skipReviewed && record.value(QStringLiteral("reviewed")).toBool()) {++protectedPages;continue;}
+        QJsonObject next;
+        int count=0;bool risk=false;
+        if (!prepareReplacement(record,needle,replacement,scope,next,count,risk)) return {};
+        if (risk) ++layoutRisk;
+        if (count) {
+            if (count>std::numeric_limits<int>::max()-occurrences) return {};
+            occurrences+=count;++pages;
+        }
+    }
+    return {{QStringLiteral("occurrences"),occurrences},{QStringLiteral("pages"),pages},
+        {QStringLiteral("protectedPages"),protectedPages},{QStringLiteral("layoutRisk"),layoutRisk},
+        {QStringLiteral("unprocessed"),unprocessed},{QStringLiteral("token"),QString::fromLatin1(hash.result().toHex())}};
+}
+bool replaceAll(const QString &folder,const QString &needle,const QString &replacement,int &occurrences,int &changedPages,const QVariantMap &options) {
+    occurrences=0; changedPages=0;
+    const QVariantMap preview=previewReplacement(folder,needle,replacement,options);
+    if (preview.isEmpty()) return false;
+    if (options.contains(QStringLiteral("previewToken")) &&
+        options.value(QStringLiteral("previewToken"))!=preview.value(QStringLiteral("token"))) return false;
+    ReplacementScope scope;
+    if (!replacementScope(options,manifest(folder).value(QStringLiteral("pageCount")).toInt(),scope)) return false;
+    // Revalidate each record before writing; external concurrent writers and
+    // I/O errors are not a multi-file transaction.
+    for (int i=scope.first;i<scope.last;++i) {
+        const QString path=pagePath(folder,i,QStringLiteral("json"));
         const QFileInfo file(path);
         if (!file.exists() && !file.isSymLink()) continue;
-        const QJsonObject record = readObject(path);
-        if (!file.isFile() || file.isSymLink() ||
-            !record.value(QStringLiteral("index")).isDouble() ||
-            record.value(QStringLiteral("index")).toDouble() != index ||
-            !record.value(QStringLiteral("text")).isString()) return false;
-        const QString oldText = record.value(QStringLiteral("text")).toString();
-        qsizetype position = 0;
-        qint64 matches = 0;
-        while ((position = oldText.indexOf(needle, position)) >= 0) {
-            ++matches;
-            position += needle.size();
-        }
-        if (qint64(oldText.size()) + matches * (replacement.size() - needle.size()) > maxPageBytes / 4)
-            return false;
-    }
-    for (int index = 0; index < total; ++index) {
-        const QString path = pagePath(folder, index, QStringLiteral("json"));
-        if (!QFileInfo(path).exists()) continue; // Not processed yet.
-        QJsonObject record = readObject(path);
-        if (!record.value(QStringLiteral("index")).isDouble() ||
-            record.value(QStringLiteral("index")).toInt() != index ||
-            !record.value(QStringLiteral("text")).isString()) return false;
-        const QString oldText = record.value(QStringLiteral("text")).toString();
-        int count = 0;
-        qsizetype position = 0;
-        while ((position = oldText.indexOf(needle, position)) >= 0) {
-            ++count; position += needle.size();
-        }
-        if (!count || needle == replacement) continue;
-        if (qint64(oldText.size()) + qint64(count) * (replacement.size() - needle.size()) > maxPageBytes / 4)
-            return false;
-        QString updated = oldText;
-        updated.replace(needle, replacement, Qt::CaseSensitive);
-        QJsonObject next = record;
-        rememberPrevious(next, record);
-        next.insert(QStringLiteral("text"), updated);
-        // Retain reviewed formatting and table cells when the structured
-        // replacement has exactly the same text result as the plain one.
-        QJsonArray changedLayout;
-        const QJsonArray originalLayout = record.value(QStringLiteral("layout")).toArray();
-        bool preserved = BookLayout::valid(originalLayout) &&
-            BookLayout::toText(originalLayout) == oldText;
-        if (preserved) {
-            for (const QJsonValue &value : originalLayout) {
-                QJsonObject region = value.toObject();
-                if (region.value(QStringLiteral("type")).toString() == QStringLiteral("table")) {
-                    QJsonArray rows;
-                    for (const QJsonValue &row : region.value(QStringLiteral("rows")).toArray()) {
-                        QJsonArray cells;
-                        for (const QJsonValue &cell : row.toArray()) {
-                            QString text = cell.toString();
-                            cells.append(text.replace(needle, replacement, Qt::CaseSensitive));
-                        }
-                        rows.append(cells);
-                    }
-                    region.insert(QStringLiteral("rows"), rows);
-                } else {
-                    QString text = region.value(QStringLiteral("text")).toString();
-                    region.insert(QStringLiteral("text"), text.replace(needle, replacement, Qt::CaseSensitive));
-                }
-                changedLayout.append(region);
-            }
-            preserved = BookLayout::valid(changedLayout) && BookLayout::toText(changedLayout) == updated;
-        }
-        if (preserved) {
-            next.insert(QStringLiteral("layout"), changedLayout);
-        } else {
-            next.insert(QStringLiteral("layoutEdited"), false);
-        }
-        next.insert(QStringLiteral("reviewed"), false);
-        if (!writeObject(path, next)) return false;
-        occurrences += count;
-        ++changedPages;
+        const QJsonObject record=readObject(path);
+        if (!file.isFile() || file.isSymLink() || !validPageRecord(record,i)) return false;
+        QJsonObject next; int count=0; bool risk=false;
+        if (!prepareReplacement(record,needle,replacement,scope,next,count,risk)) return false;
+        if (!count) continue;
+        if (count>std::numeric_limits<int>::max()-occurrences || !writeObject(path,next)) return false;
+        occurrences+=count; ++changedPages;
     }
     return true;
 }

@@ -425,6 +425,9 @@ ApplicationWindow {
             bookRegionResult.text = text
             bookRegionResultDlg.open()
         }
+        function onBookReplacementPreviewReady(results) {
+            bookReplaceDlg.preview = results
+        }
         function onBookSearchReady(results) {
             bookSearchDlg.searchResults = results
             bookSearchDlg.open()
@@ -2095,7 +2098,7 @@ ApplicationWindow {
         function search() {
             if (pdfTools.busy || bookSearchNeedle.text.trim().length === 0) return
             searchResults = ({})
-            pdfTools.startBookSearch(bookEditorDlg.folder, bookSearchNeedle.text, bookSearchCase.checked)
+            pdfTools.startBookSearch(bookEditorDlg.folder, bookSearchNeedle.text, bookSearchCase.checked,bookSearchWhole.checked)
         }
         ColumnLayout {
             anchors.fill: parent
@@ -2109,6 +2112,7 @@ ApplicationWindow {
                     onAccepted: bookSearchDlg.search()
                 }
                 CheckBox { id: bookSearchCase; text: tx("book.search_case") }
+                CheckBox { id: bookSearchWhole; text: tx("book.whole_word") }
                 Button {
                     text: tx("book.search_all")
                     enabled: bookSearchNeedle.text.trim().length > 0 && !pdfTools.busy
@@ -2324,23 +2328,68 @@ ApplicationWindow {
     }
     Dialog {
         id: bookReplaceDlg
+        property var preview: ({})
+        property string requestSignature: ""
         title: tx("book.replace_all")
         modal: true
         anchors.centerIn: parent
         standardButtons: Dialog.NoButton
+        function settings() {
+            return {first:replaceFirst.value,last:replaceLast.value,caseSensitive:replaceCase.checked,
+                wholeWord:replaceWhole.checked,skipReviewed:replaceReviewed.checked,keepLayout:replaceLayout.checked}
+        }
+        function signature() {
+            return JSON.stringify([bookEditorDlg.folder,bookFindAll.text,bookReplaceAllText.text,settings()])
+        }
+        onOpened: {
+            replaceFirst.value=1
+            replaceLast.value=Math.max(1,bookEditorDlg.total)
+            preview=({})
+            requestSignature=""
+        }
         ColumnLayout {
             anchors.fill: parent
             Label { text: tx("book.replace_warning"); wrapMode: Text.WordWrap; Layout.preferredWidth: 420 }
-            TextField { id: bookFindAll; placeholderText: tx("book.find"); Layout.fillWidth: true }
-            TextField { id: bookReplaceAllText; placeholderText: tx("book.replace_with"); Layout.fillWidth: true }
+            TextField { id: bookFindAll; placeholderText: tx("book.find"); maximumLength: 1000; Layout.fillWidth: true }
+            TextField { id: bookReplaceAllText; placeholderText: tx("book.replace_with"); maximumLength: 1000; Layout.fillWidth: true }
+            RowLayout {
+                Label { text: tx("book.first_page") }
+                SpinBox { id: replaceFirst; from: 1; to: Math.max(1,bookEditorDlg.total); editable: true }
+                Label { text: tx("book.last_page") }
+                SpinBox { id: replaceLast; from: 1; to: Math.max(1,bookEditorDlg.total); editable: true }
+            }
+            CheckBox { id: replaceCase; text: tx("book.search_case"); checked: true }
+            CheckBox { id: replaceWhole; text: tx("book.whole_word") }
+            CheckBox { id: replaceReviewed; text: tx("book.skip_reviewed"); checked: true }
+            CheckBox { id: replaceLayout; text: tx("book.keep_layout_replace"); checked: true }
+            Label {
+                visible: !!bookReplaceDlg.preview.token && bookReplaceDlg.requestSignature===bookReplaceDlg.signature()
+                text: visible ? tx("book.replace_preview_result",[bookReplaceDlg.preview.occurrences,bookReplaceDlg.preview.pages,
+                    bookReplaceDlg.preview.protectedPages,bookReplaceDlg.preview.layoutRisk,bookReplaceDlg.preview.unprocessed]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
         }
         footer: DialogButtonBox {
             Button {
-                text: tx("book.replace_all")
-                enabled: bookFindAll.text.length > 0 && bookFindAll.text !== bookReplaceAllText.text
+                text: tx("book.replace_preview")
+                enabled: !pdfTools.busy && bookFindAll.text.length>0 && replaceFirst.value<=replaceLast.value
                 onClicked: {
                     if (!bookEditorDlg.savePage()) return
-                    if (pdfTools.startBookReplaceAll(bookEditorDlg.folder, bookFindAll.text, bookReplaceAllText.text)) {
+                    bookReplaceDlg.preview=({})
+                    bookReplaceDlg.requestSignature=bookReplaceDlg.signature()
+                    pdfTools.startBookReplacementPreview(bookEditorDlg.folder,bookFindAll.text,bookReplaceAllText.text,bookReplaceDlg.settings())
+                }
+            }
+            Button {
+                text: tx("book.replace_all")
+                enabled: !pdfTools.busy && !!bookReplaceDlg.preview.token && bookReplaceDlg.preview.occurrences>0 &&
+                    bookReplaceDlg.requestSignature===bookReplaceDlg.signature()
+                onClicked: {
+                    if (!bookEditorDlg.savePage()) return
+                    var opts=bookReplaceDlg.settings()
+                    opts.previewToken=bookReplaceDlg.preview.token
+                    if (pdfTools.startBookReplaceAll(bookEditorDlg.folder,bookFindAll.text,bookReplaceAllText.text,opts)) {
                         bookReplaceDlg.close()
                         bookEditorDlg.close()
                     }
