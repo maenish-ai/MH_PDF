@@ -60,6 +60,12 @@ class AuditTests(unittest.TestCase):
             files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}
             write('backup-index.json', {'schema': 1, 'files': files, 'bytes': sum((root/n).stat().st_size for n in files)})
             self.assertTrue(backup(root)['passed'])
+            removed = files.pop('source.pdf')
+            write('backup-index.json', {'schema': 1, 'files': files, 'bytes': sum((root/n).stat().st_size for n in files)})
+            self.assertEqual(backup(root)['missingIndexedFiles'], 1)
+            self.assertFalse(backup(root)['passed'])
+            files['source.pdf'] = removed
+            write('backup-index.json', {'schema': 1, 'files': files, 'bytes': sum((root/n).stat().st_size for n in files)})
             (root/'page-000001.png').write_bytes(b'broken')
             self.assertFalse(audit(root)['passed'])
             self.assertFalse(backup(root)['passed'])

@@ -178,8 +178,69 @@ def audit(root):
             'passed': source and not any(counts[k] for k in ('missing', 'invalid', 'missingPreview', 'missingProcessed'))}
 
 
+def backup_inventory(root, data, count):
+    """Reconstruct the active project inventory, excluding stale exports and versions."""
+    names = set()
+    def add(name, optional=False):
+        path = root / name
+        if optional and not path.exists() and not path.is_symlink():
+            return False
+        safe_file(root, name)
+        if name in names or len(names) >= 30000:
+            raise ValueError('invalid inventory')
+        names.add(name)
+        return True
+    add('book.json')
+    source = data.get('sourceVersion', 'source.pdf')
+    if not isinstance(source, str) or ('sourceVersion' in data and not VERSION.fullmatch(source)):
+        raise ValueError('invalid retained source')
+    add(source)
+    add('dictionary.json', optional=True)
+    for page in range(1, count+1):
+        prefix = f'page-{page:06d}'
+        has_record = add(prefix + '.json', optional=True)
+        add(prefix + '.png', optional=True)
+        if not has_record:
+            continue
+        record = load(safe_file(root, prefix + '.json'))
+        if not isinstance(record, dict) or type(record.get('index')) is not int or record['index'] != page-1:
+            raise ValueError('invalid page identity')
+        processed = record.get('processedFile', '')
+        if processed == '':
+            add(prefix + '.clean.png', optional=True)
+        elif isinstance(processed, str) and re.fullmatch(re.escape(prefix) + r'\.processed-[a-f0-9-]{36}\.png', processed):
+            add(processed)
+        else:
+            raise ValueError('invalid processed image name')
+    def photos(base):
+        index = base + '/index.json'
+        add(index)
+        value = load(safe_file(root, index))
+        entries = value.get('photos') if isinstance(value, dict) else None
+        if not isinstance(entries, list) or not 1 <= len(entries) <= 10000:
+            raise ValueError('invalid photo index')
+        for n, entry in enumerate(entries, 1):
+            name = entry.get('file') if isinstance(entry, dict) else None
+            if not isinstance(name, str) or not re.fullmatch(f'photo-{n:06d}\\.[a-z0-9]{{1,8}}', name):
+                raise ValueError('invalid indexed photo')
+            add(base + '/' + name)
+    original = root / 'originals'
+    if original.exists() or original.is_symlink() or data.get('retainedPhotos') is True or 'photoIndexSha256' in data:
+        photos('originals')
+    batches = data.get('appendedPhotoBatches', [])
+    if not isinstance(batches, list) or len(batches) > 10000:
+        raise ValueError('invalid appended batches')
+    for batch in batches:
+        folder = batch.get('folder') if isinstance(batch, dict) else None
+        if not isinstance(folder, str) or not re.fullmatch(r'photos-[A-Za-z0-9]{6}', folder):
+            raise ValueError('invalid appended folder')
+        photos(folder + '/originals')
+    return names
+
+
 def backup(root):
-    manifest(root)
+    data, count, _ = manifest(root)
+    inventory = backup_inventory(root, data, count)
     index = load(safe_file(root, 'backup-index.json'))
     if not isinstance(index, dict) or type(index.get('schema')) is not int or index['schema'] != 1:
         raise ValueError('invalid backup index')
@@ -187,6 +248,8 @@ def backup(root):
     if (not isinstance(files, dict) or not 1 <= len(files) <= 30000 or 'book.json' not in files or
             type(expected_bytes) is not int or not 0 < expected_bytes <= MAX_BACKUP):
         raise ValueError('invalid backup inventory')
+    missing = len(inventory - files.keys())
+    unexpected = len(files.keys() - inventory)
     total, bad = 0, 0
     seen = set()
     for name, expected in files.items():
@@ -201,7 +264,8 @@ def backup(root):
         except (OSError, ValueError):
             bad += 1
     return {'indexedFiles': len(files), 'verifiedBytes': total, 'badFiles': bad,
-            'passed': bad == 0 and total == expected_bytes}
+            'missingIndexedFiles': missing, 'unexpectedIndexedFiles': unexpected,
+            'passed': bad == 0 and total == expected_bytes and not missing and not unexpected}
 
 
 def main():

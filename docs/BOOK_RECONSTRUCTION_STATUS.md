@@ -618,3 +618,5 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Upgrade independent preview check to bounded chunk CRC, dimension and termination checks, not full pixel decoding. Three local tests passed.
 
 - Harden diagnostic backup path checks against reserved Windows devices, DEL and normalized Unicode/case collisions. Three local tests passed.
+
+- Cross-check backup index against active source, page records and original/appended photo inventories, rejecting omissions and unexpected indexed files. Three local tests passed. Still not a cryptographic authenticity proof.
