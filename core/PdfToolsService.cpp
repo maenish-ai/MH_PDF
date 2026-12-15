@@ -1801,6 +1801,10 @@ bool PdfToolsService::saveBookPage(const QString &folder, int page, const QStrin
     }
     return true;
 }
+QVariantList PdfToolsService::remapBookInline(const QString &before,const QString &after,const QVariantList &runs) const {
+    if (busy() || runs.size()>256) return {};
+    return BookLayout::remapInline(before,after,QJsonArray::fromVariantList(runs)).toVariantList();
+}
 QVariantList PdfToolsService::proposeBookColumns(const QVariantList &regions, bool rightFirst) const {
     if (busy() || regions.size()>1000) return {};
     return BookLayout::proposeColumns(QJsonArray::fromVariantList(regions),rightFirst).toVariantList();

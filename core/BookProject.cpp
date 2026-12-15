@@ -2908,8 +2908,11 @@ bool prepareReplacement(const QJsonObject &record,const QString &needle,const QS
                 const QString previous=region.value(QStringLiteral("text")).toString();
                 const QString updatedRegion=replacementText(previous,needle,replacement,scope,ignored,ok);
                 if (previous!=updatedRegion && !region.value(QStringLiteral("inlineRuns")).toArray().isEmpty()) {
-                    region.remove(QStringLiteral("inlineRuns"));
-                    losesInline=true;
+                    const QJsonArray oldRuns=region.value(QStringLiteral("inlineRuns")).toArray();
+                    const QJsonArray mapped=BookLayout::remapInline(previous,updatedRegion,oldRuns);
+                    if (mapped.isEmpty()) region.remove(QStringLiteral("inlineRuns"));
+                    else region.insert(QStringLiteral("inlineRuns"),mapped);
+                    losesInline=losesInline || mapped.size()!=oldRuns.size();
                 }
                 region.insert(QStringLiteral("text"),updatedRegion);
             }

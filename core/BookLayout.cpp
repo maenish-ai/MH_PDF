@@ -474,6 +474,37 @@ QString toText(const QJsonArray &regions) {
     }
     return parts.join(QLatin1Char('\n'));
 }
+QJsonArray remapInline(const QString &before,const QString &after,const QJsonArray &runs) {
+    if (before.size()>1000000 || after.size()>1000000) return {};
+    auto validFor=[](const QString &text,const QJsonArray &values) {
+        return valid(QJsonArray{QJsonObject{{QStringLiteral("type"),QStringLiteral("paragraph")},
+            {QStringLiteral("text"),text},{QStringLiteral("inlineRuns"),values}}});
+    };
+    if (!validFor(before,runs)) return {};
+    if (before==after) return runs;
+    qsizetype prefix=0,suffix=0;
+    const qsizetype shared=qMin(before.size(),after.size());
+    while (prefix<shared && before.at(prefix)==after.at(prefix)) ++prefix;
+    // Do not split a surrogate pair at the boundary.
+    if (prefix>0 && prefix<before.size() && before.at(prefix).isLowSurrogate()) --prefix;
+    while (suffix<shared-prefix && before.at(before.size()-1-suffix)==after.at(after.size()-1-suffix)) ++suffix;
+    if (suffix>0 && before.at(before.size()-suffix).isLowSurrogate()) --suffix;
+    const qsizetype oldEnd=before.size()-suffix;
+    const qsizetype delta=after.size()-before.size();
+    QJsonArray result;
+    for (const QJsonValue &v:runs) {
+        QJsonObject run=v.toObject();
+        const int start=run.value(QStringLiteral("start")).toInt();
+        const int end=start+run.value(QStringLiteral("length")).toInt();
+        if (end<=prefix) result.append(run);
+        else if (start>=oldEnd) {
+            run.insert(QStringLiteral("start"),int(start+delta));
+            result.append(run);
+        }
+        // Edited or ambiguous ranges are discarded, never applied to different words.
+    }
+    return validFor(after,result)?result:QJsonArray{};
+}
 bool valid(const QJsonArray &regions) {
     if (regions.size() > 20000) return false;
     for (const QJsonValue &value : regions) {

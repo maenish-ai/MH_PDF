@@ -518,3 +518,10 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Store bounded, sorted disjoint UTF-16 ranges on non-table regions with additive bold, italic, underline and strike styles. Reject invalid offsets, overlaps, surrogate splits, line breaks and unknown fields. Selection controls in the bilingual layout editor, persisted through layout save and revision history. Text changes explicitly clear affected ranges rather than applying stale offsets. Whole-book replacement reports inline style loss as layout risk and respects layout protection.
 - Generate real OOXML runs, XHTML/EPUB spans and Qt document fragments for ODT/digital PDF; retain all text and existing paragraph styling. Plain text remains unchanged. The editor shows plain text with range count, not a WYSIWYG preview. No arbitrary inline font/color, overlapping ranges, grapheme segmentation or original PDF structural text editing claim.
 - Native fixtures cover range validation, five exports and replacement/undo; package assertions inspect selected Word and XHTML runs. Bilingual JSON parsed; native verification pending.
+
+
+## Preserve unaffected inline emphasis and repair release audit
+
+- CI 49549790939 stopped before builds: Arabic localization audit rejected the untranslated ZIP label in the append menu. Translate the label; keep the audit unchanged. Verify catalog parity and absence of disallowed Latin UI words against the same expression in this change.
+- Shared bounded UTF-16 remapper preserves formatting in unchanged prefix/suffix ranges and shifts offsets after insertions/deletions. Changed/ambiguous spans are removed with feedback; replacement preview reports lost formatting and keep-layout policy protects it. Explicitly reset inline editor state when switching regions. Add native remapping cases. This is conservative range mapping, not general semantic style transfer.
+- Add independent OCR scoring unit tests to the existing source CI gate; native and full CI results pending. No structural PDF or Android OCR acceptance claim.

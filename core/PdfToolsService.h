@@ -111,6 +111,7 @@ public:
     Q_INVOKABLE bool markBookReviewed(const QString &folder, int page, bool reviewed);
     Q_INVOKABLE bool saveBookPage(const QString &folder, int page, const QString &text);
     Q_INVOKABLE bool saveBookLayout(const QString &folder, int page, const QVariantList &regions);
+    Q_INVOKABLE QVariantList remapBookInline(const QString &before,const QString &after,const QVariantList &runs) const;
     Q_INVOKABLE QVariantList proposeBookColumns(const QVariantList &regions, bool rightFirst) const;
     Q_INVOKABLE QVariantList bookExportOrder(const QString &folder) const;
     Q_INVOKABLE bool saveBookExportOrder(const QString &folder, const QVariantList &order);

@@ -12,4 +12,6 @@ QJsonArray plain(const QString &text);
 QJsonArray proposeColumns(const QJsonArray &regions, bool rightFirst);
 QString toText(const QJsonArray &regions);
 bool valid(const QJsonArray &regions);
+// Preserve only emphasis ranges wholly outside the changed text interval.
+QJsonArray remapInline(const QString &before,const QString &after,const QJsonArray &runs);
 }

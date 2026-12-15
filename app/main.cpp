@@ -1256,6 +1256,13 @@ int main(int argc, char *argv[])
         inlineParagraph.insert(QStringLiteral("inlineRuns"),QJsonArray{run});
         QJsonArray inlineLayout{inlineParagraph};
         if (!BookLayout::valid(inlineLayout)) return EXIT_FAILURE;
+        const QJsonArray originalRuns{run};
+        const auto prefixInsert=BookLayout::remapInline(QStringLiteral("Alpha beta gamma"),QStringLiteral("New Alpha beta gamma"),originalRuns);
+        const auto suffixEdit=BookLayout::remapInline(QStringLiteral("Alpha beta gamma"),QStringLiteral("Alpha beta delta"),originalRuns);
+        const auto changedWord=BookLayout::remapInline(QStringLiteral("Alpha beta gamma"),QStringLiteral("Alpha zeta gamma"),originalRuns);
+        if (prefixInsert.size()!=1 || prefixInsert.first().toObject().value(QStringLiteral("start")).toInt()!=10 ||
+            suffixEdit!=originalRuns || !changedWord.isEmpty() ||
+            BookLayout::remapInline(QStringLiteral("Alpha beta gamma"),QStringLiteral("Alpha beta gamma"),originalRuns)!=originalRuns) return EXIT_FAILURE;
         QJsonObject invalidRun=run;
         invalidRun.insert(QStringLiteral("start"),7);
         QJsonObject invalidInline=inlineParagraph;

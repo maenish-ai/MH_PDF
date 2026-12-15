@@ -2863,6 +2863,7 @@ ApplicationWindow {
         id: bookLayoutDlg
         property var advancedStyle: ({})
         property var inlineRuns: []
+        property string inlineText: ""
         property var tableOptions: ({})
         property var regions: []
         property int selectedRegion: -1
@@ -2919,6 +2920,8 @@ ApplicationWindow {
             if (index < 0 || index >= regions.length) return
             changing = true
             var region = regions[index]
+            inlineRuns = []
+            inlineFeedback.text=tx("book.inline_note")
             if (region.type === "table") {
                 var lines = []
                 for (var r = 0; r < region.rows.length; ++r) lines.push(region.rows[r].join("\t"))
@@ -2943,6 +2946,7 @@ ApplicationWindow {
                 regionColor.currentIndex = Math.max(0, regionColor.indexOfValue(style.color || "#000000"))
                 regionAlign.currentIndex = Math.max(0, regionAlign.indexOfValue(style.alignment || "auto"))
             }
+            inlineText=regionText.text
             changing = false
         }
         function applyInline(key) {
@@ -3181,9 +3185,13 @@ ApplicationWindow {
                 TextArea {
                     id: regionText; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText
                     onTextChanged: {
-                        if (!bookLayoutDlg.changing && bookLayoutDlg.inlineRuns.length) {
-                            bookLayoutDlg.inlineRuns=[]
-                            inlineFeedback.text=tx("book.inline_reset")
+                        if (!bookLayoutDlg.changing) {
+                            var oldCount=bookLayoutDlg.inlineRuns.length
+                            if (oldCount) {
+                                bookLayoutDlg.inlineRuns=pdfTools.remapBookInline(bookLayoutDlg.inlineText,text,bookLayoutDlg.inlineRuns)
+                                if (bookLayoutDlg.inlineRuns.length<oldCount) inlineFeedback.text=tx("book.inline_reset")
+                            }
+                            bookLayoutDlg.inlineText=text
                         }
                     }
                 }
