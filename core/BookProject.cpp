@@ -1106,12 +1106,44 @@ bool validScanProfile(const QJsonObject &profile) {
         const QJsonValue v=profile.value(key);
         if (!v.isDouble() || v.toDouble()!=v.toInt()) return false;
         const int n=v.toInt();
-        if (key==QStringLiteral("defaultEnhancement") && (n<0 || n>5)) return false;
+        if (key==QStringLiteral("defaultEnhancement") && (n<0 || n>9)) return false;
         if (key==QStringLiteral("defaultSegmentation") && n!=3 && n!=6 && n!=11) return false;
     }
     for (const QString &key:{QStringLiteral("autoBow"),QStringLiteral("qualityReview")})
         if (profile.contains(key) && !profile.value(key).isBool()) return false;
     return true;
+}
+namespace {
+// A bounded tile-percentile model of bright local background. This is
+// illumination evidence, not a segmentation or a measurement of OCR accuracy.
+constexpr int illuminationGrid=8;
+QVector<int> illuminationLevels(const QImage &gray) {
+    if (gray.isNull() || gray.width()<32 || gray.height()<32) return {};
+    QVector<int> levels(illuminationGrid*illuminationGrid,255);
+    for (int gy=0;gy<illuminationGrid;++gy) for (int gx=0;gx<illuminationGrid;++gx) {
+        int histogram[256]{},count=0;
+        for (int y=gy*gray.height()/illuminationGrid;y<(gy+1)*gray.height()/illuminationGrid;y+=2) {
+            const uchar *row=gray.constScanLine(y);
+            for (int x=gx*gray.width()/illuminationGrid;x<(gx+1)*gray.width()/illuminationGrid;x+=2) {
+                ++histogram[row[x]]; ++count;
+            }
+        }
+        int sum=0;
+        for (int v=0;v<256;++v) {
+            sum+=histogram[v];
+            if (sum*100>=count*85) { levels[gy*illuminationGrid+gx]=v; break; }
+        }
+    }
+    return levels;
+}
+double localIllumination(const QVector<int> &levels,int x,int y,int w,int h) {
+    const double px=qBound(0.0,(x+.5)*illuminationGrid/w-.5,double(illuminationGrid-1));
+    const double py=qBound(0.0,(y+.5)*illuminationGrid/h-.5,double(illuminationGrid-1));
+    const int ix=int(px),iy=int(py),nx=qMin(ix+1,illuminationGrid-1),ny=qMin(iy+1,illuminationGrid-1);
+    const double fx=px-ix,fy=py-iy;
+    return (levels[iy*illuminationGrid+ix]*(1-fx)+levels[iy*illuminationGrid+nx]*fx)*(1-fy)
+         + (levels[ny*illuminationGrid+ix]*(1-fx)+levels[ny*illuminationGrid+nx]*fx)*fy;
+}
 }
 QJsonObject scanQuality(const QImage &source) {
     if (source.isNull() || source.width()<32 || source.height()<32) return {};
@@ -1147,7 +1179,13 @@ QJsonObject scanQuality(const QImage &source) {
     const int contrast=percentile(95)-percentile(5);
     const int inkPercent=int(dark*100/count),whitePercent=int(light*100/count);
     const int edgePercent=edgeCount?int(edgeInk*100/edgeCount):0;
+    QVector<int> levels=illuminationLevels(gray);
+    std::sort(levels.begin(),levels.end());
+    const int illuminationSpread=levels.size()==illuminationGrid*illuminationGrid?
+        levels.at(56)-levels.at(7):0;
     return {{QStringLiteral("contrast"),contrast},{QStringLiteral("darkPercent"),inkPercent},
+        {QStringLiteral("illuminationSpread"),illuminationSpread},
+        {QStringLiteral("unevenIllumination"),illuminationSpread>=50},
         {QStringLiteral("whitePercent"),whitePercent},{QStringLiteral("edgeDarkPercent"),edgePercent},
         {QStringLiteral("lowContrast"),contrast<35},{QStringLiteral("mostlyDark"),inkPercent>60},
         {QStringLiteral("mostlyWhite"),whitePercent>98},{QStringLiteral("darkEdges"),edgeCount>0 && edgePercent>35}};
@@ -1543,9 +1581,94 @@ QImage flattenBow(const QImage &source, int percent) {
     return result;
 }
 QImage enhanceScan(const QImage &source, int mode) {
-    if (source.isNull() || mode < 0 || mode > 5) return {};
+    if (source.isNull() || mode < 0 || mode > 9) return {};
     if (mode == 0) return source;
     if (qint64(source.width()) * source.height() > 16000000) return {};
+    if (mode>=6) {
+        const QImage rgb=source.convertToFormat(QImage::Format_ARGB32);
+        if (rgb.isNull()) return {};
+        const int w=rgb.width(),h=rgb.height();
+        QImage output=rgb.copy();
+        if (output.isNull()) return {};
+        if (mode==9) {
+            // Explicit negative-scan correction; never auto-invert photographs.
+            for (int y=0;y<h;++y) {
+                QRgb *out=reinterpret_cast<QRgb *>(output.scanLine(y));
+                for (int x=0;x<w;++x) {
+                    const QRgb p=out[x];
+                    out[x]=qRgba(255-qRed(p),255-qGreen(p),255-qBlue(p),qAlpha(p));
+                }
+            }
+            return output;
+        }
+        if (mode==8) {
+            // Only whiten narrow, nearly solid edge strips that end at a
+            // clearly bright line. Never crop or change page geometry.
+            if (w<100 || h<100) return source;
+            const auto lineDark=[&](int side,int depth) {
+                const int length=side<2?w:h;
+                int dark=0;
+                for (int i=0;i<length;++i) {
+                    const int x=side<2?i:side==2?depth:w-1-depth;
+                    const int y=side<2?(side==0?depth:h-1-depth):i;
+                    if (qGray(rgb.pixel(x,y))<60) ++dark;
+                }
+                return dark*100/length;
+            };
+            int strips[4]{};
+            for (int side=0;side<4;++side) {
+                const int limit=qMax(1,(side<2?h:w)/25);
+                int depth=0;
+                while (depth<=limit && lineDark(side,depth)>=90) ++depth;
+                if (depth>0 && depth<=limit && lineDark(side,depth)<=10 &&
+                    lineDark(side,depth+1)<=10) strips[side]=depth;
+            }
+            for (int y=0;y<h;++y) {
+                QRgb *out=reinterpret_cast<QRgb *>(output.scanLine(y));
+                for (int x=0;x<w;++x)
+                    if (y<strips[0] || y>=h-strips[1] || x<strips[2] || x>=w-strips[3])
+                        out[x]=qRgba(255,255,255,qAlpha(out[x]));
+            }
+            return output;
+        }
+        const QImage gray=rgb.convertToFormat(QImage::Format_Grayscale8);
+        const QImage sample=gray.scaled(512,512,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+        const QVector<int> levels=illuminationLevels(sample);
+        if (levels.isEmpty()) return source;
+        QVector<int> ordered=levels;
+        std::sort(ordered.begin(),ordered.end());
+        const int target=ordered.at(56);
+        // Refuse dark photographs/negative scans without a plausible paper background.
+        if (target<140) return source;
+        if (mode==6 && target-ordered.at(7)<25) return source;
+        if (mode==7) {
+            QImage result(gray.size(),QImage::Format_Grayscale8);
+            if (result.isNull()) return {};
+            for (int y=0;y<h;++y) {
+                const uchar *in=gray.constScanLine(y);
+                uchar *out=result.scanLine(y);
+                for (int x=0;x<w;++x) {
+                    const double local=localIllumination(levels,x,y,w,h);
+                    const double offset=qBound(0.0,240-local,64.0);
+                    const double contrast=qBound(0.0,local-in[x],100.0);
+                    out[x]=uchar(qBound(0,qRound(in[x]+offset-.65*contrast),255));
+                }
+            }
+            return result;
+        }
+        // Bounded additive luminance lift preserves channel differences
+        // and alpha except for highlights that reach the valid RGB range.
+        for (int y=0;y<h;++y) {
+            QRgb *out=reinterpret_cast<QRgb *>(output.scanLine(y));
+            for (int x=0;x<w;++x) {
+                const QRgb p=out[x];
+                const int delta=qBound(0,qRound(target-localIllumination(levels,x,y,w,h)),64);
+                out[x]=qRgba(qMin(255,qRed(p)+delta),qMin(255,qGreen(p)+delta),
+                    qMin(255,qBlue(p)+delta),qAlpha(p));
+            }
+        }
+        return output;
+    }
     // Mild luminance sharpening applies the same offset to each color
     // channel, retaining chroma except where an output channel clips.
     if (mode == 5) {

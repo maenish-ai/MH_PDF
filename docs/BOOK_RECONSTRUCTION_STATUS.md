@@ -449,3 +449,9 @@ Native smoke covers every invalid field and an all-options record; independent D
 ## Native Windows startup regression
 
 - CI 49530180860 compiled Windows and Android, but native startup failed because the overview Dialog declared a custom property named result, which shadows a final Qt Dialog member. Rename it to overviewResults, and proactively rename the later margin dialog member to marginResults. Add an explicit static audit for this property collision. Do not relax native startup verification. New native run required.
+
+
+## Extended scan enhancement and before/after evidence
+
+- Four opt-in filters: bounded color-preserving shadow lift based on robust local background, local grayscale contrast for faint text, whitening only narrow nearly solid dark edge strips with a bright transition, and explicit negative-scan inversion. Preserve dimensions and original data; color modes preserve alpha and channel differences except clipping. No claim of automatic content-safe border removal or measured OCR improvement. Dark backgrounds and ambiguous edge strips are not treated as paper.
+- Add bounded tile-based background variation, uneven illumination review flag, import hints, persisted original/processed quality evidence, and bilingual filter controls for whole-book defaults and per-page reruns. Existing IDs unchanged; update valid profile and runtime bounds to 0–9. Native fixtures cover gradients, alpha, faint text, narrow versus wide borders, invert roundtrip, invalid mode and processed evidence. Static checks passed; native CI and real-scans evaluation pending.

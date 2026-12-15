@@ -657,7 +657,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
                existing.value(QStringLiteral("autoCrop")).toBool() != autoCrop) {
         fail(QStringLiteral("book.error.mismatch")); return false;
     }
-    if ((bow != 999 && bow != 998 && (bow < -8 || bow > 8)) || (bow == 998 && targetPage < 0) || enhancement < -1 || enhancement > 5 ||
+    if ((bow != 999 && bow != 998 && (bow < -8 || bow > 8)) || (bow == 998 && targetPage < 0) || enhancement < -1 || enhancement > 9 ||
         (rotation != -2 && rotation != -1 && rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270) ||
         (rotation == -2 && targetPage < 0) ||
         (resetCorners && (!corners.isEmpty() || targetPage < 0)) ||
@@ -742,7 +742,7 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             bool bowReview = previous.value(QStringLiteral("bowReview")).toBool();
             if (bow >= -8 && bow <= 8) bowReview = false;
             const int storedEnhancement = previous.value(QStringLiteral("enhancement")).toInt(defaultEnhancement);
-            const int selectedEnhancement = enhancement >= 0 ? enhancement : qBound(0, storedEnhancement, 5);
+            const int selectedEnhancement = enhancement >= 0 ? enhancement : qBound(0, storedEnhancement, 9);
             const int savedRotation = previous.value(QStringLiteral("rotation")).toInt();
             int selectedRotation = rotation >= 0 ? rotation :
                 (savedRotation == 90 || savedRotation == 180 || savedRotation == 270 ? savedRotation : 0);
@@ -903,7 +903,9 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             if (reviewQuality) {
                 const QJsonObject quality=BookProject::scanQuality(image);
                 record.insert(QStringLiteral("scanQuality"),quality);
-                record.insert(QStringLiteral("qualityReview"),quality.value(QStringLiteral("lowContrast")).toBool() ||
+                if (processed) record.insert(QStringLiteral("processedQuality"),BookProject::scanQuality(layoutImage));
+                record.insert(QStringLiteral("qualityReview"),quality.value(QStringLiteral("unevenIllumination")).toBool() ||
+                    quality.value(QStringLiteral("lowContrast")).toBool() ||
                     quality.value(QStringLiteral("mostlyDark")).toBool() || quality.value(QStringLiteral("mostlyWhite")).toBool() ||
                     quality.value(QStringLiteral("darkEdges")).toBool());
             }
@@ -1070,7 +1072,7 @@ QVariantList PdfToolsService::inspectBookImages(const QStringList &images, const
                 fail(QStringLiteral("tools.error.book_image_page"), {i+1}); return {};
             }
             const QJsonObject quality=BookProject::scanQuality(sample);
-            for (const QString &key:{QStringLiteral("lowContrast"),QStringLiteral("mostlyDark"),QStringLiteral("mostlyWhite"),QStringLiteral("darkEdges")})
+            for (const QString &key:{QStringLiteral("lowContrast"),QStringLiteral("mostlyDark"),QStringLiteral("mostlyWhite"),QStringLiteral("darkEdges"),QStringLiteral("unevenIllumination")})
                 item.insert(key,quality.value(key).toBool());
             const QImage thumb=sample.scaled(9,8,Qt::IgnoreAspectRatio,Qt::SmoothTransformation)
                 .convertToFormat(QImage::Format_Grayscale8);

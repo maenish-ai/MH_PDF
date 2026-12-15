@@ -1339,6 +1339,7 @@ ApplicationWindow {
                     if (p.mostlyDark) hints.push(tx("book.photo_dark"))
                     if (p.mostlyWhite) hints.push(tx("book.photo_white"))
                     if (p.darkEdges) hints.push(tx("book.photo_edges"))
+                    if (p.unevenIllumination) hints.push(tx("book.photo_uneven"))
                     return hints.join(" · ")
                 }
                 visible: text.length>0
@@ -1598,7 +1599,7 @@ ApplicationWindow {
                 id: initialEnhancement
                 Layout.fillWidth: true
                 model: [tx("book.enhance_none"),tx("book.enhance_denoise"),tx("book.enhance_sharp"),
-                    tx("book.enhance_binary"),tx("book.enhance_contrast"),tx("book.enhance_color_sharp")]
+                    tx("book.enhance_binary"),tx("book.enhance_contrast"),tx("book.enhance_color_sharp"),tx("book.enhance_color_light"),tx("book.enhance_faint"),tx("book.enhance_edges"),tx("book.enhance_negative")]
             }
             Label { text: tx("book.enhance_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             Label { text: tx("book.ocr_mode") }
@@ -2584,7 +2585,7 @@ ApplicationWindow {
             ComboBox {
                 id: bookEnhance
                 Layout.fillWidth: true
-                model: [tx("book.ocr_keep"), tx("book.enhance_none"), tx("book.enhance_denoise"), tx("book.enhance_sharp"), tx("book.enhance_binary"), tx("book.enhance_contrast"), tx("book.enhance_color_sharp")]
+                model: [tx("book.ocr_keep"), tx("book.enhance_none"), tx("book.enhance_denoise"), tx("book.enhance_sharp"), tx("book.enhance_binary"), tx("book.enhance_contrast"), tx("book.enhance_color_sharp"),tx("book.enhance_color_light"),tx("book.enhance_faint"),tx("book.enhance_edges"),tx("book.enhance_negative")]
             }
             Label { text: tx("book.enhance_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
             Label { text: tx("book.bow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
@@ -3159,6 +3160,20 @@ ApplicationWindow {
                 text: visible ? tx("book.quality_metrics",[bookEditorDlg.pageData.scanQuality.contrast,
                     bookEditorDlg.pageData.scanQuality.darkPercent,bookEditorDlg.pageData.scanQuality.whitePercent,
                     bookEditorDlg.pageData.scanQuality.edgeDarkPercent]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookEditorDlg.pageData.scanQuality && bookEditorDlg.pageData.scanQuality.illuminationSpread !== undefined
+                text: visible ? tx("book.illumination_metric",[bookEditorDlg.pageData.scanQuality.illuminationSpread]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookEditorDlg.pageData.processedQuality && bookEditorDlg.pageData.processedQuality.contrast !== undefined
+                text: visible ? tx("book.processed_metrics",[bookEditorDlg.pageData.processedQuality.contrast,
+                    bookEditorDlg.pageData.processedQuality.darkPercent,bookEditorDlg.pageData.processedQuality.whitePercent,
+                    bookEditorDlg.pageData.processedQuality.edgeDarkPercent,bookEditorDlg.pageData.processedQuality.illuminationSpread]) : ""
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }

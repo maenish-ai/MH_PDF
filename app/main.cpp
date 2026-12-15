@@ -556,7 +556,7 @@ int main(int argc, char *argv[])
         chroma.fill(qRgba(130,100,80,180));
         const QImage colorSharp = BookProject::enhanceScan(chroma,5);
         if (colorSharp.isNull() || colorSharp.pixel(20,20) != chroma.pixel(20,20) ||
-            !BookProject::enhanceScan(chroma,6).isNull()) return EXIT_FAILURE;
+            !BookProject::enhanceScan(chroma,10).isNull()) return EXIT_FAILURE;
         chroma.setPixel(20,20,qRgba(160,130,110,180));
         const QRgb enhancedPixel = BookProject::enhanceScan(chroma,5).pixel(20,20);
         if (qRed(enhancedPixel) <= 160 || qRed(enhancedPixel)-qGreen(enhancedPixel) != 30 ||
@@ -565,8 +565,39 @@ int main(int argc, char *argv[])
             denoised.constScanLine(10)[10] != 220 || denoised.constScanLine(50)[50] != 30 ||
             thresholded.constScanLine(50)[50] != 0 || thresholded.constScanLine(20)[20] != 255 ||
             noisy.constScanLine(10)[10] != 0 ||
-            !BookProject::enhanceScan(noisy, 6).isNull() ||
+            !BookProject::enhanceScan(noisy, 10).isNull() ||
             !BookProject::enhanceScan(noisy, -1).isNull()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_EXTENDED_ENHANCEMENT"));
+        QImage shadowFixture(320,320,QImage::Format_ARGB32);
+        for (int y=0;y<320;++y) for (int x=0;x<320;++x)
+            shadowFixture.setPixel(x,y,x<160?qRgba(150,140,130,180):qRgba(230,220,210,180));
+        const QImage lifted=BookProject::enhanceScan(shadowFixture,6);
+        const QRgb liftPixel=lifted.pixel(30,30);
+        if (lifted.isNull() || qRed(liftPixel)<=150 || qRed(liftPixel)-qGreen(liftPixel)!=10 ||
+            qAlpha(liftPixel)!=180 || shadowFixture.pixel(30,30)!=qRgba(150,140,130,180) ||
+            !BookProject::scanQuality(shadowFixture).value(QStringLiteral("unevenIllumination")).toBool() ||
+            BookProject::scanQuality(lifted).value(QStringLiteral("illuminationSpread")).toInt()>=
+            BookProject::scanQuality(shadowFixture).value(QStringLiteral("illuminationSpread")).toInt()) return EXIT_FAILURE;
+        QImage faintFixture(320,320,QImage::Format_Grayscale8);
+        faintFixture.fill(210);
+        for (int y=140;y<148;++y) for (int x=60;x<260;++x) faintFixture.scanLine(y)[x]=190;
+        const QImage faintImproved=BookProject::enhanceScan(faintFixture,7);
+        if (faintImproved.isNull() || faintImproved.constScanLine(130)[150]-faintImproved.constScanLine(144)[150]<=20 ||
+            faintFixture.constScanLine(144)[150]!=190) return EXIT_FAILURE;
+        QImage edgeFixture(320,320,QImage::Format_RGB32);
+        edgeFixture.fill(Qt::white);
+        for (int y=0;y<6;++y) for (int x=0;x<320;++x) edgeFixture.setPixelColor(x,y,Qt::black);
+        edgeFixture.setPixelColor(150,150,Qt::black);
+        const QImage whitened=BookProject::enhanceScan(edgeFixture,8);
+        if (whitened.isNull() || whitened.size()!=edgeFixture.size() || whitened.pixelColor(10,3)!=QColor(Qt::white) ||
+            whitened.pixelColor(150,150)!=QColor(Qt::black) || edgeFixture.pixelColor(10,3)!=QColor(Qt::black)) return EXIT_FAILURE;
+        QImage broadEdge(320,320,QImage::Format_RGB32);
+        broadEdge.fill(Qt::white);
+        for (int y=0;y<30;++y) for (int x=0;x<320;++x) broadEdge.setPixelColor(x,y,Qt::black);
+        if (BookProject::enhanceScan(broadEdge,8).pixelColor(10,3)!=QColor(Qt::black)) return EXIT_FAILURE;
+        const QImage negative=BookProject::enhanceScan(chroma,9);
+        if (negative.isNull() || negative.pixel(20,20)!=qRgba(95,125,145,180) ||
+            BookProject::enhanceScan(negative,9)!=chroma) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_ROTATION"));
         QImage direction(120, 80, QImage::Format_RGB32);
         direction.fill(Qt::white);
@@ -600,7 +631,8 @@ int main(int argc, char *argv[])
         checkpoint(QStringLiteral("BOOK_SMOKE_SCAN_PROFILE"));
         if (!BookProject::validScanProfile({}) ||
             !BookProject::validScanProfile(QJsonObject{{QStringLiteral("defaultEnhancement"),5},{QStringLiteral("defaultSegmentation"),11},{QStringLiteral("autoBow"),true},{QStringLiteral("qualityReview"),true}}) ||
-            BookProject::validScanProfile(QJsonObject{{QStringLiteral("defaultEnhancement"),6}}) ||
+            BookProject::validScanProfile(QJsonObject{{QStringLiteral("defaultEnhancement"),10}}) ||
+            !BookProject::validScanProfile(QJsonObject{{QStringLiteral("defaultEnhancement"),9}}) ||
             BookProject::validScanProfile(QJsonObject{{QStringLiteral("defaultSegmentation"),3.5}}) ||
             BookProject::validScanProfile(QJsonObject{{QStringLiteral("autoBow"),1}})) return EXIT_FAILURE;
         QImage qualityFixture(320,320,QImage::Format_RGB32);
@@ -643,6 +675,7 @@ int main(int argc, char *argv[])
         if (cropped.value(QStringLiteral("enhancement")).toInt()!=4 ||
             uncropped.value(QStringLiteral("segmentation")).toInt()!=6 ||
             cropped.value(QStringLiteral("scanQuality")).toMap().isEmpty() ||
+            cropped.value(QStringLiteral("processedQuality")).toMap().isEmpty() ||
             BookProject::manifest(cropProject).value(QStringLiteral("defaultEnhancement")).toInt()!=4 ||
             !cropped.value(QStringLiteral("autoCropApplied")).toBool() ||
             cropped.value(QStringLiteral("corners")).toList().size() != 8 ||
