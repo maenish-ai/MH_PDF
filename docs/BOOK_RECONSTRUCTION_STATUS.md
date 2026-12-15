@@ -622,3 +622,5 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Cross-check backup index against active source, page records and original/appended photo inventories, rejecting omissions and unexpected indexed files. Three local tests passed. Still not a cryptographic authenticity proof.
 
 - Add bounded review queue, excluded output pages and opt-in --require-reviewed / --require-all-exported gates. Three local tests passed, including CLI failure policy.
+
+- Add independent synthetic benchmark report validation: exact page counts, checkpoint retention, CER/WER, optional sampled app-memory and OCR-time budgets. One local unit test passed; device-wide memory is not measured.
