@@ -233,6 +233,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - No automatic repair or file modification. Header readability does not prove complete image decoding, original-photo archive integrity, or OCR accuracy.
 - Native fixture checks intact project and detects a deliberately invalid page index before restoring the test fixture. Native CI pending.
 
+## Batch 35: atomic source publication on Windows
+
+- CI 49463333521: source audit and signed Android APK passed. Windows independent qpdf merge and strict check passed; the native append failed specifically at source publication (book.error.append_publish).
+- Replace rename of the validated staged PDF with a streaming QSaveFile publication, verifying SHA-256 before commit and destroying the validating QPdfDocument before publication. Never overwrite an existing version. Existing manifest remains authoritative until the new file is committed.
+- Add native assertions for mismatched digest, unsafe filename, successful verified publication and refusal to overwrite. The precise OS-level cause of rename failure is unconfirmed; native retest required.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

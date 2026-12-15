@@ -12,6 +12,7 @@ QString pagePath(const QString &folder, int page, const QString &extension);
 QJsonObject manifest(const QString &folder);
 QString sourceDigest(const QString &path);
 bool retainSource(const QString &input, const QString &folder, const QString &digest);
+bool publishSourceVersion(const QString &input, const QString &folder, const QString &name, const QString &digest);
 bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained, const QVariantMap &settings = {});
 QVariantMap pendingPhotoImport(const QString &folder);
 bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings);

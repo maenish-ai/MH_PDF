@@ -1043,11 +1043,12 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
     if (!runProcess(m_qpdf, {QStringLiteral("--check"), merged}, 240000, nullptr, nullptr, &checkExit)) {
         fail(QStringLiteral("book.error.append_check"), {checkExit}); return false;
     }
-    QPdfDocument verified;
-    if (!loadPdf(verified, merged, QString(), &errorKey) || verified.pageCount() != newCount) {
-        fail(QStringLiteral("book.error.append_count")); return false;
+    {
+        QPdfDocument verified;
+        if (!loadPdf(verified, merged, QString(), &errorKey) || verified.pageCount() != newCount) {
+            fail(QStringLiteral("book.error.append_count")); return false;
+        }
     }
-    verified.close();
     const QString digest = BookProject::sourceDigest(merged);
     if (digest.isEmpty()) { fail(QStringLiteral("book.error.append")); return false; }
     if (m_cancelBook.load()) {
@@ -1059,8 +1060,9 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
     const QString destination = QDir(folder).filePath(name);
     // Commit the immutable new source first. A crash before the atomic manifest
     // write leaves the old source and all existing page records authoritative.
-    if (QFileInfo(destination).exists() || QFileInfo(destination).isSymLink() ||
-        !QFile::rename(merged, destination)) {
+    // Do not rename a PDF recently opened by QtPdf: Windows may still
+    // hold a handle. Stream to a separate QSaveFile and verify its digest.
+    if (!BookProject::publishSourceVersion(merged, folder, name, digest)) {
         fail(QStringLiteral("book.error.append_publish")); return false;
     }
     const QString previousVersion = project.value(QStringLiteral("sourceVersion")).toString();

@@ -697,6 +697,17 @@ int main(int argc, char *argv[])
         QPdfDocument digital;
         if (digital.load(QDir(folder).filePath(QStringLiteral("digital.pdf"))) != QPdfDocument::Error::None ||
             !digital.getAllText(0).text().contains(edited)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_SOURCE_PUBLICATION"));
+        QTemporaryDir publishTest;
+        const QString publishName = QStringLiteral("source-12345678-1234-1234-1234-123456789abc.pdf");
+        const QString publishDigest = BookProject::sourceDigest(retainedSource);
+        if (!publishTest.isValid() ||
+            BookProject::publishSourceVersion(retainedSource,publishTest.path(),QStringLiteral("../source.pdf"),publishDigest) ||
+            BookProject::publishSourceVersion(retainedSource,publishTest.path(),publishName,QString(64,QLatin1Char('0'))) ||
+            QFileInfo::exists(publishTest.filePath(publishName)) ||
+            !BookProject::publishSourceVersion(retainedSource,publishTest.path(),publishName,publishDigest) ||
+            BookProject::sourceDigest(publishTest.filePath(publishName)) != publishDigest ||
+            BookProject::publishSourceVersion(retainedSource,publishTest.path(),publishName,publishDigest)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_APPEND"));
         const QJsonObject beforeAppend = BookProject::manifest(folder);
         const int beforeCount = beforeAppend.value(QStringLiteral("pageCount")).toInt();

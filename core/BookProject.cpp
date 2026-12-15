@@ -606,12 +606,11 @@ QString sourceDigest(const QString &path) {
     if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file)) return {};
     return QString::fromLatin1(hash.result().toHex());
 }
-bool retainSource(const QString &input, const QString &folder, const QString &digest) {
-    const QFileInfo target(QDir(folder).filePath(QStringLiteral("source.pdf")));
-    if (target.isSymLink() || digest.isEmpty()) return false;
-    // A previous interrupted initialization may have saved the exact source.
-    // Never overwrite an existing retained source with different content.
-    if (target.exists()) return target.isFile() && sourceDigest(target.absoluteFilePath()) == digest;
+namespace {
+bool copyVerifiedSource(const QString &input, const QString &destination, const QString &digest) {
+    const QFileInfo target(destination);
+    if (target.exists() || target.isSymLink() ||
+        !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(digest).hasMatch()) return false;
     QFile source(input);
     if (!source.open(QIODevice::ReadOnly) || source.size() <= 0 || source.size() > 8LL * 1024 * 1024 * 1024) return false;
     QSaveFile output(target.absoluteFilePath());
@@ -626,6 +625,18 @@ bool retainSource(const QString &input, const QString &folder, const QString &di
     }
     if (QString::fromLatin1(hash.result().toHex()) != digest) return false;
     return output.commit();
+}
+}
+bool retainSource(const QString &input, const QString &folder, const QString &digest) {
+    const QFileInfo target(QDir(folder).filePath(QStringLiteral("source.pdf")));
+    if (target.isSymLink() || digest.isEmpty()) return false;
+    if (target.exists()) return target.isFile() && sourceDigest(target.absoluteFilePath()) == digest;
+    return copyVerifiedSource(input, target.absoluteFilePath(), digest);
+}
+bool publishSourceVersion(const QString &input, const QString &folder, const QString &name, const QString &digest) {
+    if (!QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink() ||
+        !QRegularExpression(QStringLiteral("^source-[a-f0-9-]{36}\\.pdf$")).match(name).hasMatch()) return false;
+    return copyVerifiedSource(input, QDir(folder).filePath(name), digest);
 }
 bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained, const QVariantMap &settings) {
     retained.clear();
