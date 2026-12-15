@@ -242,36 +242,41 @@ QSize PdfToolsService::renderSize(QPdfDocument &document, int page, int dpi) con
     return size;
 }
 
-bool PdfToolsService::writeFlattened(QPdfDocument &document, const QString &outputPath, int dpi) const {
-    const QString output = ensurePdfSuffix(normalizePath(outputPath));
-    if (output.isEmpty() || document.pageCount() <= 0 || !ensureParent(output))
-        return false;
-
-    QPdfWriter writer(output);
-    writer.setResolution(qBound(96, dpi, 300));
-    writer.setCreator(QStringLiteral("MaenPDF 7"));
-    writer.setTitle(QStringLiteral("MaenPDF flattened PDF"));
-    writer.setPageSize(QPageSize(document.pagePointSize(0), QPageSize::Point));
-    QPainter painter(&writer);
-    if (!painter.isActive())
-        return false;
-
-    for (int page = 0; page < document.pageCount(); ++page) {
-        if (page > 0) {
-            writer.setPageSize(QPageSize(document.pagePointSize(page), QPageSize::Point));
-            writer.newPage();
+bool PdfToolsService::writeFlattened(QPdfDocument &document,const QString &outputPath,int dpi) const {
+    const QString normalized=outputPath.trimmed().isEmpty()?QString():normalizePath(outputPath);
+    const QString output=normalized.isEmpty()?QString():ensurePdfSuffix(normalized);
+    if (document.pageCount()<1 || document.pageCount()>100000 || !safeLocalPdfTarget(QString(),output)) return false;
+    QTemporaryDir stage(QFileInfo(output).dir().filePath(QStringLiteral(".pdf-flatten-XXXXXX")));
+    if (!stage.isValid()) return false;
+    const QString candidate=stage.filePath(QStringLiteral("flattened.pdf"));
+    {
+        QPdfWriter writer(candidate);
+        writer.setResolution(qBound(96,dpi,300));
+        writer.setCreator(QStringLiteral("MaenPDF 7"));
+        writer.setTitle(QStringLiteral("MaenPDF flattened PDF"));
+        writer.setPageSize(QPageSize(document.pagePointSize(0),QPageSize::Point));
+        QPainter painter(&writer);
+        if (!painter.isActive()) return false;
+        for (int page=0;page<document.pageCount();++page) {
+            if (page>0) {
+                writer.setPageSize(QPageSize(document.pagePointSize(page),QPageSize::Point));
+                if (!writer.newPage()) return false;
+            }
+            const QImage image=document.render(page,renderSize(document,page,dpi));
+            if (image.isNull()) return false;
+            painter.drawImage(QRect(0,0,writer.width(),writer.height()),image);
+            QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents,8);
         }
-        const QImage image = document.render(page, renderSize(document, page, dpi));
-        if (image.isNull()) {
-            painter.end();
-            QFile::remove(output);
-            return false;
-        }
-        painter.drawImage(QRect(0, 0, writer.width(), writer.height()), image);
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 8);
+        if (!painter.end()) return false;
     }
-    painter.end();
-    return QFileInfo(output).exists() && QFileInfo(output).size() > 0;
+    QPdfDocument verified;
+    QString error;
+    if (QFileInfo(candidate).size()>maxPdfToolBytes ||
+        !loadPdf(verified,candidate,QString(),&error) || verified.pageCount()!=document.pageCount()) return false;
+    for (int page=0;page<verified.pageCount();++page)
+        if (!verified.getAllText(page).text().trimmed().isEmpty()) return false;
+    verified.close();
+    return publishLocalPdf(candidate,output);
 }
 
 bool PdfToolsService::rewritePdfVerified(const QString &inputPath,const QString &outputPath,
@@ -607,10 +612,14 @@ bool PdfToolsService::writeImagesPdf(const QStringList &imagePaths, const QStrin
 
 bool PdfToolsService::safeFlattenPdf(const QString &inputPath, const QString &outputPath, int dpi,
                                      const QString &password) {
+    const QString input=inputPath.trimmed().isEmpty()?QString():normalizePath(inputPath);
+    const QString normalized=outputPath.trimmed().isEmpty()?QString():normalizePath(outputPath);
+    const QString output=normalized.isEmpty()?QString():ensurePdfSuffix(normalized);
+    if (input.isEmpty() || !safeLocalPdfTarget(input,output)) {fail(QStringLiteral("tools.error.path"));return false;}
     QPdfDocument document;
     QString errorKey;
-    if (!loadPdf(document, inputPath, password, &errorKey)) { fail(errorKey); return false; }
-    const bool ok = writeFlattened(document, outputPath, dpi);
+    if (!loadPdf(document, input, password, &errorKey)) { fail(errorKey); return false; }
+    const bool ok = writeFlattened(document, output, dpi);
     if (ok) done(QStringLiteral("tools.done.safe_flatten")); else fail(QStringLiteral("tools.error.write_pdf"));
     return ok;
 }
