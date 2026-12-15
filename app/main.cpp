@@ -325,6 +325,22 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             !tools.optimizePdf(selectionSource,rewritten) ||
             !tools.linearizePdf(selectionSource,rewritten) ||
             !tools.repairPdf(selectionSource,rewritten)) return false;
+        const QString hybrid=dir.filePath(QStringLiteral("hybrid-native.pdf"));
+        if (!tools.ocrToSearchablePdf(selectionSource,hybrid,QStringLiteral("eng"),150,QString(),true)) return false;
+        {
+            QPdfDocument retained;
+            if (retained.load(hybrid)!=QPdfDocument::Error::None || retained.pageCount()!=3) return false;
+            for (int page=0;page<3;++page)
+                if (!retained.getAllText(page).text().contains(QStringLiteral("Selection text page %1").arg(page+1))) return false;
+        }
+        const QString hybridHash=BookProject::sourceDigest(hybrid);
+        if (hybridHash.isEmpty() || tools.ocrToSearchablePdf(selectionSource,selectionSource,QStringLiteral("eng"),150,QString(),true) ||
+            BookProject::sourceDigest(selectionSource)!=sourceHash) return false;
+        const auto cancelConnection=QObject::connect(&tools,&PdfToolsService::bookProgress,&tools,
+            [&](int completed,int){if (completed==1) tools.cancelBookOcr();});
+        const bool cancelledResult=tools.ocrToSearchablePdf(selectionSource,hybrid,QStringLiteral("eng"),150,QString(),true);
+        QObject::disconnect(cancelConnection);
+        if (cancelledResult || BookProject::sourceDigest(hybrid)!=hybridHash) return false;
         const QString rewriteHash=BookProject::sourceDigest(rewritten);
         if (rewriteHash.isEmpty() || tools.optimizePdf(broken,rewritten) ||
             tools.linearizePdf(broken,rewritten) || tools.repairPdf(broken,rewritten) ||
