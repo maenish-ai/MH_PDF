@@ -685,6 +685,55 @@ int main(int argc, char *argv[])
             !tools.saveBookExportOrder(cropProject,{0,1}) || !tools.saveBookPageMemo(cropProject,0,{}) ||
             tools.bookPageMemo(cropProject,0).value(QStringLiteral("bookmark")).toBool() ||
             !tools.bookPageMemo(cropProject,0).value(QStringLiteral("note")).toString().isEmpty()) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_MARGIN_ROLES"));
+        QTemporaryDir marginFixture;
+        if (!marginFixture.isValid()) return EXIT_FAILURE;
+        const QString marginFolder=marginFixture.path();
+        if (!BookProject::writeObject(QDir(marginFolder).filePath(QStringLiteral("book.json")),
+            {{QStringLiteral("schema"),1},{QStringLiteral("pageCount"),4}})) return EXIT_FAILURE;
+        const auto regionAt=[](const QString &text,int y) {
+            return QJsonObject{{QStringLiteral("type"),QStringLiteral("paragraph")},{QStringLiteral("text"),text},
+                {QStringLiteral("x"),30},{QStringLiteral("y"),y},{QStringLiteral("width"),160},{QStringLiteral("height"),20}};
+        };
+        QImage marginPreview(400,600,QImage::Format_RGB32);
+        marginPreview.fill(Qt::white);
+        for (int i=0;i<4;++i) {
+            QJsonArray regions{regionAt(QStringLiteral("Repeated book header"),20),
+                regionAt(QStringLiteral("Body text %1").arg(i+1),240),
+                regionAt(QStringLiteral("Footnote %1").arg(i+1),480),
+                regionAt(QString::number(i+11),570)};
+            const QString text=BookLayout::toText(regions);
+            if (!BookProject::writePreview(BookProject::pagePath(marginFolder,i,QStringLiteral("png")),marginPreview) ||
+                !BookProject::writeObject(BookProject::pagePath(marginFolder,i,QStringLiteral("json")),
+                    {{QStringLiteral("index"),i},{QStringLiteral("text"),text},{QStringLiteral("originalText"),text},
+                    {QStringLiteral("layout"),regions},{QStringLiteral("ocrWidth"),400},{QStringLiteral("ocrHeight"),600}}))
+                return EXIT_FAILURE;
+        }
+        const QVariantMap candidates=BookProject::marginCandidates(marginFolder,1,4);
+        if (candidates.value(QStringLiteral("matches")).toInt()!=8 ||
+            candidates.value(QStringLiteral("eligible")).toInt()!=4 ||
+            BookProject::marginCandidates(marginFolder,1,2).value(QStringLiteral("matches")).toInt()!=0) return EXIT_FAILURE;
+        const QString marginRecord=BookProject::pagePath(marginFolder,0,QStringLiteral("json"));
+        const QJsonObject marginOriginal=BookProject::readObject(marginRecord);
+        QJsonArray marked=marginOriginal.value(QStringLiteral("layout")).toArray();
+        QJsonObject header=marked.at(0).toObject(),footnote=marked.at(2).toObject(),number=marked.at(3).toObject();
+        header.insert(QStringLiteral("marginRole"),QStringLiteral("header"));
+        footnote.insert(QStringLiteral("marginRole"),QStringLiteral("footnote"));
+        number.insert(QStringLiteral("marginRole"),QStringLiteral("number"));
+        marked.replace(0,header);marked.replace(2,footnote);marked.replace(3,number);
+        if (!BookLayout::valid(marked) || !tools.saveBookLayout(marginFolder,0,marked.toVariantList())) return EXIT_FAILURE;
+        const QJsonObject marginSaved=BookProject::readObject(marginRecord);
+        const QString filteredPath=QDir(marginFolder).filePath(QStringLiteral("filtered.txt"));
+        if (!tools.exportBook(marginFolder,filteredPath,QStringLiteral("txt"),
+            {{QStringLiteral("first"),1},{QStringLiteral("last"),1},{QStringLiteral("omitMargins"),true}})) return EXIT_FAILURE;
+        QFile filteredFile(filteredPath);
+        if (!filteredFile.open(QIODevice::ReadOnly) ||
+            QString::fromUtf8(filteredFile.readAll())!=QStringLiteral("Body text 1\nFootnote 1") ||
+            BookProject::readObject(marginRecord)!=marginSaved) return EXIT_FAILURE;
+        filteredFile.close();
+        if (!tools.restoreBookRevision(marginFolder,0) ||
+            BookProject::page(marginFolder,0).value(QStringLiteral("text")).toString()!=marginOriginal.value(QStringLiteral("text")).toString())
+            return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_CONTINUOUS_FLOW"));
         if (!tools.saveBookPage(cropProject,0,QStringLiteral("First source page")) ||
             !tools.saveBookPage(cropProject,1,QStringLiteral("Second source page"))) return EXIT_FAILURE;

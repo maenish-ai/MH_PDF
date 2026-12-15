@@ -48,6 +48,7 @@ bool validPageRecord(const QJsonObject &record, int index);
 QString scriptEvidence(int arabicWords, int latinWords, int totalWords);
 QVariantMap page(const QString &folder, int index);
 QVariantList reviewQueue(const QString &folder);
+QVariantMap marginCandidates(const QString &folder,int first,int last);
 // Workspace annotations are separate from OCR records and never exported.
 bool savePageMemo(const QString &folder,int index,const QVariantMap &memo);
 QVariantMap pageMemo(const QString &folder,int index);

@@ -66,7 +66,7 @@ struct ExportSettings {
     bool cleanEdition = false;
     QString title = QStringLiteral("MaenPDF book");
     QString author, subject;
-    bool runningHeader=false, pageNumbers=false, contents=false, sourceLabels=false;
+    bool runningHeader=false, pageNumbers=false, contents=false, sourceLabels=false, omitMargins=false;
     int pageStart=1;
     QString numberFormat=QStringLiteral("decimal"), headerAlign=QStringLiteral("center"), footerAlign=QStringLiteral("center");
     QString headerText, readingDirection=QStringLiteral("auto"), documentLanguage=QStringLiteral("auto"), languageTag=QStringLiteral("und");
@@ -116,6 +116,7 @@ bool parseExportSettings(const QVariantMap &options, int count, ExportSettings &
     settings.pageNumbers=options.value(QStringLiteral("pageNumbers"),false).toBool();
     settings.contents=options.value(QStringLiteral("contents"),false).toBool();
     settings.sourceLabels=options.value(QStringLiteral("sourceLabels"),false).toBool();
+    settings.omitMargins=options.value(QStringLiteral("omitMargins"),false).toBool();
     bool okStart=false;
     settings.pageStart=options.value(QStringLiteral("pageStart"),1).toInt(&okStart);
     settings.numberFormat=options.value(QStringLiteral("numberFormat"),QStringLiteral("decimal")).toString();
@@ -1934,6 +1935,82 @@ QVariantMap auditProject(const QString &folder) {
         {QStringLiteral("invalid"),invalid},{QStringLiteral("issues"),issues},
         {QStringLiteral("truncated"),missing+invalid>issues.size()}};
 }
+QVariantMap marginCandidates(const QString &folder,int first,int last) {
+    const QJsonObject project=manifest(folder);
+    const int total=project.value(QStringLiteral("pageCount")).toInt();
+    if (project.isEmpty() || first<1 || last>total || last<first || last-first>=250) return {};
+    struct Candidate {int page,region; QString role,text,key;};
+    QList<Candidate> candidates;
+    QHash<QString,QSet<int>> support;
+    int eligible=0;
+    for (int i=first-1;i<last;++i) {
+        const QJsonObject record=readObject(pagePath(folder,i,QStringLiteral("json")));
+        if (!validPageRecord(record,i)) continue;
+        if (!record.value(QStringLiteral("layoutEdited")).toBool() &&
+            record.value(QStringLiteral("text"))!=record.value(QStringLiteral("originalText"))) continue;
+        const int w=record.value(QStringLiteral("ocrWidth")).toInt(),h=record.value(QStringLiteral("ocrHeight")).toInt();
+        if (w<100 || h<100 || w>20000 || h>20000) continue;
+        const QJsonArray layout=record.value(QStringLiteral("layout")).toArray();
+        if (layout.size()<2 || layout.size()>2000) continue;
+        bool hasBody=false;
+        QList<Candidate> pageCandidates;
+        QHash<QString,int> local;
+        for (int j=0;j<layout.size();++j) {
+            const QJsonObject region=layout.at(j).toObject();
+            const double x=region.value(QStringLiteral("x")).toDouble(-1),y=region.value(QStringLiteral("y")).toDouble(-1),
+                rw=region.value(QStringLiteral("width")).toDouble(-1),rh=region.value(QStringLiteral("height")).toDouble(-1);
+            if (x<0 || y<0 || rw<=0 || rh<=0 || x+rw>w || y+rh>h) continue;
+            if (y>=h*.12 && y+rh<=h*.88) hasBody=true;
+            if (rh>h*.065 || region.value(QStringLiteral("type")).toString()==QStringLiteral("table") ||
+                region.contains(QStringLiteral("marginRole"))) continue;
+            const QString role=y+rh<=h*.12?QStringLiteral("header"):
+                y>=h*.88?QStringLiteral("footer"):QString();
+            if (role.isEmpty()) continue;
+            const QString text=region.value(QStringLiteral("text")).toString().trimmed();
+            if (text.isEmpty() || text.size()>120 || text.contains(QLatin1Char('\n'))) continue;
+            QString key,kind=role;
+            int number=0;
+            bool digits=text.size()<=6;
+            if (digits) for (QChar c:text) {
+                const int digit=c.digitValue();
+                if (digit<0 || digit>9) {digits=false;break;}
+                number=number*10+digit;
+            }
+            if (digits) {
+                kind=QStringLiteral("number");
+                key=role+QStringLiteral(":n:")+QString::number(number-i);
+            } else {
+                const QString normalized=text.simplified().normalized(QString::NormalizationForm_C).toCaseFolded();
+                int letters=0;
+                for (QChar c:normalized) if (c.isLetter()) ++letters;
+                if (letters<3) continue;
+                key=role+QStringLiteral(":t:")+normalized;
+            }
+            ++local[key];
+            pageCandidates.append({i,j,kind,text,key});
+        }
+        if (!hasBody) continue;
+        ++eligible;
+        for (const Candidate &candidate:pageCandidates) {
+            if (local.value(candidate.key)!=1) continue;
+            candidates.append(candidate);
+            support[candidate.key].insert(i);
+        }
+    }
+    QVariantList rows;
+    int matches=0;
+    const int minimum=qMax(3,(eligible+1)/2);
+    for (const Candidate &candidate:candidates) {
+        const int count=support.value(candidate.key).size();
+        if (count<minimum) continue;
+        ++matches;
+        if (rows.size()>=500) continue;
+        rows.append(QVariantMap{{QStringLiteral("index"),candidate.page},{QStringLiteral("region"),candidate.region},
+            {QStringLiteral("role"),candidate.role},{QStringLiteral("text"),candidate.text},{QStringLiteral("support"),count}});
+    }
+    return {{QStringLiteral("rows"),rows},{QStringLiteral("eligible"),eligible},{QStringLiteral("first"),first},
+        {QStringLiteral("last"),last},{QStringLiteral("matches"),matches},{QStringLiteral("truncated"),matches>rows.size()}};
+}
 QVariantList reviewQueue(const QString &folder) {
     QVariantList result;
     const QJsonObject project = manifest(folder);
@@ -2543,6 +2620,7 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
     // Export scan images in output order as a separate raster product.
     // Never treat this archive as an editable reconstruction.
     if (format==QStringLiteral("zip")) {
+        if (settings.omitMargins) return false;
         QVector<ZipEntry> entries;
         qint64 totalBytes=0;
         const bool processed=options.value(QStringLiteral("processedImages"),false).toBool();
@@ -2607,12 +2685,26 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
         const QString text = record.value(QStringLiteral("text")).toString();
         total += text.size() * 2;
         if (total > maxBookText) return false;
-        texts << text;
         const QJsonArray layout = QJsonArray::fromVariantList(record.value(QStringLiteral("layout")).toList());
         const bool useLayout = record.value(QStringLiteral("layoutEdited")).toBool() ||
             (structured && text == record.value(QStringLiteral("originalText")).toString());
         QJsonArray selected = useLayout && !layout.isEmpty() && BookLayout::valid(layout)
                             ? layout : BookLayout::plain(text);
+        QString exportedText=text;
+        if (settings.omitMargins && record.value(QStringLiteral("layoutEdited")).toBool()) {
+            QJsonArray filtered;
+            for (const QJsonValue &v:selected) {
+                const QString role=v.toObject().value(QStringLiteral("marginRole")).toString();
+                if (role==QStringLiteral("header") || role==QStringLiteral("footer") || role==QStringLiteral("number")) continue;
+                filtered.append(v);
+            }
+            if (filtered.size()!=selected.size()) {
+                if (filtered.isEmpty()) return false;
+                selected=filtered;
+                exportedText=BookLayout::toText(selected);
+            }
+        }
+        texts << exportedText;
         if (settings.cleanEdition) {
             for (qsizetype j=0;j<selected.size();++j) {
                 QJsonObject region=selected.at(j).toObject();

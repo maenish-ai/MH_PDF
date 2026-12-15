@@ -1601,6 +1601,13 @@ bool PdfToolsService::startBookReviewQueue(const QString &folder) {
         emit bookReviewReady(BookProject::reviewQueue(path));
     });
 }
+bool PdfToolsService::startBookMarginCandidates(const QString &folder,int first,int last) {
+    return beginAsync(QStringLiteral("bookMargins"),[this,folder,first,last] {
+        const QVariantMap result=BookProject::marginCandidates(normalizePath(folder),first,last);
+        if (result.isEmpty()) fail(QStringLiteral("book.error.folder"));
+        emit bookMarginCandidatesReady(result);
+    });
+}
 bool PdfToolsService::startBookPageOverview(const QString &folder,int first,int last,const QString &filter,bool priorityFirst) {
     return beginAsync(QStringLiteral("bookOverview"),[this,folder,first,last,filter,priorityFirst] {
         const QVariantMap result=BookProject::pageOverview(normalizePath(folder),first,last,filter,priorityFirst);

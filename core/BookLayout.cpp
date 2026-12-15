@@ -447,6 +447,12 @@ bool valid(const QJsonArray &regions) {
         if (!value.isObject()) return false;
         const QJsonObject item = value.toObject();
         const QString kind = item.value(QStringLiteral("type")).toString();
+        if (item.contains(QStringLiteral("marginRole"))) {
+            const QString role=item.value(QStringLiteral("marginRole")).toString();
+            if (kind==QStringLiteral("table") || !item.value(QStringLiteral("marginRole")).isString() ||
+                (role!=QStringLiteral("header") && role!=QStringLiteral("footer") && role!=QStringLiteral("number") &&
+                 role!=QStringLiteral("footnote"))) return false;
+        }
         if (item.contains(QStringLiteral("headingLevel"))) {
             const QJsonValue level = item.value(QStringLiteral("headingLevel"));
             if (kind != QStringLiteral("heading") || !level.isDouble() || level.toInt() < 1 ||

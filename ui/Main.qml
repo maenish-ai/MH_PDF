@@ -439,6 +439,7 @@ ApplicationWindow {
         function onBookPageOverviewReady(result) {
             bookOverviewDlg.result = result
         }
+        function onBookMarginCandidatesReady(result) { bookMarginsDlg.result = result }
         function onBookReviewReady(pages) {
             bookReviewDlg.pages = pages
             bookReviewDlg.open()
@@ -1420,6 +1421,7 @@ ApplicationWindow {
         function begin(kind) {
             format = kind
             publication = ({})
+            omitMargins.checked=false
             outputCount = pdfTools.bookExportOrder(bookEditorDlg.folder).length
             if (!outputCount) { bookOutputOrderDlg.begin(); return }
             rangeStart.value = 1
@@ -1468,6 +1470,8 @@ ApplicationWindow {
             CheckBox { id: exportCleanEdition; text: tx("book.clean_edition"); visible: bookExportOptions.format !== "txt" && bookExportOptions.format !== "zip" }
             Label { text: tx("book.clean_edition_note"); visible: exportCleanEdition.visible && exportCleanEdition.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
             CheckBox { id: exportMono; text: tx("book.monochrome"); visible: bookExportOptions.format !== "txt" }
+            CheckBox { id: omitMargins; text: tx("book.omit_margins"); visible: bookExportOptions.format !== "zip"; checked: false }
+            Label { text: tx("book.omit_margins_note"); visible: omitMargins.visible && omitMargins.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
             CheckBox { id: exportFlow; text: tx("book.continuous_flow"); visible: bookExportOptions.format !== "zip"; checked: false }
             Label { text: tx("book.flow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350; visible: exportFlow.visible && exportFlow.checked }
         }
@@ -1487,7 +1491,8 @@ ApplicationWindow {
                         pageBreaks: !exportFlow.checked,
                         orientation: bookExportOptions.paged && exportOrientation.currentIndex === 1 ? "landscape" : "portrait",
                         cleanEdition: exportCleanEdition.visible && exportCleanEdition.checked,
-                        processedImages: exportProcessedImages.visible && exportProcessedImages.checked
+                        processedImages: exportProcessedImages.visible && exportProcessedImages.checked,
+                        omitMargins: omitMargins.visible && omitMargins.checked
                     }
                     var combined = bookExportDlg.bookExportSettings
                     var extra = bookExportOptions.publication
@@ -2210,6 +2215,79 @@ ApplicationWindow {
         footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookAuditDlg.close() } }
     }
     Dialog {
+        id: bookMarginsDlg
+        property var result: ({})
+        title: tx("book.margin_candidates")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width-50,700)
+        height: Math.min(win.height-50,600)
+        standardButtons: Dialog.NoButton
+        function begin() {
+            marginFirst.value=Math.floor(bookEditorDlg.index/250)*250+1
+            marginLast.value=Math.min(bookEditorDlg.total,marginFirst.value+249)
+            result=({})
+            open()
+        }
+        function roleLabel(role) {
+            return tx(role==="header"?"book.margin_header":role==="footer"?"book.margin_footer":"book.margin_number")
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.margin_candidates_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            RowLayout {
+                Label { text: tx("book.first_page") }
+                SpinBox { id: marginFirst; from: 1; to: Math.max(1,bookEditorDlg.total); editable: true }
+                Label { text: tx("book.last_page") }
+                SpinBox { id: marginLast; from: 1; to: Math.max(1,bookEditorDlg.total); editable: true }
+                Button {
+                    text: tx("book.margin_scan")
+                    enabled: !pdfTools.busy && marginLast.value>=marginFirst.value && marginLast.value-marginFirst.value<250
+                    onClicked: {
+                        bookMarginsDlg.result=({})
+                        pdfTools.startBookMarginCandidates(bookEditorDlg.folder,marginFirst.value,marginLast.value)
+                    }
+                }
+            }
+            Label {
+                visible: bookMarginsDlg.result.eligible!==undefined
+                text: visible ? tx("book.margin_counts",[bookMarginsDlg.result.matches,bookMarginsDlg.result.eligible]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label { text: tx("book.margin_limit"); visible: !!bookMarginsDlg.result.truncated }
+            ListView {
+                id: marginList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookMarginsDlg.result.rows || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: marginList.width
+                    contentItem: Label {
+                        text: tx("book.margin_candidate_row",[modelData.index+1,modelData.region+1,
+                            bookMarginsDlg.roleLabel(modelData.role),modelData.support,modelData.text])
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+                    onClicked: {
+                        if (pdfTools.busy || !bookEditorDlg.savePage()) return
+                        bookEditorDlg.loadPage(modelData.index)
+                        var page=bookEditorDlg.pageData
+                        var regions=page.layout || []
+                        if (bookEditorDlg.index!==modelData.index || modelData.region>=regions.length ||
+                            (regions[modelData.region].text || "").trim()!==modelData.text ||
+                            (!page.layoutEdited && page.text!==page.originalText)) return
+                        bookMarginsDlg.close()
+                        bookLayoutDlg.begin(regions,modelData.region)
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookMarginsDlg.close() } }
+    }
+    Dialog {
         id: bookMemoDlg
         title: tx("book.page_memo")
         modal: true
@@ -2569,6 +2647,8 @@ ApplicationWindow {
                 if (region.type === "heading") region.headingLevel = regionHeadingLevel.value
                 else delete region.headingLevel
                 region.text = regionText.text
+                if (regionMarginRole.currentIndex===0) delete region.marginRole
+                else region.marginRole=["","header","footer","number","footnote"][regionMarginRole.currentIndex]
                 region.style = {
                     family: regionFont.text.trim(),
                     size: regionSize.value,
@@ -2610,6 +2690,7 @@ ApplicationWindow {
             } else {
                 kindBox.currentIndex = region.type === "heading" ? 1 : region.type === "list" ? 2 : 0
                 regionText.text = region.text
+                regionMarginRole.currentIndex=Math.max(0,["","header","footer","number","footnote"].indexOf(region.marginRole || ""))
                 regionHeadingLevel.value = region.headingLevel || 2
                 var style = region.style || {}
                 advancedStyle = JSON.parse(JSON.stringify(style))
@@ -2684,11 +2765,11 @@ ApplicationWindow {
             rows.splice(selectedRegion, 1)
             changeRegions(rows, Math.min(selectedRegion, rows.length - 1))
         }
-        function begin(data) {
+        function begin(data,initialIndex) {
             columnFeedback.text = ""
             selectedRegion = -1
             regions = JSON.parse(JSON.stringify(data))
-            regionPicker.currentIndex = regions.length ? 0 : -1
+            regionPicker.currentIndex = regions.length ? Math.max(0,Math.min(regions.length-1,initialIndex || 0)) : -1
             loadRegion(regionPicker.currentIndex)
             open()
         }
@@ -2737,6 +2818,13 @@ ApplicationWindow {
                     text: modelData.label
                     enabled: modelData.code !== "table"
                 }
+            }
+            ComboBox {
+                id: regionMarginRole
+                visible: kindBox.currentIndex!==3
+                enabled: bookLayoutDlg.selectedRegion>=0
+                model: [tx("book.margin_body"),tx("book.margin_header"),tx("book.margin_footer"),tx("book.margin_number"),tx("book.margin_footnote")]
+                Layout.fillWidth: true
             }
             RowLayout {
                 visible: kindBox.currentIndex === 1
@@ -3055,6 +3143,11 @@ ApplicationWindow {
                     text: tx("book.page_overview")
                     enabled: !pdfTools.busy
                     onClicked: { if (bookEditorDlg.savePage()) bookOverviewDlg.begin() }
+                }
+                Button {
+                    text: tx("book.margin_candidates")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) bookMarginsDlg.begin() }
                 }
                 Button {
                     text: tx("book.page_memo")
