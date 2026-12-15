@@ -640,7 +640,7 @@ int main(int argc, char *argv[])
         if (tools.exportBook(folder, selectedPdf, QStringLiteral("pdf"), invalid)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_REGION_EDIT"));
         const QVariantList newRegions{
-            QVariantMap{{QStringLiteral("type"), QStringLiteral("paragraph")}, {QStringLiteral("text"), QStringLiteral("Inserted paragraph")}},
+            QVariantMap{{QStringLiteral("type"), QStringLiteral("heading")}, {QStringLiteral("headingLevel"), 1}, {QStringLiteral("text"), QStringLiteral("Inserted paragraph")}},
             QVariantMap{{QStringLiteral("type"), QStringLiteral("table")}, {QStringLiteral("rows"),
                 QVariantList{QVariantList{QStringLiteral("A"), QStringLiteral("B")},
                              QVariantList{QStringLiteral("C"), QStringLiteral("D")}}}}
@@ -648,6 +648,7 @@ int main(int argc, char *argv[])
         if (!tools.saveBookLayout(folder, 0, newRegions) ||
             !tools.bookPage(folder,0).value(QStringLiteral("text")).toString().contains(QStringLiteral("Inserted paragraph")) ||
             !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("new-regions.docx")), QStringLiteral("docx")) ||
+            !tools.exportBook(folder, QDir(folder).filePath(QStringLiteral("new-regions.epub")), QStringLiteral("epub")) ||
             !tools.restoreBookRevision(folder,0)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_SEARCH"));
         const QVariantMap search = BookProject::searchBook(folder, QStringLiteral("MAENPDF EDITED TEXT"), false);

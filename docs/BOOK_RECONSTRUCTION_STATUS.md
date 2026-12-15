@@ -221,6 +221,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Add isolated native-provider fixture merge/check to the Windows smoke script, and reopen the existing project on asynchronous append failure. Actual root cause and fix success are not established until the new CI runs.
 - Android linked both ABIs but Maven returned HTTP 429 on all three attempts. Cache public Gradle module dependencies and wrapper distributions to reduce repeat downloads; no credentials or signing keys are cached. First cold-cache build may still fail.
 
+## Batch 33: semantic heading levels and navigation
+
+- Allow six heading levels for reviewed text regions. Validate integer levels; old heading records default to level 2.
+- Export Word heading styles and outline levels with a styles part and relationship, XHTML semantic heading tags and stable anchors, EPUB contents links to actual saved headings (page link fallback), Qt document heading levels.
+- Extend native region fixture and independent package assertions for heading style and EPUB navigation. No claim of full nested TOC, external Office/EPUB reader validation or automatically detected heading hierarchy. Native CI pending.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

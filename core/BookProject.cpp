@@ -155,13 +155,28 @@ QString styleAlignment(const QJsonObject &style, const QString &text) {
     return alignment.isEmpty() || alignment == QStringLiteral("auto")
         ? (text.isRightToLeft() ? QStringLiteral("right") : QStringLiteral("left")) : alignment;
 }
-void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObject &style = QJsonObject()) {
+int headingLevel(const QJsonObject &item) {
+    return item.value(QStringLiteral("type")).toString() == QStringLiteral("heading") ?
+        qBound(1, item.value(QStringLiteral("headingLevel")).toInt(2), 6) : 0;
+}
+QString headingAnchor(qsizetype page, qsizetype region) {
+    return QStringLiteral("heading-%1-%2").arg(page+1).arg(region+1);
+}
+void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObject &style = QJsonObject(), int level = 0) {
     xml.writeStartElement(QStringLiteral("w:p"));
     xml.writeStartElement(QStringLiteral("w:pPr"));
+    if (level) {
+        xml.writeEmptyElement(QStringLiteral("w:pStyle"));
+        xml.writeAttribute(QStringLiteral("w:val"), QStringLiteral("Heading%1").arg(level));
+    }
     if (text.isRightToLeft()) xml.writeEmptyElement(QStringLiteral("w:bidi"));
     xml.writeEmptyElement(QStringLiteral("w:jc"));
     const QString alignment = styleAlignment(style, text);
     xml.writeAttribute(QStringLiteral("w:val"), alignment == QStringLiteral("justify") ? QStringLiteral("both") : alignment);
+    if (level) {
+        xml.writeEmptyElement(QStringLiteral("w:outlineLvl"));
+        xml.writeAttribute(QStringLiteral("w:val"), QString::number(level-1));
+    }
     xml.writeEndElement();
     xml.writeStartElement(QStringLiteral("w:r"));
     if (!style.isEmpty()) {
@@ -311,7 +326,7 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const Expo
             } else if (type == QStringLiteral("table"))
                 writeTable(xml, item.value(QStringLiteral("rows")).toArray(), twips(settings.paperMm.width() - 2 * settings.margin));
             else
-                writeParagraph(xml, item.value(QStringLiteral("text")).toString(), effectiveStyle(item));
+                writeParagraph(xml, item.value(QStringLiteral("text")).toString(), effectiveStyle(item), headingLevel(item));
         }
     }
     xml.writeStartElement(QStringLiteral("w:sectPr"));
@@ -330,16 +345,42 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const Expo
     xml.writeEndDocument();
     if (xml.hasError()) return false;
     QVector<ZipEntry> entries{
-        {"[Content_Types].xml", R"(<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>)"},
+        {"[Content_Types].xml", R"(<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>)"},
         {"_rels/.rels", R"(<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>)"},
         {"word/document.xml", document}
     };
-    if (!figures.isEmpty()) {
+    QByteArray styles;
+    QXmlStreamWriter st(&styles);
+    st.writeStartDocument();
+    st.writeStartElement(QStringLiteral("w:styles"));
+    st.writeNamespace(QStringLiteral("http://schemas.openxmlformats.org/wordprocessingml/2006/main"), QStringLiteral("w"));
+    for (int level = 1; level <= 6; ++level) {
+        st.writeStartElement(QStringLiteral("w:style"));
+        st.writeAttribute(QStringLiteral("w:type"), QStringLiteral("paragraph"));
+        st.writeAttribute(QStringLiteral("w:styleId"), QStringLiteral("Heading%1").arg(level));
+        st.writeEmptyElement(QStringLiteral("w:name"));
+        st.writeAttribute(QStringLiteral("w:val"), QStringLiteral("heading %1").arg(level));
+        st.writeEmptyElement(QStringLiteral("w:qFormat"));
+        st.writeStartElement(QStringLiteral("w:pPr"));
+        st.writeEmptyElement(QStringLiteral("w:outlineLvl"));
+        st.writeAttribute(QStringLiteral("w:val"), QString::number(level-1));
+        st.writeEndElement();
+        st.writeEndElement();
+    }
+    st.writeEndElement();
+    st.writeEndDocument();
+    if (st.hasError()) return false;
+    entries.append({"word/styles.xml", styles});
+    {
         QByteArray relationships;
         QXmlStreamWriter rel(&relationships);
         rel.writeStartDocument();
         rel.writeStartElement(QStringLiteral("Relationships"));
         rel.writeDefaultNamespace(QStringLiteral("http://schemas.openxmlformats.org/package/2006/relationships"));
+        rel.writeEmptyElement(QStringLiteral("Relationship"));
+        rel.writeAttribute(QStringLiteral("Id"), QStringLiteral("rIdStyles"));
+        rel.writeAttribute(QStringLiteral("Type"), QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"));
+        rel.writeAttribute(QStringLiteral("Target"), QStringLiteral("styles.xml"));
         for (int i = 0; i < figures.size(); ++i) {
             const QString name = figureName(i);
             rel.writeEmptyElement(QStringLiteral("Relationship"));
@@ -369,13 +410,14 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
     xml.writeAttribute(QStringLiteral("charset"), QStringLiteral("utf-8"));
     xml.writeTextElement(QStringLiteral("style"), QStringLiteral(
         "body{font-family:serif;line-height:1.5;margin:1.5em} "
-        "p,h2,td{white-space:pre-wrap;overflow-wrap:break-word} "
+        "p,h1,h2,h3,h4,h5,h6,td{white-space:pre-wrap;overflow-wrap:break-word} "
         "table{border-collapse:collapse;width:100%}td{border:1px solid #888;padding:.4em} ") +
         (pageBreaks ? QStringLiteral("section{break-before:page}section:first-child{break-before:auto}") : QString()));
     xml.writeEndElement();
     xml.writeStartElement(QStringLiteral("body"));
-    auto textElement = [&xml](const QString &tag, const QString &text, const QJsonObject &style = QJsonObject()) {
+    auto textElement = [&xml](const QString &tag, const QString &text, const QJsonObject &style = QJsonObject(), const QString &anchor = QString()) {
         xml.writeStartElement(tag);
+        if (!anchor.isEmpty()) xml.writeAttribute(QStringLiteral("id"), anchor);
         xml.writeAttribute(QStringLiteral("dir"), text.isRightToLeft() ? QStringLiteral("rtl") : QStringLiteral("ltr"));
         if (!style.isEmpty()) {
             QString css = QStringLiteral("font-size:%1pt;text-align:%2;")
@@ -395,8 +437,8 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
     for (qsizetype page = 0; page < pages.size(); ++page) {
         xml.writeStartElement(QStringLiteral("section"));
         xml.writeAttribute(QStringLiteral("id"), QStringLiteral("page-%1").arg(page + 1));
-        for (const QJsonValue &value : pages.at(page)) {
-            const QJsonObject item = value.toObject();
+        for (qsizetype region = 0; region < pages.at(page).size(); ++region) {
+            const QJsonObject item = pages.at(page).at(region).toObject();
             const QString type = item.value(QStringLiteral("type")).toString();
             if (type == QStringLiteral("figure")) {
                 const int i = item.value(QStringLiteral("figureIndex")).toInt();
@@ -416,8 +458,10 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
                 xml.writeEndElement();
                 xml.writeEndElement();
             } else {
-                textElement(type == QStringLiteral("heading") ? QStringLiteral("h2") : QStringLiteral("p"),
-                            item.value(QStringLiteral("text")).toString(), effectiveStyle(item));
+                const int level = headingLevel(item);
+                textElement(level ? QStringLiteral("h%1").arg(level) : QStringLiteral("p"),
+                            item.value(QStringLiteral("text")).toString(), effectiveStyle(item),
+                            level ? headingAnchor(page,region) : QString());
             }
         }
         xml.writeEndElement();
@@ -494,13 +538,25 @@ bool writeEpub(const QString &output, const QList<QJsonArray> &pages, const QStr
     n.writeAttribute(QStringLiteral("epub:type"), QStringLiteral("toc"));
     n.writeTextElement(QStringLiteral("h1"), QStringLiteral("Contents"));
     n.writeStartElement(QStringLiteral("ol"));
-    for (qsizetype i = 0; i < pages.size(); ++i) {
+    auto navLink = [&n](const QString &target, const QString &label) {
         n.writeStartElement(QStringLiteral("li"));
         n.writeStartElement(QStringLiteral("a"));
-        n.writeAttribute(QStringLiteral("href"), QStringLiteral("book.xhtml#page-%1").arg(i + 1));
-        n.writeCharacters(QStringLiteral("Page %1").arg(i + 1));
+        n.writeAttribute(QStringLiteral("href"), QStringLiteral("book.xhtml#") + target);
+        n.writeAttribute(QStringLiteral("dir"), label.isRightToLeft() ? QStringLiteral("rtl") : QStringLiteral("ltr"));
+        n.writeCharacters(label);
         n.writeEndElement();
         n.writeEndElement();
+    };
+    for (qsizetype i = 0; i < pages.size(); ++i) {
+        bool found = false;
+        for (qsizetype j = 0; j < pages.at(i).size(); ++j) {
+            const QJsonObject item = pages.at(i).at(j).toObject();
+            const QString label = item.value(QStringLiteral("text")).toString().simplified().left(256);
+            if (!headingLevel(item) || label.isEmpty()) continue;
+            navLink(headingAnchor(i,j), label);
+            found = true;
+        }
+        if (!found) navLink(QStringLiteral("page-%1").arg(i+1), QStringLiteral("Page %1").arg(i+1));
     }
     n.writeEndElement();
     n.writeEndElement();
@@ -1523,6 +1579,7 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                     if (!color.isEmpty()) style.setForeground(QColor(color));
                     const QString alignment = styleAlignment(settings, text);
                     QTextBlockFormat paragraph = cursor.blockFormat();
+                    paragraph.setHeadingLevel(headingLevel(item));
                     paragraph.setLayoutDirection(text.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight);
                     paragraph.setAlignment(alignment == QStringLiteral("center") ? Qt::AlignHCenter :
                         alignment == QStringLiteral("right") ? Qt::AlignRight :

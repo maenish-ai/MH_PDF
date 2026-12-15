@@ -39,4 +39,17 @@ with zipfile.ZipFile(root / "editable.odt") as odt:
     content = ET.fromstring(odt.read("content.xml"))
     assert edited in "".join(content.itertext())
     assert len(list(content.iter("{urn:oasis:names:tc:opendocument:xmlns:table:1.0}table-cell"))) == 4
-print("PASS HTML/EPUB/ODT export contents and editable tables")
+with zipfile.ZipFile(root / "new-regions.docx") as z:
+    doc = ET.fromstring(z.read("word/document.xml"))
+    heading = next(p for p in doc.iter(w + "p") if "Inserted paragraph" in "".join(p.itertext()))
+    assert heading.find(".//" + w + "pStyle").get(w + "val") == "Heading1"
+    assert heading.find(".//" + w + "outlineLvl").get(w + "val") == "0"
+    styles = ET.fromstring(z.read("word/styles.xml"))
+    assert len(list(styles.iter(w + "style"))) == 6
+with zipfile.ZipFile(root / "new-regions.epub") as z:
+    book = ET.fromstring(z.read("OEBPS/book.xhtml"))
+    nav = ET.fromstring(z.read("OEBPS/nav.xhtml"))
+    heading = next(h for h in book.iter(xhtml + "h1") if h.text == "Inserted paragraph")
+    assert any(a.get("href") == "book.xhtml#" + heading.get("id") and a.text == "Inserted paragraph"
+               for a in nav.iter(xhtml + "a"))
+print("PASS HTML/EPUB/ODT export contents, editable tables and heading navigation")

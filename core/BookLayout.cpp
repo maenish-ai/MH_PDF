@@ -236,6 +236,11 @@ bool valid(const QJsonArray &regions) {
         if (!value.isObject()) return false;
         const QJsonObject item = value.toObject();
         const QString kind = item.value(QStringLiteral("type")).toString();
+        if (item.contains(QStringLiteral("headingLevel"))) {
+            const QJsonValue level = item.value(QStringLiteral("headingLevel"));
+            if (kind != QStringLiteral("heading") || !level.isDouble() || level.toInt() < 1 ||
+                level.toInt() > 6 || level.toDouble() != level.toInt()) return false;
+        }
         if (item.contains(QStringLiteral("style"))) {
             const QJsonValue value = item.value(QStringLiteral("style"));
             if (!value.isObject() || kind == QStringLiteral("table")) return false;

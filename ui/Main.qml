@@ -1882,6 +1882,8 @@ ApplicationWindow {
             var region = regions[selectedRegion]
             if (region.type !== "table") {
                 region.type = kindBox.currentValue
+                if (region.type === "heading") region.headingLevel = regionHeadingLevel.value
+                else delete region.headingLevel
                 region.text = regionText.text
                 region.style = {
                     family: regionFont.text.trim(),
@@ -1914,6 +1916,7 @@ ApplicationWindow {
             } else {
                 kindBox.currentIndex = region.type === "heading" ? 1 : region.type === "list" ? 2 : 0
                 regionText.text = region.text
+                regionHeadingLevel.value = region.headingLevel || 2
                 var style = region.style || {}
                 regionFont.text = style.family || ""
                 regionSize.value = style.size || (region.type === "heading" ? 15 : 11)
@@ -2006,6 +2009,11 @@ ApplicationWindow {
                     text: modelData.label
                     enabled: modelData.code !== "table"
                 }
+            }
+            RowLayout {
+                visible: kindBox.currentIndex === 1
+                Label { text: tx("book.heading_level") }
+                SpinBox { id: regionHeadingLevel; from: 1; to: 6; value: 2 }
             }
             RowLayout {
                 visible: kindBox.currentIndex !== 3
