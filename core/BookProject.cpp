@@ -3005,9 +3005,12 @@ bool edit(const QString &folder, int index, const QString &text) {
 bool editLayout(const QString &folder, int index, const QVariantList &regions) {
     if (page(folder, index).isEmpty()) return false;
     const QJsonArray layout = QJsonArray::fromVariantList(regions);
-    if (!BookLayout::valid(layout)) return false;
+    if (layout.isEmpty() || !BookLayout::valid(layout)) return false;
     const QString path = pagePath(folder, index, QStringLiteral("json"));
     QJsonObject record = readObject(path);
+    if (record.value(QStringLiteral("layoutEdited")).toBool() &&
+        record.value(QStringLiteral("layout")).toArray()==layout &&
+        record.value(QStringLiteral("text")).toString()==BookLayout::toText(layout)) return true;
     const QJsonObject previous = record;
     rememberPrevious(record, previous);
     record.insert(QStringLiteral("layout"), layout);
