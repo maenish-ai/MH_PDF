@@ -88,6 +88,35 @@ bool runOcrSmoke(PdfToolsService &tools, const QString &input, const QString &ou
             return false;
         }
     }
+    result.close();
+    QTemporaryDir hybridStage;
+    if (!hybridStage.isValid()) return false;
+    const QString mixed=hybridStage.filePath(QStringLiteral("mixed.pdf"));
+    const QString hybrid=hybridStage.filePath(QStringLiteral("hybrid.pdf"));
+    {
+        QImage scan(1000,400,QImage::Format_RGB32);
+        scan.fill(Qt::white);
+        QPainter ink(&scan);
+        QFont font(QStringLiteral("Arial"));
+        font.setPixelSize(72);
+        ink.setFont(font);
+        ink.setPen(Qt::black);
+        ink.drawText(scan.rect(),Qt::AlignCenter,QStringLiteral("Invoice 123"));
+        ink.end();
+        QPdfWriter writer(mixed);
+        writer.setResolution(72);
+        QPainter painter(&writer);
+        if (!painter.isActive()) return false;
+        painter.drawText(QPoint(80,100),QStringLiteral("Original selectable page"));
+        if (!writer.newPage()) return false;
+        painter.drawImage(QRect(20,100,writer.width()-40,(writer.width()-40)*2/5),scan);
+        if (!painter.end()) return false;
+    }
+    if (!tools.ocrToSearchablePdf(mixed,hybrid,QStringLiteral("eng"),150,QString(),true)) return false;
+    QPdfDocument mixedResult;
+    if (mixedResult.load(hybrid)!=QPdfDocument::Error::None || mixedResult.pageCount()!=2 ||
+        !mixedResult.getAllText(0).text().contains(QStringLiteral("Original selectable page")) ||
+        !mixedResult.getAllText(1).text().contains(QStringLiteral("Invoice"),Qt::CaseInsensitive)) return false;
     return true;
 }
 
