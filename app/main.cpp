@@ -49,6 +49,7 @@
 #include "../core/BookProject.h"
 #include "../core/BookLayout.h"
 #include "../core/BookArchive.h"
+#include "../core/PdfPagePlan.h"
 #include <QJsonArray>
 #include <QVector>
 #include <QFont>
@@ -217,6 +218,18 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
 {
     QTemporaryDir dir;
     if (!dir.isValid()) return false;
+    const QList<int> expectedOrder{3,2,1,5};
+    if (PdfPagePlan::parse(QStringLiteral("3-1,5"),5)!=expectedOrder ||
+        PdfPagePlan::parse(QStringLiteral("٣-١،٥"),5)!=expectedOrder ||
+        PdfPagePlan::providerRange(expectedOrder)!=QStringLiteral("3,2,1,5") ||
+        !PdfPagePlan::parse(QStringLiteral("1,1"),5).isEmpty() ||
+        !PdfPagePlan::parse(QStringLiteral("1-3,2"),5).isEmpty() ||
+        !PdfPagePlan::parse(QStringLiteral("0"),5).isEmpty() ||
+        !PdfPagePlan::parse(QStringLiteral("6"),5).isEmpty() ||
+        !PdfPagePlan::parse(QStringLiteral("1,"),5).isEmpty() ||
+        !PdfPagePlan::parse(QStringLiteral("--check"),5).isEmpty() ||
+        !PdfPagePlan::parse(QStringLiteral("1-2001"),2001).isEmpty() ||
+        !PdfPagePlan::providerRange(QList<int>{1,1}).isEmpty()) return false;
     {
         // Exercise staging without platform-specific content providers.
         QByteArray bytes("bounded test");
