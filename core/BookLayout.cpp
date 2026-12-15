@@ -480,6 +480,35 @@ bool valid(const QJsonArray &regions) {
         if (!value.isObject()) return false;
         const QJsonObject item = value.toObject();
         const QString kind = item.value(QStringLiteral("type")).toString();
+        if (item.contains(QStringLiteral("inlineRuns"))) {
+            const QJsonValue runs=item.value(QStringLiteral("inlineRuns"));
+            const QString text=item.value(QStringLiteral("text")).toString();
+            if (kind==QStringLiteral("table") || !runs.isArray() || runs.toArray().size()>256) return false;
+            int previousEnd=0;
+            for (const QJsonValue &v:runs.toArray()) {
+                if (!v.isObject()) return false;
+                const QJsonObject run=v.toObject();
+                const QJsonValue start=run.value(QStringLiteral("start")), length=run.value(QStringLiteral("length"));
+                if (!start.isDouble() || !length.isDouble() || start.toDouble()!=start.toInt() ||
+                    length.toDouble()!=length.toInt() || start.toInt()<previousEnd || length.toInt()<1 ||
+                    qint64(start.toInt())+length.toInt()>text.size()) return false;
+                const int end=start.toInt()+length.toInt();
+                // UTF-16 positions must not split a surrogate pair.
+                if ((start.toInt()>0 && text.at(start.toInt()).isLowSurrogate()) ||
+                    (end<text.size() && text.at(end).isLowSurrogate()) ||
+                    text.mid(start.toInt(),length.toInt()).contains(QLatin1Char('\n'))) return false;
+                bool enabled=false;
+                for (auto it=run.begin();it!=run.end();++it) {
+                    if (it.key()==QStringLiteral("start") || it.key()==QStringLiteral("length")) continue;
+                    if (it.key()!=QStringLiteral("bold") && it.key()!=QStringLiteral("italic") &&
+                        it.key()!=QStringLiteral("underline") && it.key()!=QStringLiteral("strike")) return false;
+                    if (!it.value().isBool() || !it.value().toBool()) return false;
+                    enabled=true;
+                }
+                if (!enabled) return false;
+                previousEnd=end;
+            }
+        }
         if (item.contains(QStringLiteral("marginRole"))) {
             const QString role=item.value(QStringLiteral("marginRole")).toString();
             if (kind==QStringLiteral("table") || !item.value(QStringLiteral("marginRole")).isString() ||

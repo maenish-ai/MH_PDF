@@ -511,3 +511,10 @@ Native smoke covers every invalid field and an all-options record; independent D
 
 - Add folder and ZIP append choices in the existing book editor. Reuse the import review for ordering, duplicate hints, exclusions and spread direction. Reviewed archive append verifies exact staged selection, retains the temporary archive extraction until immutable photo copies are committed, and preserves original archive entry names in batch provenance. Closing or cancelling review releases staging. Existing image append remains unchanged for direct selections.
 - Reuse validated qpdf merge, atomic manifest publication, preserved existing page records, retained photo integrity and recognition of only missing pages. Add synchronous ZIP append for native smoke and automated workflows. Native fixture checks missing archive nonmutation, successful append, unchanged edited page, new page recognition and original entry name. Bilingual labels parsed successfully; native verification pending. This is not scanner/camera integration or arbitrary concurrent editing.
+
+
+## Inline formatting of selected reconstructed text
+
+- Store bounded, sorted disjoint UTF-16 ranges on non-table regions with additive bold, italic, underline and strike styles. Reject invalid offsets, overlaps, surrogate splits, line breaks and unknown fields. Selection controls in the bilingual layout editor, persisted through layout save and revision history. Text changes explicitly clear affected ranges rather than applying stale offsets. Whole-book replacement reports inline style loss as layout risk and respects layout protection.
+- Generate real OOXML runs, XHTML/EPUB spans and Qt document fragments for ODT/digital PDF; retain all text and existing paragraph styling. Plain text remains unchanged. The editor shows plain text with range count, not a WYSIWYG preview. No arbitrary inline font/color, overlapping ranges, grapheme segmentation or original PDF structural text editing claim.
+- Native fixtures cover range validation, five exports and replacement/undo; package assertions inspect selected Word and XHTML runs. Bilingual JSON parsed; native verification pending.

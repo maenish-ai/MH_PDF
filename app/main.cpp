@@ -1250,6 +1250,27 @@ int main(int argc, char *argv[])
             afterFormatted.value(QStringLiteral("layout")).toArray().first().toObject().value(QStringLiteral("style")) !=
                 beforeFormatted.value(QStringLiteral("layout")).toArray().first().toObject().value(QStringLiteral("style")) ||
             !tools.restoreBookRevision(folder, 0)) return EXIT_FAILURE;
+        checkpoint(QStringLiteral("BOOK_SMOKE_INLINE_FORMAT"));
+        QJsonObject inlineParagraph=BookLayout::plain(QStringLiteral("Alpha beta gamma")).first().toObject();
+        const QJsonObject run{{QStringLiteral("start"),6},{QStringLiteral("length"),4},{QStringLiteral("bold"),true},{QStringLiteral("underline"),true}};
+        inlineParagraph.insert(QStringLiteral("inlineRuns"),QJsonArray{run});
+        QJsonArray inlineLayout{inlineParagraph};
+        if (!BookLayout::valid(inlineLayout)) return EXIT_FAILURE;
+        QJsonObject invalidRun=run;
+        invalidRun.insert(QStringLiteral("start"),7);
+        QJsonObject invalidInline=inlineParagraph;
+        invalidInline.insert(QStringLiteral("inlineRuns"),QJsonArray{run,invalidRun});
+        if (BookLayout::valid(QJsonArray{invalidInline})) return EXIT_FAILURE;
+        invalidRun.insert(QStringLiteral("start"),0.5);
+        invalidInline.insert(QStringLiteral("inlineRuns"),QJsonArray{invalidRun});
+        if (BookLayout::valid(QJsonArray{invalidInline})) return EXIT_FAILURE;
+        if (!tools.saveBookLayout(folder,0,inlineLayout.toVariantList())) return EXIT_FAILURE;
+        const QVariantMap inlineSelection{{QStringLiteral("first"),1},{QStringLiteral("last"),1}};
+        for (const QString &kind:{QStringLiteral("docx"),QStringLiteral("html"),QStringLiteral("epub"),QStringLiteral("odt"),QStringLiteral("pdf")})
+            if (!tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("inline.")+kind),kind,inlineSelection)) return EXIT_FAILURE;
+        if (!BookProject::replaceAll(folder,QStringLiteral("beta"),QStringLiteral("new word"),replacementCount,changedPages) ||
+            BookProject::readObject(formattedPath).value(QStringLiteral("layout")).toArray().first().toObject().contains(QStringLiteral("inlineRuns")) ||
+            !tools.restoreBookRevision(folder,0) || !tools.restoreBookRevision(folder,0)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_METADATA"));
         const QVariantMap details{{QStringLiteral("title"),QStringLiteral("MaenPDF & test book")},
             {QStringLiteral("author"),QStringLiteral("Test author")},{QStringLiteral("subject"),QStringLiteral("Test subject")}};

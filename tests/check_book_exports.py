@@ -160,3 +160,22 @@ html_cell = html_table.find(".//" + xhtml + "th")
 for css in ("background-color:#DCEEFF", "font-size:13pt", "color:#123456", "vertical-align:middle", "text-align:center"):
     assert css in html_cell.get("style")
 print("PASS editable table width, cell font, alignment, colors and borders")
+
+# Inline emphasis must be a genuine editable run, not an image or whole-paragraph style.
+with zipfile.ZipFile(root / "inline.docx") as z:
+    doc = ET.fromstring(z.read("word/document.xml"))
+    run = next(r for r in doc.iter(w + "r") if "".join(r.itertext()) == "beta")
+    assert run.find(".//" + w + "b") is not None and run.find(".//" + w + "u") is not None
+    assert "Alpha beta gamma" in "".join(doc.itertext())
+for name in ("inline.html", "inline.epub"):
+    if name.endswith(".epub"):
+        with zipfile.ZipFile(root / name) as z:
+            book = ET.fromstring(z.read("OEBPS/book.xhtml"))
+    else:
+        book = ET.parse(root / name).getroot()
+    span = next(s for s in book.iter(xhtml + "span") if s.text == "beta")
+    assert "font-weight:bold" in span.get("style") and "underline" in span.get("style")
+    assert "Alpha beta gamma" in "".join(book.itertext())
+with zipfile.ZipFile(root / "inline.odt") as z:
+    book = ET.fromstring(z.read("content.xml"))
+    assert "Alpha beta gamma" in "".join(book.itertext())

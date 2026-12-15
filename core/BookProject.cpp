@@ -229,7 +229,23 @@ int headingLevel(const QJsonObject &item) {
 QString headingAnchor(qsizetype page, qsizetype region) {
     return QStringLiteral("heading-%1-%2").arg(page+1).arg(region+1);
 }
-void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObject &style = QJsonObject(), int level = 0) {
+// Partition validated, disjoint inline ranges into plain and emphasized text.
+// Preserve all characters and inherit the paragraph style for every segment.
+void forInlineRuns(const QString &text,const QJsonArray &runs,
+                   const std::function<void(const QString &,const QJsonObject &)> &emitRun) {
+    qsizetype cursor=0;
+    for (const QJsonValue &v:runs) {
+        const QJsonObject run=v.toObject();
+        const int start=run.value(QStringLiteral("start")).toInt(), length=run.value(QStringLiteral("length")).toInt();
+        if (start>cursor) emitRun(text.mid(cursor,start-cursor),{});
+        emitRun(text.mid(start,length),run);
+        cursor=start+length;
+    }
+    if (cursor<text.size() || text.isEmpty()) emitRun(text.mid(cursor),{});
+}
+void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObject &baseStyle = QJsonObject(), int level = 0,
+                    const QJsonArray &runs = {}) {
+    const QJsonObject style=baseStyle;
     xml.writeStartElement(QStringLiteral("w:p"));
     xml.writeStartElement(QStringLiteral("w:pPr"));
     if (level) {
@@ -270,6 +286,11 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
         xml.writeAttribute(QStringLiteral("w:val"), QString::number(level-1));
     }
     xml.writeEndElement();
+    forInlineRuns(text,runs,[&](const QString &segment,const QJsonObject &run) {
+    QJsonObject runStyle=style;
+    for (const QString &key:{QStringLiteral("bold"),QStringLiteral("italic"),QStringLiteral("underline"),QStringLiteral("strike")})
+        if (run.value(key).toBool()) runStyle.insert(key,true);
+    const QJsonObject &style=runStyle;
     xml.writeStartElement(QStringLiteral("w:r"));
     if (!style.isEmpty()) {
         xml.writeStartElement(QStringLiteral("w:rPr"));
@@ -316,7 +337,7 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
         if (styleRtl(style,text)) xml.writeEmptyElement(QStringLiteral("w:rtl"));
         xml.writeEndElement();
     }
-    const QStringList lines = text.split(QLatin1Char('\n'));
+    const QStringList lines = segment.split(QLatin1Char('\n'));
     for (qsizetype i = 0; i < lines.size(); ++i) {
         if (i) xml.writeEmptyElement(QStringLiteral("w:br"));
         xml.writeStartElement(QStringLiteral("w:t"));
@@ -325,6 +346,7 @@ void writeParagraph(QXmlStreamWriter &xml, const QString &text, const QJsonObjec
         xml.writeEndElement();
     }
     xml.writeEndElement();
+    });
     xml.writeEndElement();
 }
 QString tableFill(const QJsonObject &style,qsizetype row) {
@@ -522,7 +544,7 @@ bool writeDocx(const QString &output, const QList<QJsonArray> &pages, const Expo
             } else if (type == QStringLiteral("table"))
                 writeTable(xml, item.value(QStringLiteral("rows")).toArray(), twips(settings.paperMm.width() - 2 * settings.margin),item.value(QStringLiteral("tableStyle")).toObject());
             else
-                writeParagraph(xml, item.value(QStringLiteral("text")).toString(), effectiveStyle(item), headingLevel(item));
+                writeParagraph(xml, item.value(QStringLiteral("text")).toString(), effectiveStyle(item), headingLevel(item), item.value(QStringLiteral("inlineRuns")).toArray());
         }
     }
     xml.writeStartElement(QStringLiteral("w:sectPr"));
@@ -695,7 +717,7 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
         xml.writeEndElement();
         xml.writeEndElement();
     }
-    auto textElement = [&xml](const QString &tag, const QString &text, const QJsonObject &style = QJsonObject(), const QString &anchor = QString()) {
+    auto textElement = [&xml](const QString &tag, const QString &text, const QJsonObject &style = QJsonObject(), const QString &anchor = QString(), const QJsonArray &runs = {}) {
         xml.writeStartElement(tag);
         if (!anchor.isEmpty()) xml.writeAttribute(QStringLiteral("id"), anchor);
         xml.writeAttribute(QStringLiteral("dir"), styleRtl(style,text) ? QStringLiteral("rtl") : QStringLiteral("ltr"));
@@ -730,7 +752,20 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
             if (style.value(QStringLiteral("pageBreakBefore")).toBool()) css += QStringLiteral("break-before:page;");
             xml.writeAttribute(QStringLiteral("style"), css);
         }
-        xml.writeCharacters(text);
+        forInlineRuns(text,runs,[&](const QString &segment,const QJsonObject &run) {
+            if (run.isEmpty()) { xml.writeCharacters(segment); return; }
+            xml.writeStartElement(QStringLiteral("span"));
+            QString css;
+            if (run.value(QStringLiteral("bold")).toBool()) css+=QStringLiteral("font-weight:bold;");
+            if (run.value(QStringLiteral("italic")).toBool()) css+=QStringLiteral("font-style:italic;");
+            QStringList decorations;
+            if (run.value(QStringLiteral("underline")).toBool() || style.value(QStringLiteral("underline")).toBool()) decorations<<QStringLiteral("underline");
+            if (run.value(QStringLiteral("strike")).toBool() || style.value(QStringLiteral("strike")).toBool()) decorations<<QStringLiteral("line-through");
+            if (!decorations.isEmpty()) css+=QStringLiteral("text-decoration:%1;").arg(decorations.join(QLatin1Char(' ')));
+            xml.writeAttribute(QStringLiteral("style"),css);
+            xml.writeCharacters(segment);
+            xml.writeEndElement();
+        });
         xml.writeEndElement();
     };
     for (qsizetype page = 0; page < pages.size(); ++page) {
@@ -801,7 +836,7 @@ QByteArray bookXhtml(const QList<QJsonArray> &pages, bool epub, const QList<Expo
                 const int level = headingLevel(item);
                 textElement(level ? QStringLiteral("h%1").arg(level) : QStringLiteral("p"),
                             item.value(QStringLiteral("text")).toString(), effectiveStyle(item),
-                            level ? headingAnchor(page,region) : QString());
+                            level ? headingAnchor(page,region) : QString(), item.value(QStringLiteral("inlineRuns")).toArray());
             }
         }
         xml.writeEndElement();
@@ -2855,6 +2890,7 @@ bool prepareReplacement(const QJsonObject &record,const QString &needle,const QS
     const QJsonArray original=record.value(QStringLiteral("layout")).toArray();
     QJsonArray changed;
     bool preserved=BookLayout::valid(original) && BookLayout::toText(original)==oldText;
+    bool losesInline=false;
     if (preserved) {
         for (const QJsonValue &value:original) {
             QJsonObject region=value.toObject();
@@ -2868,13 +2904,20 @@ bool prepareReplacement(const QJsonObject &record,const QString &needle,const QS
                     rows.append(cells);
                 }
                 region.insert(QStringLiteral("rows"),rows);
-            } else region.insert(QStringLiteral("text"),replacementText(region.value(QStringLiteral("text")).toString(),
-                needle,replacement,scope,ignored,ok));
+            } else {
+                const QString previous=region.value(QStringLiteral("text")).toString();
+                const QString updatedRegion=replacementText(previous,needle,replacement,scope,ignored,ok);
+                if (previous!=updatedRegion && !region.value(QStringLiteral("inlineRuns")).toArray().isEmpty()) {
+                    region.remove(QStringLiteral("inlineRuns"));
+                    losesInline=true;
+                }
+                region.insert(QStringLiteral("text"),updatedRegion);
+            }
             changed.append(region);
         }
         preserved=ok && BookLayout::valid(changed) && BookLayout::toText(changed)==updated;
     }
-    losesLayout=!preserved && record.value(QStringLiteral("layoutEdited")).toBool();
+    losesLayout=(!preserved || losesInline) && record.value(QStringLiteral("layoutEdited")).toBool();
     if (losesLayout && scope.keepLayout) {count=0;return true;}
     rememberPrevious(next,record);
     next.insert(QStringLiteral("text"),updated);
@@ -3350,7 +3393,15 @@ bool exportDocument(const QString &folder, const QString &output, const QString 
                         alignment == QStringLiteral("right") ? Qt::AlignRight :
                         alignment == QStringLiteral("justify") ? Qt::AlignJustify : Qt::AlignLeft);
                     cursor.setBlockFormat(paragraph);
-                    cursor.insertText(text, style);
+                    forInlineRuns(text,item.value(QStringLiteral("inlineRuns")).toArray(),
+                        [&](const QString &segment,const QJsonObject &run) {
+                            QTextCharFormat selectedStyle=style;
+                            if (run.value(QStringLiteral("bold")).toBool()) selectedStyle.setFontWeight(QFont::Bold);
+                            if (run.value(QStringLiteral("italic")).toBool()) selectedStyle.setFontItalic(true);
+                            if (run.value(QStringLiteral("underline")).toBool()) selectedStyle.setFontUnderline(true);
+                            if (run.value(QStringLiteral("strike")).toBool()) selectedStyle.setFontStrikeOut(true);
+                            cursor.insertText(segment,selectedStyle);
+                        });
                 }
             }
         }

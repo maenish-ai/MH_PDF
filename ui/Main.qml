@@ -2862,6 +2862,7 @@ ApplicationWindow {
     Dialog {
         id: bookLayoutDlg
         property var advancedStyle: ({})
+        property var inlineRuns: []
         property var tableOptions: ({})
         property var regions: []
         property int selectedRegion: -1
@@ -2881,6 +2882,8 @@ ApplicationWindow {
                 if (region.type === "heading") region.headingLevel = regionHeadingLevel.value
                 else delete region.headingLevel
                 region.text = regionText.text
+                if (inlineRuns.length) region.inlineRuns = JSON.parse(JSON.stringify(inlineRuns))
+                else delete region.inlineRuns
                 if (regionMarginRole.currentIndex===0) delete region.marginRole
                 else region.marginRole=["","header","footer","number","footnote"][regionMarginRole.currentIndex]
                 region.style = {
@@ -2905,6 +2908,7 @@ ApplicationWindow {
                 var cells = []
                 for (var r = 0; r < rows.length; ++r) cells.push(rows[r].split("\t"))
                 region.rows = cells
+                delete region.inlineRuns
                 region.tableStyle = JSON.parse(JSON.stringify(tableOptions))
             }
             regions[selectedRegion] = region
@@ -2924,6 +2928,7 @@ ApplicationWindow {
             } else {
                 kindBox.currentIndex = region.type === "heading" ? 1 : region.type === "list" ? 2 : 0
                 regionText.text = region.text
+                inlineRuns = JSON.parse(JSON.stringify(region.inlineRuns || []))
                 regionMarginRole.currentIndex=Math.max(0,["","header","footer","number","footnote"].indexOf(region.marginRole || ""))
                 regionHeadingLevel.value = region.headingLevel || 2
                 var style = region.style || {}
@@ -2939,6 +2944,27 @@ ApplicationWindow {
                 regionAlign.currentIndex = Math.max(0, regionAlign.indexOfValue(style.alignment || "auto"))
             }
             changing = false
+        }
+        function applyInline(key) {
+            var a=Math.min(regionText.selectionStart,regionText.selectionEnd)
+            var b=Math.max(regionText.selectionStart,regionText.selectionEnd)
+            if (a===b || inlineRuns.length>=256 || regionText.text.substring(a,b).indexOf("\n")>=0) return
+            var rows=JSON.parse(JSON.stringify(inlineRuns))
+            for (var i=0;i<rows.length;++i) {
+                var end=rows[i].start+rows[i].length
+                if (a===rows[i].start && b===end) {
+                    rows[i][key]=true
+                    inlineRuns=rows
+                    return
+                }
+                if (a<end && b>rows[i].start) { inlineFeedback.text=tx("book.inline_overlap"); return }
+            }
+            var run={start:a,length:b-a}
+            run[key]=true
+            rows.push(run)
+            rows.sort(function(x,y){return x.start-y.start})
+            inlineRuns=rows
+            inlineFeedback.text=""
         }
         function tableCells() {
             var rows=regionText.text.split("\n").map(function(line) { return line.split("\t") })
@@ -3137,10 +3163,30 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
+            Flow {
+                Layout.fillWidth: true
+                visible: kindBox.currentIndex!==3
+                spacing: 4
+                Button { text: tx("book.inline_bold"); enabled: regionText.selectionStart!==regionText.selectionEnd; onClicked: bookLayoutDlg.applyInline("bold") }
+                Button { text: tx("book.inline_italic"); enabled: regionText.selectionStart!==regionText.selectionEnd; onClicked: bookLayoutDlg.applyInline("italic") }
+                Button { text: tx("book.inline_underline"); enabled: regionText.selectionStart!==regionText.selectionEnd; onClicked: bookLayoutDlg.applyInline("underline") }
+                Button { text: tx("book.inline_strike"); enabled: regionText.selectionStart!==regionText.selectionEnd; onClicked: bookLayoutDlg.applyInline("strike") }
+                Button { text: tx("book.inline_clear"); enabled: bookLayoutDlg.inlineRuns.length>0; onClicked: { bookLayoutDlg.inlineRuns=[]; inlineFeedback.text="" } }
+                Label { text: tx("book.inline_count",[bookLayoutDlg.inlineRuns.length]) }
+            }
+            Label { id: inlineFeedback; visible: kindBox.currentIndex!==3; text: tx("book.inline_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                TextArea { id: regionText; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText }
+                TextArea {
+                    id: regionText; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText
+                    onTextChanged: {
+                        if (!bookLayoutDlg.changing && bookLayoutDlg.inlineRuns.length) {
+                            bookLayoutDlg.inlineRuns=[]
+                            inlineFeedback.text=tx("book.inline_reset")
+                        }
+                    }
+                }
             }
         }
         footer: DialogButtonBox {
