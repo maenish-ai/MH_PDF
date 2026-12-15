@@ -315,6 +315,38 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             tools.selectPdfPages(selectionSource,selectionOutput,QStringLiteral("4")) ||
             BookProject::sourceDigest(selectionOutput)!=outputHash ||
             BookProject::sourceDigest(selectionSource)!=sourceHash) return false;
+        const QString rewritten=dir.filePath(QStringLiteral("verified-rewrite.pdf"));
+        const QString broken=dir.filePath(QStringLiteral("broken-rewrite.pdf"));
+        {
+            QFile invalid(broken);
+            if (!invalid.open(QIODevice::WriteOnly) || invalid.write("not a pdf")!=9) return false;
+        }
+        if (tools.optimizePdf(selectionSource,selectionSource) ||
+            !tools.optimizePdf(selectionSource,rewritten) ||
+            !tools.linearizePdf(selectionSource,rewritten) ||
+            !tools.repairPdf(selectionSource,rewritten)) return false;
+        const QString rewriteHash=BookProject::sourceDigest(rewritten);
+        if (rewriteHash.isEmpty() || tools.optimizePdf(broken,rewritten) ||
+            tools.linearizePdf(broken,rewritten) || tools.repairPdf(broken,rewritten) ||
+            BookProject::sourceDigest(rewritten)!=rewriteHash ||
+            BookProject::sourceDigest(selectionSource)!=sourceHash) return false;
+        {
+            QPdfDocument checked;
+            if (checked.load(rewritten)!=QPdfDocument::Error::None || checked.pageCount()!=3 ||
+                !checked.getAllText(2).text().contains(QStringLiteral("Selection text page 3"))) return false;
+        }
+        const QString flattened=dir.filePath(QStringLiteral("verified-flatten.pdf"));
+        if (tools.safeFlattenPdf(selectionSource,selectionSource) ||
+            !tools.safeFlattenPdf(selectionSource,flattened,96)) return false;
+        const QString flattenHash=BookProject::sourceDigest(flattened);
+        if (flattenHash.isEmpty() || tools.safeFlattenPdf(broken,flattened,96) ||
+            BookProject::sourceDigest(flattened)!=flattenHash ||
+            BookProject::sourceDigest(selectionSource)!=sourceHash) return false;
+        {
+            QPdfDocument checked;
+            if (checked.load(flattened)!=QPdfDocument::Error::None || checked.pageCount()!=3 ||
+                !checked.getAllText(0).text().trimmed().isEmpty()) return false;
+        }
     }
     QTemporaryDir embeddedProject,manualProject;
     const QString manualSource=dir.filePath(QStringLiteral("manual-input.pdf"));
