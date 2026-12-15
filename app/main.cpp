@@ -391,7 +391,13 @@ int main(int argc, char *argv[])
         if (launchArguments.size() != 4) return EXIT_FAILURE;
         PdfToolsService tools;
         QObject::connect(&tools, &PdfToolsService::operationFailed, &app,
-                         [](const QString &key, const QVariantList &) { AppLogger::write(QStringLiteral("ERROR"), key); });
+                         [](const QString &key, const QVariantList &args) {
+                             QString detail = key;
+                             if ((key == QStringLiteral("book.error.append_merge") ||
+                                  key == QStringLiteral("book.error.append_check")) && !args.isEmpty())
+                                 detail += QStringLiteral(" exit=") + QString::number(args.first().toInt());
+                             AppLogger::write(QStringLiteral("ERROR"), detail);
+                         });
         auto checkpoint = [](const QString &name) { AppLogger::write(QStringLiteral("INFO"), name); };
         checkpoint(QStringLiteral("BOOK_SMOKE_CLEAN_SCAN"));
         QImage gradient(240, 240, QImage::Format_Grayscale8);

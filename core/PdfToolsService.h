@@ -107,7 +107,7 @@ signals:
 
 private:
     bool runProcess(const QString &program, const QStringList &arguments, int timeoutMs,
-                    QByteArray *standardOutput = nullptr, QByteArray *standardError = nullptr) const;
+                    QByteArray *standardOutput = nullptr, QByteArray *standardError = nullptr, int *exitCode = nullptr) const;
     bool loadPdf(QPdfDocument &document, const QString &path, const QString &password, QString *errorKey) const;
     bool writeFlattened(QPdfDocument &document, const QString &output, int dpi) const;
     bool mergePdfs(const QStringList &files, const QString &output, const QString &temporaryDirectory) const;

@@ -215,6 +215,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Optional continuous text flow removes forced source-page breaks in reconstructed DOCX/PDF/ODT/HTML/EPUB/TXT. Default remains source-page-separated export. Paragraphs, tables and saved figures retain sequence; not an automatic cross-page sentence-joining algorithm.
 - Native synthetic PDF assertion checks two short original pages flow onto one output page, while default output remains two pages. Package assertions check DOCX page-break elements, HTML stylesheet and TXT separators. Native CI pending.
 
+## Batch 32: append diagnostics and CI reliability
+
+- CI 49460000626 reached BOOK_SMOKE_APPEND then returned a generic append error. Replace the intermediate grouped merge/copy with one staged qpdf merge. A merge exit 3 may produce a candidate, but a separate strict qpdf --check must return success before publication. No acceptance gate is disabled. Distinguish provider, validation and publication failures, logging only numeric provider exit codes in the smoke harness.
+- Add isolated native-provider fixture merge/check to the Windows smoke script, and reopen the existing project on asynchronous append failure. Actual root cause and fix success are not established until the new CI runs.
+- Android linked both ABIs but Maven returned HTTP 429 on all three attempts. Cache public Gradle module dependencies and wrapper distributions to reduce repeat downloads; no credentials or signing keys are cached. First cold-cache build may still fail.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

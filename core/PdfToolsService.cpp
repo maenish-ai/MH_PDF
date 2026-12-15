@@ -112,7 +112,8 @@ void PdfToolsService::done(const QString &key, const QVariantList &args) {
 }
 
 bool PdfToolsService::runProcess(const QString &program, const QStringList &arguments, int timeoutMs,
-                                 QByteArray *standardOutput, QByteArray *standardError) const {
+                                 QByteArray *standardOutput, QByteArray *standardError, int *exitCode) const {
+    if (exitCode) *exitCode = -1;
     if (program.isEmpty())
         return false;
     QProcess process;
@@ -143,6 +144,7 @@ bool PdfToolsService::runProcess(const QString &program, const QStringList &argu
         *standardOutput = process.readAllStandardOutput();
     if (standardError)
         *standardError = process.readAllStandardError();
+    if (exitCode && process.exitStatus() == QProcess::NormalExit) *exitCode = process.exitCode();
     return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 }
 
@@ -1027,14 +1029,23 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
     QTemporaryDir temporary(QDir(folder).filePath(QStringLiteral(".append-XXXXXX")));
     if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
     const QString merged = temporary.filePath(QStringLiteral("combined.pdf"));
-    if (!mergePdfs({current, input}, merged, temporary.path()) ||
-        QFileInfo(merged).size() <= 0 || QFileInfo(merged).size() > maxSourceBytes ||
-        !runProcess(m_qpdf, {QStringLiteral("--check"), merged}, 240000)) {
-        fail(QStringLiteral("book.error.append")); return false;
+    // Merge directly into a single staged output. qpdf exit 3 means
+    // warnings: allow a candidate only, then require a separate clean check.
+    int mergeExit = -1;
+    const bool mergedOk = runProcess(m_qpdf, {QStringLiteral("--empty"), QStringLiteral("--pages"),
+        current, QStringLiteral("1-z"), input, QStringLiteral("1-z"), QStringLiteral("--"), merged},
+        240000, nullptr, nullptr, &mergeExit);
+    if ((!mergedOk && mergeExit != 3) ||
+        QFileInfo(merged).size() <= 0 || QFileInfo(merged).size() > maxSourceBytes) {
+        fail(QStringLiteral("book.error.append_merge"), {mergeExit}); return false;
+    }
+    int checkExit = -1;
+    if (!runProcess(m_qpdf, {QStringLiteral("--check"), merged}, 240000, nullptr, nullptr, &checkExit)) {
+        fail(QStringLiteral("book.error.append_check"), {checkExit}); return false;
     }
     QPdfDocument verified;
     if (!loadPdf(verified, merged, QString(), &errorKey) || verified.pageCount() != newCount) {
-        fail(QStringLiteral("book.error.append")); return false;
+        fail(QStringLiteral("book.error.append_count")); return false;
     }
     verified.close();
     const QString digest = BookProject::sourceDigest(merged);
@@ -1050,7 +1061,7 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
     // write leaves the old source and all existing page records authoritative.
     if (QFileInfo(destination).exists() || QFileInfo(destination).isSymLink() ||
         !QFile::rename(merged, destination)) {
-        fail(QStringLiteral("book.error.append")); return false;
+        fail(QStringLiteral("book.error.append_publish")); return false;
     }
     const QString previousVersion = project.value(QStringLiteral("sourceVersion")).toString();
     project.insert(QStringLiteral("sourceVersion"), name);
@@ -1072,14 +1083,17 @@ bool PdfToolsService::appendBookPdf(const QString &folderPath, const QString &in
     const bool recognized = recognizeBook(destination, folder, project.value(QStringLiteral("languages")).toString(),
         project.value(QStringLiteral("dpi")).toInt(), project.value(QStringLiteral("clean")).toBool(),
         -1, {}, 0, -1, false, -1, 999, project.value(QStringLiteral("autoCrop")).toBool());
-    if (!recognized) emit bookReady(folder, newCount);
     return recognized;
 }
 bool PdfToolsService::startAppendBookPdf(const QString &folder, const QString &input) {
     if (busy()) return false;
     m_cancelBook.store(false);
     return beginAsync(QStringLiteral("bookOcr"), [this, folder, input] {
-        appendBookPdf(folder, input);
+        if (!appendBookPdf(folder, input)) {
+            const QString path = normalizePath(folder);
+            const QJsonObject project = BookProject::manifest(path);
+            if (!project.isEmpty()) emit bookReady(path, project.value(QStringLiteral("pageCount")).toInt());
+        }
     });
 }
 bool PdfToolsService::resumeBook(const QString &folder) {

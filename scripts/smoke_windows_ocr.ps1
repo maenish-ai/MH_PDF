@@ -23,6 +23,17 @@ try {
     # the provider executables can start with only the system PATH.
     $env:PATH = $oldPath
     $inputPdf = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../tests/fixtures/ocr-bilingual-scan.pdf')).Path
+    # Isolate qpdf merge/check of the known synthetic fixture so a native
+    # append failure can be distinguished from provider failures.
+    $appendCopy = Join-Path $fixtureDir 'append-copy.pdf'
+    Copy-Item -LiteralPath $inputPdf -Destination $appendCopy
+    $appendProbe = Join-Path $fixtureDir 'append-probe.pdf'
+    & $qpdf --empty --pages $appendCopy '1-z' $inputPdf '1-z' -- $appendProbe
+    $mergeExit = $LASTEXITCODE
+    Write-Host "Synthetic append merge exit: $mergeExit"
+    if ($mergeExit -notin @(0,3)) { throw "Synthetic qpdf merge failed ($mergeExit)" }
+    & $qpdf --check $appendProbe
+    if ($LASTEXITCODE -ne 0) { throw "Synthetic merged PDF did not pass strict qpdf check ($LASTEXITCODE)" }
     $outputPdf = Join-Path $fixtureDir 'searchable.pdf'
     $arguments = @('--ocr-smoke', ('"{0}"' -f $inputPdf), ('"{0}"' -f $outputPdf))
     $stdout = Join-Path $fixtureDir 'stdout.log'
