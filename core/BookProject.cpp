@@ -3000,7 +3000,28 @@ bool edit(const QString &folder, int index, const QString &text) {
     const QJsonObject previous = record;
     rememberPrevious(record, previous);
     record.insert(QStringLiteral("text"), text);
-    record.insert(QStringLiteral("layoutEdited"), false);
+    bool retainedLayout=false;
+    const QJsonArray layout=previous.value(QStringLiteral("layout")).toArray();
+    // For a single explicitly edited text region, preserve its paragraph style
+    // and remap unaffected inline ranges. Multi-region/table edits still require
+    // the structure editor; do not guess where new text belongs.
+    if (previous.value(QStringLiteral("layoutEdited")).toBool() && layout.size()==1 &&
+        BookLayout::toText(layout)==previous.value(QStringLiteral("text")).toString()) {
+        QJsonObject region=layout.first().toObject();
+        if (region.value(QStringLiteral("type")).toString()!=QStringLiteral("table")) {
+            const QString before=region.value(QStringLiteral("text")).toString();
+            const QJsonArray runs=BookLayout::remapInline(before,text,region.value(QStringLiteral("inlineRuns")).toArray());
+            region.insert(QStringLiteral("text"),text);
+            if (runs.isEmpty()) region.remove(QStringLiteral("inlineRuns"));
+            else region.insert(QStringLiteral("inlineRuns"),runs);
+            const QJsonArray updated{region};
+            if (BookLayout::valid(updated) && BookLayout::toText(updated)==text) {
+                record.insert(QStringLiteral("layout"),updated);
+                retainedLayout=true;
+            }
+        }
+    }
+    record.insert(QStringLiteral("layoutEdited"), retainedLayout);
     record.insert(QStringLiteral("reviewed"), false);
     return writeObject(path, record);
 }

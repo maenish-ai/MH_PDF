@@ -1346,6 +1346,12 @@ int main(int argc, char *argv[])
         invalidInline.insert(QStringLiteral("inlineRuns"),QJsonArray{invalidRun});
         if (BookLayout::valid(QJsonArray{invalidInline})) return EXIT_FAILURE;
         if (!tools.saveBookLayout(folder,0,inlineLayout.toVariantList())) return EXIT_FAILURE;
+        if (!tools.saveBookPage(folder,0,QStringLiteral("New Alpha beta gamma"))) return EXIT_FAILURE;
+        const QJsonObject preservedInline=BookProject::readObject(formattedPath);
+        if (!preservedInline.value(QStringLiteral("layoutEdited")).toBool() ||
+            preservedInline.value(QStringLiteral("layout")).toArray().first().toObject()
+                .value(QStringLiteral("inlineRuns")).toArray()!=prefixInsert ||
+            !tools.restoreBookRevision(folder,0)) return EXIT_FAILURE;
         const QVariantMap inlineSelection{{QStringLiteral("first"),1},{QStringLiteral("last"),1}};
         for (const QString &kind:{QStringLiteral("docx"),QStringLiteral("html"),QStringLiteral("epub"),QStringLiteral("odt"),QStringLiteral("pdf")})
             if (!tools.exportBook(folder,QDir(folder).filePath(QStringLiteral("inline.")+kind),kind,inlineSelection)) return EXIT_FAILURE;
