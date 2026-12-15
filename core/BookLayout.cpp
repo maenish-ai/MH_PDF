@@ -297,9 +297,16 @@ QJsonArray analyze(const QJsonArray &raw, const QImage &image) {
     for (const QJsonValue &value : raw) {
         const QJsonObject object = value.toObject();
         const QString text = object.value(QStringLiteral("word")).toString();
-        const QRect rect(object.value(QStringLiteral("x")).toInt(), object.value(QStringLiteral("y")).toInt(),
-                         object.value(QStringLiteral("width")).toInt(), object.value(QStringLiteral("height")).toInt());
-        if (text.isEmpty() || !rect.isValid()) continue;
+        const QJsonValue xv=object.value(QStringLiteral("x")),yv=object.value(QStringLiteral("y")),
+            wv=object.value(QStringLiteral("width")),hv=object.value(QStringLiteral("height"));
+        const int x=xv.toInt(-1),y=yv.toInt(-1),w=wv.toInt(-1),h=hv.toInt(-1);
+        if (!xv.isDouble() || !yv.isDouble() || !wv.isDouble() || !hv.isDouble() ||
+            xv.toDouble()!=x || yv.toDouble()!=y || wv.toDouble()!=w || hv.toDouble()!=h ||
+            x<0 || y<0 || w<=0 || h<=0 || qint64(x)+w>1000000 || qint64(y)+h>1000000 ||
+            (!image.isNull() && (qint64(x)+w>image.width() || qint64(y)+h>image.height())) ||
+            text.isEmpty() || text.size()>4096) continue;
+        if (words.size()>=50000) return {};
+        const QRect rect(x,y,w,h);
         words.append({text, rect, object.value(QStringLiteral("block")).toInt(),
                       object.value(QStringLiteral("paragraph")).toInt(),
                       object.value(QStringLiteral("line")).toInt(), int(words.size())});

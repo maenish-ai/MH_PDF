@@ -297,6 +297,15 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             BookProject::readObject(BookProject::pagePath(manualProject.path(),0,QStringLiteral("json")))!=original ||
             !BookProject::page(manualProject.path(),1).value(QStringLiteral("text")).toString().contains(QStringLiteral("Embedded native text 123"))) return false;
     }
+    const QJsonObject validWord{{QStringLiteral("word"),QStringLiteral("safe")},
+        {QStringLiteral("x"),1},{QStringLiteral("y"),1},{QStringLiteral("width"),10},{QStringLiteral("height"),10}};
+    QJsonObject malformedWord=validWord;
+    malformedWord.insert(QStringLiteral("x"),2147483647);
+    QJsonObject fractionalWord=validWord;
+    fractionalWord.insert(QStringLiteral("width"),2.5);
+    QImage layoutSample(40,40,QImage::Format_RGB32);
+    layoutSample.fill(Qt::white);
+    if (BookLayout::toText(BookLayout::analyze(QJsonArray{validWord,malformedWord,fractionalWord},layoutSample))!=QStringLiteral("safe")) return false;
     QTemporaryDir retainedProject;
     QStringList retainedPhotos;
     if (!retainedProject.isValid() ||
