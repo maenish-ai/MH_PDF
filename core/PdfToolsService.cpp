@@ -1018,7 +1018,7 @@ QVariantList PdfToolsService::inspectBookImages(const QStringList &images, const
         if (cancelled && cancelled()) return {};
         const QString path = entry.trimmed().isEmpty() ? QString() : normalizePath(entry);
         const QFileInfo file(path);
-        if (path.isEmpty() || !file.isFile() || !file.isReadable() || file.size() <= 0 ||
+        if (path.isEmpty() || !file.isFile() || file.isSymLink() || !file.isReadable() || file.size() <= 0 ||
             file.size() > 256LL * 1024 * 1024) {
             fail(QStringLiteral("tools.error.image_read")); return {};
         }
@@ -1188,7 +1188,15 @@ bool PdfToolsService::startInspectBookImages(const QStringList &images) {
             if (cancelled()) {done(QStringLiteral("book.done.paused"));return;}
             const QString entry=images.at(i);
             if (!contentUri(entry)) {
-                paths.append(normalizePath(entry));
+                const QString path=entry.trimmed().isEmpty()?QString():normalizePath(entry);
+                const QFileInfo file(path);
+                if (path.isEmpty() || !file.isFile() || file.isSymLink() || !file.isReadable() ||
+                    file.size()<=0 || file.size()>256LL*1024*1024 ||
+                    file.size()>4LL*1024*1024*1024-bytes) {
+                    fail(QStringLiteral("book.error.image_selection"));return;
+                }
+                bytes+=file.size();
+                paths.append(path);
                 continue;
             }
             const QString key=QUrl(entry).toString(QUrl::FullyEncoded);
