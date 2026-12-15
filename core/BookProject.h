@@ -18,6 +18,8 @@ QVariantMap pendingPhotoImport(const QString &folder);
 bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings);
 QString projectSource(const QString &folder, const QJsonObject &project);
 QImage cleanScan(const QImage &source);
+// Returns 0 for a single page; otherwise a safe split column. Modes 3/4 opt into gutter estimation.
+int spreadSplitColumn(const QImage &source, int spreadOrder);
 QVariantList suggestPageCorners(const QImage &source);
 QImage rectifyScan(const QImage &source, const QVariantList &corners);
 QImage rotateScan(const QImage &source, int degrees);

@@ -253,3 +253,8 @@ Automatic batch geometry, curved-page dewarping and automatic gutter detection, 
 
 - Reuse the recovery verifier for a read-only audit of retained photo filenames, lengths, SHA-256 digests, page sequence and bounded readable image headers. New photo projects record the expected originals and index digest in the manifest; older projects with an existing originals directory are checked without requiring migration. Missing originals in older manifests without that marker cannot be inferred reliably.
 - Add Arabic/English audit results independent of the source PDF checksum and native assertions for intact and tampered retained photos. No automatic repair, full image decode or protection against coordinated edits to all metadata is claimed. Native verification pending.
+
+## Batch 38: optional dark-gutter spread estimation
+
+- Add opt-in left-first and right-first modes for wide photo spreads. A bounded grayscale sample finds a single narrow, dark, vertically persistent binding shadow in the central third. Ambiguous or absent evidence falls back to the established center split; source pixels are retained without deletion. Existing modes 0–2 keep their behavior.
+- Photo retention and recovery accept the new persisted modes; Arabic and English controls explain the fallback. Synthetic regression covers off-center shadow, competing shadows and blank image. Native verification pending; not general curved or light-gutter detection.

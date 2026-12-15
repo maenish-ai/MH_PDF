@@ -1179,7 +1179,8 @@ ApplicationWindow {
                 id: bookSpreadOrder
                 Layout.fillWidth: true
                 visible: bookInputMode !== "pdf"
-                model: [tx("book.spread_none"), tx("book.spread_ltr"), tx("book.spread_rtl")]
+                model: [tx("book.spread_none"), tx("book.spread_ltr"), tx("book.spread_rtl"),
+                        tx("book.spread_auto_ltr"), tx("book.spread_auto_rtl")]
             }
             Label { text: tx("book.spread_note"); visible: bookInputMode !== "pdf"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
         }

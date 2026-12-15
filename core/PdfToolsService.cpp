@@ -330,7 +330,7 @@ bool PdfToolsService::imageToPdf(const QString &imagePath, const QString &output
 
 bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &outputPath, int spreadOrder, bool preserveOrder) {
     const QString normalizedOutput = outputPath.trimmed().isEmpty() ? QString() : normalizePath(outputPath);
-    if (imagePaths.isEmpty() || normalizedOutput.isEmpty() || spreadOrder < 0 || spreadOrder > 2) {
+    if (imagePaths.isEmpty() || normalizedOutput.isEmpty() || spreadOrder < 0 || spreadOrder > 4) {
         fail(QStringLiteral("tools.error.path"));
         return false;
     }
@@ -381,16 +381,15 @@ bool PdfToolsService::imagesToPdf(const QStringList &imagePaths, const QString &
                 fail(QStringLiteral("tools.error.book_image_page"), {page + 1});
                 return false;
             }
-            // Explicit opt-in: split only wide images at the center. The source
-            // images themselves are untouched; no automatic gutter claim.
-            const bool split = spreadOrder != 0 && image.width() >= 2 &&
-                qint64(image.width()) * 10 >= qint64(image.height()) * 11;
+            // Keep original pixels; estimate a gutter only for explicit modes 3/4.
+            const int splitColumn = BookProject::spreadSplitColumn(image, spreadOrder);
+            const bool split = splitColumn > 0;
             const int parts = split ? 2 : 1;
             for (int part = 0; part < parts; ++part) {
                 QRect sourceRect = image.rect();
                 if (split) {
-                    const int middle = image.width() / 2;
-                    const bool right = spreadOrder == 2 ? part == 0 : part == 1;
+                    const int middle = splitColumn;
+                    const bool right = (spreadOrder == 2 || spreadOrder == 4) ? part == 0 : part == 1;
                     sourceRect = right ? QRect(middle, 0, image.width() - middle, image.height())
                                        : QRect(0, 0, middle, image.height());
                 }

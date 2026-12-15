@@ -418,6 +418,17 @@ int main(int argc, char *argv[])
                              AppLogger::write(QStringLiteral("ERROR"), detail);
                          });
         auto checkpoint = [](const QString &name) { AppLogger::write(QStringLiteral("INFO"), name); };
+        checkpoint(QStringLiteral("BOOK_SMOKE_SPREAD_GUTTER"));
+        QImage spread(600, 400, QImage::Format_RGB32);
+        spread.fill(Qt::white);
+        { QPainter p(&spread); p.fillRect(354, 0, 12, 400, Qt::black); }
+        if (BookProject::spreadSplitColumn(spread, 0) != 0 || BookProject::spreadSplitColumn(spread, 1) != 300 ||
+            qAbs(BookProject::spreadSplitColumn(spread, 3) - 360) > 4 ||
+            qAbs(BookProject::spreadSplitColumn(spread, 4) - 360) > 4) return EXIT_FAILURE;
+        { QPainter p(&spread); p.fillRect(234, 0, 12, 400, Qt::black); }
+        if (BookProject::spreadSplitColumn(spread, 3) != 300) return EXIT_FAILURE;
+        spread.fill(Qt::white);
+        if (BookProject::spreadSplitColumn(spread, 4) != 300) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_CLEAN_SCAN"));
         QImage gradient(240, 240, QImage::Format_Grayscale8);
         for (int y = 0; y < gradient.height(); ++y) {

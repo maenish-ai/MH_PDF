@@ -638,9 +638,44 @@ bool publishSourceVersion(const QString &input, const QString &folder, const QSt
         !QRegularExpression(QStringLiteral("^source-[a-f0-9-]{36}\\.pdf$")).match(name).hasMatch()) return false;
     return copyVerifiedSource(input, QDir(folder).filePath(name), digest);
 }
+int spreadSplitColumn(const QImage &source, int spreadOrder) {
+    if (spreadOrder < 1 || spreadOrder > 4 || source.isNull() || source.width() < 2 ||
+        qint64(source.width()) * 10 < qint64(source.height()) * 11) return 0;
+    const int center = source.width() / 2;
+    if (spreadOrder <= 2) return center;
+    // A conservative dark vertical binding shadow in the middle third. A
+    // narrow line or ambiguous/non-dark gutter falls back to the center.
+    const QImage sample = source.scaled(480, 360, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+        .convertToFormat(QImage::Format_Grayscale8);
+    const int w = sample.width(), h = sample.height();
+    if (w < 100 || h < 60) return center;
+    const int y0 = h / 10, y1 = h - y0;
+    QVector<int> dark(w, 0);
+    for (int y = y0; y < y1; ++y) {
+        const uchar *row = sample.constScanLine(y);
+        for (int x = w / 4; x < 3 * w / 4; ++x)
+            if (row[x] < 100) ++dark[x];
+    }
+    const int minDark = (y1 - y0) * 4 / 5;
+    const int minRun = qMax(2, w / 100), maxRun = w / 12;
+    int candidate = -1;
+    for (int x = w / 3; x <= 2 * w / 3;) {
+        if (dark[x] < minDark) { ++x; continue; }
+        const int first = x;
+        while (x <= 2 * w / 3 && dark[x] >= minDark) ++x;
+        const int length = x - first;
+        if (length < minRun) continue;
+        if (length > maxRun || first == w / 3 || x > 2 * w / 3 || candidate >= 0) return center;
+        // Both sides should be mostly light in nearby columns.
+        const int offset = qMax(2, w / 40);
+        if (dark[first - offset] > (y1-y0)/3 || dark[x + offset] > (y1-y0)/3) return center;
+        candidate = (first + x) / 2;
+    }
+    return candidate < 0 ? center : qBound(1, qRound(double(candidate) * source.width() / w), source.width()-1);
+}
 bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOrder, QStringList &retained, const QVariantMap &settings) {
     retained.clear();
-    if (inputs.isEmpty() || inputs.size() > 10000 || spreadOrder < 0 || spreadOrder > 2) return false;
+    if (inputs.isEmpty() || inputs.size() > 10000 || spreadOrder < 0 || spreadOrder > 4) return false;
     QDir project(folder);
     const QString target = project.filePath(QStringLiteral("originals"));
     if (!QFileInfo(folder).isDir() || QFileInfo(folder).isSymLink() ||
@@ -700,8 +735,7 @@ bool retainPhotos(const QStringList &inputs, const QString &folder, int spreadOr
         reader.setAutoTransform(true);
         const QImage image = reader.read();
         if (image.isNull()) return false;
-        const bool split = spreadOrder != 0 && image.width() >= 2 &&
-            qint64(image.width()) * 10 >= qint64(image.height()) * 11;
+        const bool split = spreadSplitColumn(image, spreadOrder) > 0;
         const int pages = split ? 2 : 1;
         entries.append(QJsonObject{{QStringLiteral("file"), name},
             {QStringLiteral("name"), QFileInfo(input).fileName().left(512)},
@@ -738,7 +772,7 @@ QVariantMap pendingPhotoImport(const QString &folder) {
     const int order = index.value(QStringLiteral("spreadOrder")).toInt();
     if (index.value(QStringLiteral("schema")).toInt() != 1 || photos.isEmpty() || photos.size() > 10000 ||
         !QRegularExpression(QStringLiteral("^[A-Za-z0-9_+.-]{1,100}$")).match(languages).hasMatch() ||
-        dpi < 100 || dpi > 300 || !index.value(QStringLiteral("spreadOrder")).isDouble() || order < 0 || order > 2 ||
+        dpi < 100 || dpi > 300 || !index.value(QStringLiteral("spreadOrder")).isDouble() || order < 0 || order > 4 ||
         !settings.value(QStringLiteral("clean")).isBool()) return {};
     QVariantMap result = settings.toVariantMap();
     result.insert(QStringLiteral("spreadOrder"), order);
