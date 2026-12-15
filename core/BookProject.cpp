@@ -2024,6 +2024,9 @@ QVariantMap page(const QString &folder, int index) {
     result.insert(QStringLiteral("uncertain"), uncertain);
     if (!record.contains(QStringLiteral("layout")))
         result.insert(QStringLiteral("layout"), BookLayout::analyze(words, QImage()).toVariantList());
+    const QJsonArray activeLayout=QJsonArray::fromVariantList(result.value(QStringLiteral("layout")).toList());
+    result.insert(QStringLiteral("layoutMatchesText"),BookLayout::sameTextInventory(
+        record.value(QStringLiteral("text")).toString(),BookLayout::toText(activeLayout)));
     return result;
 }
 static bool wordCharacter(QChar c) {
@@ -3069,7 +3072,9 @@ QVariantMap exportReadiness(const QString &folder,int first,int last) {
                 ++low; reasons.append(QStringLiteral("low"));
             }
             if (!record.value(QStringLiteral("layoutEdited")).toBool() &&
-                record.value(QStringLiteral("text"))!=record.value(QStringLiteral("originalText"))) {
+                (record.value(QStringLiteral("text"))!=record.value(QStringLiteral("originalText")) ||
+                 !BookLayout::sameTextInventory(record.value(QStringLiteral("text")).toString(),
+                     BookLayout::toText(record.value(QStringLiteral("layout")).toArray())))) {
                 ++staleLayout; reasons.append(QStringLiteral("staleLayout"));
             }
             if (!record.value(QStringLiteral("figures")).toArray().isEmpty()) ++figurePages;

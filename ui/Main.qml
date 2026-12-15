@@ -2569,7 +2569,7 @@ ApplicationWindow {
                         var regions=page.layout || []
                         if (bookEditorDlg.index!==modelData.index || modelData.region>=regions.length ||
                             (regions[modelData.region].text || "").trim()!==modelData.text ||
-                            (!page.layoutEdited && page.text!==page.originalText)) return
+                            (!page.layoutEdited && (page.text!==page.originalText || !page.layoutMatchesText))) return
                         bookMarginsDlg.close()
                         bookLayoutDlg.begin(regions,modelData.region)
                     }
@@ -2656,6 +2656,7 @@ ApplicationWindow {
             else if (row.invalid) list.push(tx("book.overview_invalid"))
             else if (row.reviewed) list.push(tx("book.overview_reviewed"))
             else {
+                if (row.manualReview) list.push(tx("book.lang_embedded"))
                 if (row.low>0) list.push(tx("book.low",[row.low]))
                 if (row.empty) list.push(tx("book.review_empty"))
                 if (row.inferred) list.push(tx("book.review_inferred_table"))
@@ -3603,7 +3604,7 @@ ApplicationWindow {
                 Button { text: tx("book.layout_review"); enabled: !bookEditorDlg.dirty && bookEditorDlg.pageData.text !== undefined; onClicked: {
                     var page = bookEditorDlg.pageData
                     var regions = page.layout || []
-                    if (!page.layoutEdited && page.text !== page.originalText)
+                    if (!page.layoutEdited && (page.text !== page.originalText || !page.layoutMatchesText))
                         regions = [{type: "paragraph", text: page.text}]
                     if (!regions.length) regions = [{type: "paragraph", text: page.text || ""}]
                     bookLayoutDlg.begin(regions)
