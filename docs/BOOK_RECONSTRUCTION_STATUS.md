@@ -251,6 +251,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Extend the native smoke fixture to prove the malformed record remains byte-for-byte unchanged when explicit re-recognition is attempted, and that resume restores a missing original preview without changing the saved corrected JSON/text.
 - Native Windows and Android CI required; no runtime result claimed by this commit.
 
+## Batch 40: strict appended-photo archive integrity
+
+- Validate appended photo index spread mode, exact numeric page offsets/counts, and the complete directory inventory. Reject extra files, symlinks, malformed fractional page mappings and invalid spread metadata rather than silently ignoring them.
+- Add native smoke coverage that creates an unindexed file inside a published append batch, verifies project audit rejects it, removes it and verifies the batch becomes valid again.
+- Native Windows/Android CI required.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

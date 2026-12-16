@@ -1832,6 +1832,14 @@ int main(int argc, char *argv[])
         if (!tamperedPhoto.open(QIODevice::ReadWrite) || !tamperedPhoto.resize(tamperedPhoto.size()-1)) return EXIT_FAILURE;
         tamperedPhoto.close();
         if (!BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend)) return EXIT_FAILURE;
+        const QString unexpectedBatchFile=QDir(batchFolder).filePath(QStringLiteral("originals/unindexed.bin"));
+        QFile unexpected(unexpectedBatchFile);
+        if (!unexpected.open(QIODevice::WriteOnly) || unexpected.write("unindexed",9)!=9) return EXIT_FAILURE;
+        unexpected.close();
+        if (BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend) ||
+            BookProject::auditProject(folder).value(QStringLiteral("appendedPhotosValid")).toBool() ||
+            !QFile::remove(unexpectedBatchFile) ||
+            !BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_APPEND_ZIP"));
         // The earlier raster export is a valid ZIP; append it to the existing project.
         const QJsonObject zipBefore=BookProject::manifest(folder);

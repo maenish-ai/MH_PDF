@@ -1352,8 +1352,10 @@ static bool verifyRetainedPhotos(const QString &folder, QStringList &retained, i
     const QDir originals(directory.absoluteFilePath());
     const QJsonObject index = readObject(originals.filePath(QStringLiteral("index.json")));
     const QJsonArray photos = index.value(QStringLiteral("photos")).toArray();
-    if (index.value(QStringLiteral("schema")).toInt() != 1 || photos.isEmpty() || photos.size() > 10000)
-        return false;
+    const QJsonValue spreadOrder = index.value(QStringLiteral("spreadOrder"));
+    if (index.value(QStringLiteral("schema")).toInt() != 1 || photos.isEmpty() || photos.size() > 10000 ||
+        !spreadOrder.isDouble() || spreadOrder.toDouble() != spreadOrder.toInt() ||
+        spreadOrder.toInt() < 0 || spreadOrder.toInt() > 4) return false;
     qint64 total = 0;
     int expectedPage = 0;
     QStringList verified;
@@ -1371,17 +1373,22 @@ static bool verifyRetainedPhotos(const QString &folder, QStringList &retained, i
             file.size() > 256LL*1024*1024 || file.size() > 4LL*1024*1024*1024-total ||
             photo.value(QStringLiteral("bytes")).toDouble() != double(file.size()) ||
             !photo.value(QStringLiteral("firstPage")).isDouble() ||
-            photo.value(QStringLiteral("firstPage")).toInt() != expectedPage ||
-            (pages != 1 && pages != 2) ||
+            photo.value(QStringLiteral("firstPage")).toDouble() != expectedPage ||
+            !photo.value(QStringLiteral("pages")).isDouble() ||
+            photo.value(QStringLiteral("pages")).toDouble() != pages ||
+            (pages != 1 && pages != 2) || (spreadOrder.toInt() == 0 && pages != 1) ||
             !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(digest).hasMatch() ||
             sourceDigest(file.absoluteFilePath()) != digest) return false;
         QImageReader reader(file.absoluteFilePath());
+        reader.setAutoTransform(true);
         const QSize size = reader.size();
-        if (!reader.canRead() || size.isEmpty() || qint64(size.width()) * size.height() > 64000000) return false;
+        if (!reader.canRead() || !size.isValid() || qint64(size.width()) * size.height() > 64000000) return false;
         total += file.size();
         expectedPage += pages;
         verified.append(file.absoluteFilePath());
     }
+    const QStringList contents = originals.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    if (contents.size() != verified.size() + 1 || !contents.contains(QStringLiteral("index.json"))) return false;
     retained = verified;
     if (pageCount) *pageCount = expectedPage;
     return !retained.isEmpty();
