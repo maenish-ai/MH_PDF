@@ -245,6 +245,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Report original photo count and the number of source pages covered. Appended PDF-only pages remain valid and need not have photo originals.
 - Native smoke now checks the source-page mapping and rejects a modified original. Windows/Android CI required.
 
+## Batch 39: protect edited page records during explicit re-recognition
+
+- Validate an existing record before every recognition path, including an explicit page re-read. Refuse to overwrite a malformed record or a symlink and provide a protective error.
+- Extend the native smoke fixture to prove the malformed record remains byte-for-byte unchanged when explicit re-recognition is attempted, and that resume restores a missing original preview without changing the saved corrected JSON/text.
+- Native Windows and Android CI required; no runtime result claimed by this commit.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

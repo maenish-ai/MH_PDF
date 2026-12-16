@@ -1033,11 +1033,17 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
         }
         const QString savedPath = BookProject::pagePath(folder,page,QStringLiteral("json"));
         const QFileInfo savedFile(savedPath);
-        if (targetPage < 0 && (savedFile.exists() || savedFile.isSymLink())) {
-            const QJsonObject saved = BookProject::readObject(savedPath);
-            if (!savedFile.isFile() || savedFile.isSymLink() || !BookProject::validPageRecord(saved,page)) {
-                fail(QStringLiteral("book.error.resume_record"), {page+1}); return false;
-            }
+        const bool recordPresent = savedFile.exists() || savedFile.isSymLink();
+        const QJsonObject previous = BookProject::readObject(savedPath);
+        if (recordPresent && (!savedFile.isFile() || savedFile.isSymLink() ||
+                              !BookProject::validPageRecord(previous,page))) {
+            // Explicit re-recognition must not silently replace a malformed
+            // saved record that may contain the user's only copy of an edit.
+            fail(QStringLiteral("book.error.protected_record"), {page+1});
+            return false;
+        }
+        if (targetPage < 0 && recordPresent) {
+            const QJsonObject saved = previous;
             const QString original = BookProject::pagePath(folder,page,QStringLiteral("png"));
             const QFileInfo originalInfo(original);
             if (originalInfo.isSymLink() || (originalInfo.exists() && !originalInfo.isFile())) {
@@ -1054,7 +1060,6 @@ bool PdfToolsService::recognizeBook(const QString &inputPath, const QString &fol
             QElapsedTimer pageClock;
             pageClock.start();
             const QString recordPath = BookProject::pagePath(folder, page, QStringLiteral("json"));
-            const QJsonObject previous = BookProject::readObject(recordPath);
             const QString storedLanguage = previous.value(QStringLiteral("ocrLanguage")).toString();
             QString selectedLanguage = pageLanguage == QStringLiteral("project") ? languages :
                 (!pageLanguage.isEmpty() ? pageLanguage :

@@ -884,5 +884,6 @@
   "book.audit_limit": "First 500 affected pages shown.",
   "book.audit_missing": "Not recognized yet",
   "book.audit_record": "Invalid saved page record",
-  "book.audit_preview": "Missing or unreadable preview"
+  "book.audit_preview": "Missing or unreadable preview",
+  "book.error.protected_record": "Page %1 has an invalid saved record or unsafe preview. Recognition stopped to protect existing edits; back up the project and inspect its integrity."
 }
