@@ -1828,7 +1828,10 @@ int main(int argc, char *argv[])
         QFile tamperedPhoto(photoPath);
         if (!tamperedPhoto.open(QIODevice::Append) || tamperedPhoto.write("x",1) != 1) return EXIT_FAILURE;
         tamperedPhoto.close();
-        if (BookProject::auditProject(folder).value(QStringLiteral("appendedPhotosValid")).toBool()) return EXIT_FAILURE;
+        const QJsonObject protectedManifest=BookProject::manifest(folder);
+        if (BookProject::auditProject(folder).value(QStringLiteral("appendedPhotosValid")).toBool() ||
+            tools.appendBookImages(folder,{BookProject::pagePath(folder,0,QStringLiteral("png"))}) ||
+            BookProject::manifest(folder)!=protectedManifest) return EXIT_FAILURE;
         if (!tamperedPhoto.open(QIODevice::ReadWrite) || !tamperedPhoto.resize(tamperedPhoto.size()-1)) return EXIT_FAILURE;
         tamperedPhoto.close();
         if (!BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend)) return EXIT_FAILURE;

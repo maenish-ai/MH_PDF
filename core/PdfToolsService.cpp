@@ -1741,6 +1741,19 @@ bool PdfToolsService::appendBookPdfInternal(const QString &folderPath, const QSt
     if (project.value(QStringLiteral("languages")).toString()!=QStringLiteral("embedded") && m_tesseract.isEmpty()) {
         fail(QStringLiteral("tools.error.tesseract_missing"));return false;
     }
+    // Do not build a new source revision on top of a project whose retained
+    // photo evidence is already incomplete or whose append batches are orphaned.
+    const QFileInfo originalDir(QDir(folder).filePath(QStringLiteral("originals")));
+    const bool originalsExpected = project.value(QStringLiteral("retainedPhotos")).toBool() ||
+        project.contains(QStringLiteral("photoIndexSha256")) || originalDir.exists() || originalDir.isSymLink();
+    QStringList verifiedOriginals;
+    int mappedOriginalPages = 0;
+    if (!BookProject::verifyAppendedPhotoBatches(folder,project) ||
+        (originalsExpected &&
+         (!BookProject::verifyOriginalPhotos(folder,verifiedOriginals,mappedOriginalPages) ||
+          mappedOriginalPages > project.value(QStringLiteral("pageCount")).toInt()))) {
+        fail(QStringLiteral("book.error.append_images")); return false;
+    }
     const QString current = BookProject::projectSource(folder, project);
     const QFileInfo oldFile(current), addition(input);
     constexpr qint64 maxSourceBytes = 8LL * 1024 * 1024 * 1024;
