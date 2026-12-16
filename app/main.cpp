@@ -473,14 +473,20 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         retainedPhotos.size() != 2 ||
         BookProject::sourceDigest(retainedPhotos.first()) != BookProject::sourceDigest(images.first()) ||
         BookProject::sourceDigest(retainedPhotos.last()) != BookProject::sourceDigest(images.last())) return false;
-    const QJsonArray photoIndex = BookProject::readObject(QDir(retainedProject.path()).filePath(QStringLiteral("originals/index.json")))
-        .value(QStringLiteral("photos")).toArray();
+    const QString indexPath = QDir(retainedProject.path()).filePath(QStringLiteral("originals/index.json"));
+    const QJsonObject originalPhotoIndex=BookProject::readObject(indexPath);
+    const QJsonArray photoIndex = originalPhotoIndex.value(QStringLiteral("photos")).toArray();
     if (photoIndex.size() != 2 || photoIndex.at(0).toObject().value(QStringLiteral("pages")).toInt() != 2 ||
         photoIndex.at(1).toObject().value(QStringLiteral("firstPage")).toInt() != 2 ||
         BookProject::retainPhotos({images.last()}, retainedProject.path(), 0, retainedPhotos)) return false;
     QVariantMap recoveredSettings;
     QStringList verifiedPhotos;
-    if (!BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings) ||
+    QJsonObject wrongSpread=originalPhotoIndex;
+    wrongSpread.insert(QStringLiteral("spreadOrder"),0);
+    if (!BookProject::writeObject(indexPath,wrongSpread) ||
+        BookProject::recoverPhotos(retainedProject.path(),verifiedPhotos,recoveredSettings) ||
+        !BookProject::writeObject(indexPath,originalPhotoIndex) ||
+        !BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings) ||
         verifiedPhotos.size() != 2 || recoveredSettings.value(QStringLiteral("spreadOrder")).toInt() != 2 ||
         recoveredSettings.value(QStringLiteral("dpi")).toInt() != 150) return false;
     int mappedPages = 0;
@@ -495,7 +501,6 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         BookProject::verifyOriginalPhotos(retainedProject.path(), checkedOriginals, mappedPages)) return false;
     if (!tampered.open(QIODevice::ReadWrite) || !tampered.resize(tampered.size()-1)) return false;
     tampered.close();
-    const QString indexPath = QDir(retainedProject.path()).filePath(QStringLiteral("originals/index.json"));
     const QString indexDigest = BookProject::sourceDigest(indexPath);
     if (indexDigest.isEmpty() || !BookProject::writeObject(QDir(retainedProject.path()).filePath(QStringLiteral("book.json")),
         {{QStringLiteral("schema"),1},{QStringLiteral("pageCount"),3},
@@ -506,6 +511,29 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     if (!tampered.open(QIODevice::Append) || tampered.write("x") != 1) return false;
     tampered.close();
     if (BookProject::auditProject(retainedProject.path()).value(QStringLiteral("originalsValid")).toBool()) return false;
+    if (!tampered.open(QIODevice::ReadWrite) || !tampered.resize(tampered.size()-1)) return false;
+    tampered.close();
+    QFile damagedPhoto(verifiedPhotos.first());
+    if (!damagedPhoto.open(QIODevice::ReadOnly)) return false;
+    const QByteArray photoBytes=damagedPhoto.readAll();
+    damagedPhoto.close();
+    if (photoBytes.size()<=33 || !damagedPhoto.open(QIODevice::WriteOnly|QIODevice::Truncate) ||
+        damagedPhoto.write(photoBytes.left(33))!=33) return false;
+    damagedPhoto.close();
+    QJsonObject brokenIndex=originalPhotoIndex;
+    QJsonArray brokenEntries=brokenIndex.value(QStringLiteral("photos")).toArray();
+    QJsonObject brokenEntry=brokenEntries.first().toObject();
+    brokenEntry.insert(QStringLiteral("bytes"),33);
+    brokenEntry.insert(QStringLiteral("sha256"),BookProject::sourceDigest(verifiedPhotos.first()));
+    brokenEntries[0]=brokenEntry;
+    brokenIndex.insert(QStringLiteral("photos"),brokenEntries);
+    if (!BookProject::writeObject(indexPath,brokenIndex) ||
+        BookProject::verifyOriginalPhotos(retainedProject.path(),checkedOriginals,mappedPages)) return false;
+    if (!damagedPhoto.open(QIODevice::WriteOnly|QIODevice::Truncate) ||
+        damagedPhoto.write(photoBytes)!=photoBytes.size()) return false;
+    damagedPhoto.close();
+    if (!BookProject::writeObject(indexPath,originalPhotoIndex) ||
+        !BookProject::verifyOriginalPhotos(retainedProject.path(),checkedOriginals,mappedPages)) return false;
     const QString output = dir.filePath(QStringLiteral("book-200.pdf"));
     const QString manual = dir.filePath(QStringLiteral("manual.pdf"));
     if (!tools.imagesToPdf({images.first(), images.last()}, manual, 0, true)) return false;

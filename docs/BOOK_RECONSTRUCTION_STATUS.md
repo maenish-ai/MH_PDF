@@ -281,6 +281,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Extend the native fixture to truncate a real preview while retaining its header, assert the audit detects it, restore the exact bytes and assert the project passes again.
 - This checks decoder readability, not visual quality or OCR accuracy. Native Windows/Android CI required.
 
+## Batch 45: decode retained originals and verify recorded spread mapping
+
+- Verify each retained original photo by decoding it under the existing 64-megapixel cap, applying the same EXIF transform as import, and recomputing whether the selected spread mode produces one or two pages. Reject stale or altered page mappings even when the file size and SHA-256 index have been updated together.
+- Extend native fixtures to reject a changed spread mode and a truncated photo whose index has been recomputed, then restore and revalidate the exact originals.
+- Decoding is sequential and bounded to one source image at a time; peak memory depends on the accepted image dimensions. Native Windows/Android CI required.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

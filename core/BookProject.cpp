@@ -1383,6 +1383,9 @@ static bool verifyRetainedPhotos(const QString &folder, QStringList &retained, i
         reader.setAutoTransform(true);
         const QSize size = reader.size();
         if (!reader.canRead() || !size.isValid() || qint64(size.width()) * size.height() > 64000000) return false;
+        const QImage decoded=reader.read();
+        if (decoded.isNull() || qint64(decoded.width())*decoded.height()>64000000 ||
+            (spreadSplitColumn(decoded,spreadOrder.toInt())>0 ? 2 : 1)!=pages) return false;
         total += file.size();
         expectedPage += pages;
         verified.append(file.absoluteFilePath());
@@ -1432,6 +1435,9 @@ bool verifyOriginalPhotos(const QString &folder, QStringList &retained, int &map
         reader.setAutoTransform(true);
         const QSize size = reader.size();
         if (!reader.canRead() || !size.isValid() || qint64(size.width()) * size.height() > 64000000) return false;
+        const QImage decoded=reader.read();
+        if (decoded.isNull() || qint64(decoded.width())*decoded.height()>64000000 ||
+            (spreadSplitColumn(decoded,order.toInt())>0 ? 2 : 1)!=pages) return false;
         total += file.size();
         expectedPage += pages;
         verified.append(file.absoluteFilePath());
