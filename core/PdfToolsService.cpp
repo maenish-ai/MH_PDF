@@ -98,20 +98,26 @@ bool publishLocalPdf(const QString &candidate,const QString &output) {
     return input.open(QIODevice::ReadOnly) && destination.open(QIODevice::WriteOnly) &&
         BookArchive::copyExact(input,destination,source.size()) && destination.commit();
 }
-bool verifyPdfPages(QPdfDocument &original,QPdfDocument &candidate) {
-    if (original.pageCount()<1 || original.pageCount()>100000 ||
-        original.pageCount()!=candidate.pageCount()) return false;
-    qint64 characters=0;
-    for (int page=0;page<original.pageCount();++page) {
-        const QSizeF a=original.pagePointSize(page),b=candidate.pagePointSize(page);
+bool verifyPdfPageRange(QPdfDocument &source,int sourceFirst,QPdfDocument &candidate,int candidateFirst,
+                         int count,qint64 &characters) {
+    if (sourceFirst<0 || candidateFirst<0 || count<1 ||
+        sourceFirst>source.pageCount()-count || candidateFirst>candidate.pageCount()-count) return false;
+    for (int offset=0;offset<count;++offset) {
+        const QSizeF a=source.pagePointSize(sourceFirst+offset),b=candidate.pagePointSize(candidateFirst+offset);
         if (!a.isValid() || !b.isValid() || qAbs(a.width()-b.width())>.1 ||
             qAbs(a.height()-b.height())>.1) return false;
-        const QString expected=original.getAllText(page).text().simplified();
-        const QString actual=candidate.getAllText(page).text().simplified();
+        const QString expected=source.getAllText(sourceFirst+offset).text().simplified();
+        const QString actual=candidate.getAllText(candidateFirst+offset).text().simplified();
         characters+=expected.size()+actual.size();
         if (characters>64LL*1024*1024 || expected!=actual) return false;
     }
     return true;
+}
+bool verifyPdfPages(QPdfDocument &original,QPdfDocument &candidate) {
+    if (original.pageCount()<1 || original.pageCount()>100000 ||
+        original.pageCount()!=candidate.pageCount()) return false;
+    qint64 characters=0;
+    return verifyPdfPageRange(original,0,candidate,0,original.pageCount(),characters);
 }
 }
 
@@ -1801,8 +1807,6 @@ bool PdfToolsService::appendBookPdfInternal(const QString &folderPath, const QSt
         }
         project.insert(QStringLiteral("appendedPhotoBatches"),batches);
     }
-    oldPdf.close();
-    newPdf.close();
     QTemporaryDir temporary(QDir(folder).filePath(QStringLiteral(".append-XXXXXX")));
     if (!temporary.isValid()) { fail(QStringLiteral("tools.error.temp")); return false; }
     const QString merged = temporary.filePath(QStringLiteral("combined.pdf"));
@@ -1830,12 +1834,18 @@ bool PdfToolsService::appendBookPdfInternal(const QString &folderPath, const QSt
         }
         fail(QStringLiteral("book.error.append_check"), {checkExit}); return false;
     }
-    {
-        QPdfDocument verified;
-        if (!loadPdf(verified, merged, QString(), &errorKey) || verified.pageCount() != newCount) {
-            fail(QStringLiteral("book.error.append_count")); return false;
-        }
+    QPdfDocument verified;
+    if (!loadPdf(verified, merged, QString(), &errorKey) || verified.pageCount() != newCount) {
+        fail(QStringLiteral("book.error.append_count")); return false;
     }
+    qint64 verifiedCharacters = 0;
+    if (!verifyPdfPageRange(oldPdf,0,verified,0,oldCount,verifiedCharacters) ||
+        !verifyPdfPageRange(newPdf,0,verified,oldCount,newPdf.pageCount(),verifiedCharacters)) {
+        fail(QStringLiteral("tools.error.page_verify")); return false;
+    }
+    verified.close();
+    oldPdf.close();
+    newPdf.close();
     const QString digest = BookProject::sourceDigest(merged);
     if (digest.isEmpty()) { fail(QStringLiteral("book.error.append")); return false; }
     if (m_cancelBook.load()) {

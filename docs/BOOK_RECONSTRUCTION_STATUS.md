@@ -269,6 +269,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Native smoke tampers with an existing append photo, attempts another append, and verifies the source manifest remains unchanged before restoring the fixture.
 - Native Windows/Android CI required.
 
+## Batch 43: verify every page in an appended PDF merge
+
+- Verify the merged candidate against both inputs before publishing the new source version: every original page and every appended page must retain its point dimensions and normalized selectable text in the exact output order. Bound aggregate extracted text to 64 MiB and reject any mismatch.
+- Extend the native append smoke to reopen the committed source and independently compare the original and appended page ranges.
+- This does not prove visual equivalence for scanned/image-only content, metadata, forms, signatures or attachments. Native Windows/Android CI required.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

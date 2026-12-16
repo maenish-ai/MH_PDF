@@ -1784,9 +1784,30 @@ int main(int argc, char *argv[])
         const QJsonObject beforeAppend = BookProject::manifest(folder);
         const int beforeCount = beforeAppend.value(QStringLiteral("pageCount")).toInt();
         const QJsonObject beforePage = BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json")));
+        QPdfDocument sourceBeforeAppend, sourceAddition;
+        if (sourceBeforeAppend.load(retainedSource)!=QPdfDocument::Error::None ||
+            sourceAddition.load(launchArguments.at(2))!=QPdfDocument::Error::None) return EXIT_FAILURE;
         if (!tools.appendBookPdf(folder, launchArguments.at(2))) return EXIT_FAILURE;
         const QJsonObject afterAppend = BookProject::manifest(folder);
         const QString afterSource = BookProject::projectSource(folder,afterAppend);
+        QPdfDocument mergedAppend;
+        if (mergedAppend.load(afterSource)!=QPdfDocument::Error::None ||
+            mergedAppend.pageCount()!=sourceBeforeAppend.pageCount()+sourceAddition.pageCount()) return EXIT_FAILURE;
+        for (int page=0;page<sourceBeforeAppend.pageCount();++page) {
+            const QSizeF beforeSize=sourceBeforeAppend.pagePointSize(page),afterSize=mergedAppend.pagePointSize(page);
+            if (qAbs(beforeSize.width()-afterSize.width())>.1 || qAbs(beforeSize.height()-afterSize.height())>.1 ||
+                sourceBeforeAppend.getAllText(page).text().simplified()!=mergedAppend.getAllText(page).text().simplified())
+                return EXIT_FAILURE;
+        }
+        for (int page=0;page<sourceAddition.pageCount();++page) {
+            const QSizeF beforeSize=sourceAddition.pagePointSize(page),afterSize=mergedAppend.pagePointSize(sourceBeforeAppend.pageCount()+page);
+            if (qAbs(beforeSize.width()-afterSize.width())>.1 || qAbs(beforeSize.height()-afterSize.height())>.1 ||
+                sourceAddition.getAllText(page).text().simplified()!=
+                    mergedAppend.getAllText(sourceBeforeAppend.pageCount()+page).text().simplified()) return EXIT_FAILURE;
+        }
+        mergedAppend.close();
+        sourceAddition.close();
+        sourceBeforeAppend.close();
         if (afterAppend.value(QStringLiteral("pageCount")).toInt() != beforeCount * 2 ||
             afterAppend.value(QStringLiteral("sourceVersion")).toString().isEmpty() ||
             BookProject::sourceDigest(afterSource) != afterAppend.value(QStringLiteral("sha256")).toString() ||
