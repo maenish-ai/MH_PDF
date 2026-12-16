@@ -3180,6 +3180,15 @@ QVariantMap exportReadiness(const QString &folder,int first,int last) {
     const QJsonArray order=exportPageOrder(project);
     if (project.isEmpty() || first<1 || last<first || last>order.size()) return {};
     int missing=0,invalid=0,reviewed=0,blank=0,low=0,staleLayout=0,figurePages=0,processedMissing=0,flagged=0;
+    auto readablePreview=[](const QString &path) {
+        const QFileInfo file(path);
+        if (!file.isFile() || file.isSymLink()) return false;
+        QImageReader reader(path);
+        const QSize size=reader.size();
+        if (!size.isValid() || qint64(size.width())*size.height()>64000000 || !reader.canRead()) return false;
+        reader.setScaledSize(size.scaled(512,512,Qt::KeepAspectRatio));
+        return !reader.read().isNull();
+    };
     QVariantList issues;
     for (int p=first-1;p<last;++p) {
         const int i=order.at(p).toInt();
@@ -3190,7 +3199,7 @@ QVariantMap exportReadiness(const QString &folder,int first,int last) {
         if (!info.exists() && !info.isSymLink()) {
             ++missing; reasons.append(QStringLiteral("missing"));
         } else if (!info.isFile() || info.isSymLink() || !validPageRecord(record,i) ||
-                   !preview.isFile() || preview.isSymLink()) {
+                   !readablePreview(preview.absoluteFilePath())) {
             ++invalid; reasons.append(QStringLiteral("invalid"));
         } else {
             if (record.value(QStringLiteral("reviewed")).toBool()) ++reviewed;
@@ -3218,7 +3227,8 @@ QVariantMap exportReadiness(const QString &folder,int first,int last) {
                 const QString expected=QStringLiteral("^page-%1\\.processed-[a-f0-9-]{36}\\.png$")
                     .arg(i+1,6,10,QLatin1Char('0'));
                 const QFileInfo file(QDir(folder).filePath(processed));
-                if (!QRegularExpression(expected).match(processed).hasMatch() || !file.isFile() || file.isSymLink()) {
+                if (!QRegularExpression(expected).match(processed).hasMatch() ||
+                    !readablePreview(file.absoluteFilePath())) {
                     ++processedMissing; reasons.append(QStringLiteral("processedMissing"));
                 }
             }

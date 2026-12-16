@@ -1787,6 +1787,27 @@ int main(int argc, char *argv[])
             !BookProject::exportReadiness(folder,1,2).isEmpty() ||
             BookProject::readObject(BookProject::pagePath(folder,1,QStringLiteral("json")))!=beforePreflight)
             return EXIT_FAILURE;
+        const QString processedName=QStringLiteral("page-000002.processed-00000000-0000-4000-8000-000000000001.png");
+        const QString processedPath=QDir(folder).filePath(processedName);
+        QJsonObject processedRecord=beforePreflight;
+        processedRecord.insert(QStringLiteral("processedFile"),processedName);
+        if (!QFile::copy(BookProject::pagePath(folder,1,QStringLiteral("png")),processedPath) ||
+            !BookProject::writeObject(BookProject::pagePath(folder,1,QStringLiteral("json")),processedRecord) ||
+            BookProject::exportReadiness(folder,1,1).value(QStringLiteral("processedMissing")).toInt()!=0)
+            return EXIT_FAILURE;
+        QFile processedImage(processedPath);
+        if (!processedImage.open(QIODevice::ReadOnly)) return EXIT_FAILURE;
+        const QByteArray processedBytes=processedImage.readAll();
+        processedImage.close();
+        if (processedBytes.size()<=33 || !processedImage.open(QIODevice::WriteOnly|QIODevice::Truncate) ||
+            processedImage.write(processedBytes.left(33))!=33) return EXIT_FAILURE;
+        processedImage.close();
+        if (BookProject::exportReadiness(folder,1,1).value(QStringLiteral("processedMissing")).toInt()!=1 ||
+            !processedImage.open(QIODevice::WriteOnly|QIODevice::Truncate) ||
+            processedImage.write(processedBytes)!=processedBytes.size()) return EXIT_FAILURE;
+        processedImage.close();
+        if (!BookProject::writeObject(BookProject::pagePath(folder,1,QStringLiteral("json")),beforePreflight) ||
+            !QFile::remove(processedPath)) return EXIT_FAILURE;
         if (!tools.markBookReviewed(folder,1,false)) return EXIT_FAILURE;
         const QString strictPath=QDir(folder).filePath(QStringLiteral("strict-export.txt"));
         const QVariantMap strictOptions{{QStringLiteral("requireReviewed"),true}};

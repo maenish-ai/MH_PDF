@@ -287,6 +287,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Extend native fixtures to reject a changed spread mode and a truncated photo whose index has been recomputed, then restore and revalidate the exact originals.
 - Decoding is sequential and bounded to one source image at a time; peak memory depends on the accepted image dimensions. Native Windows/Android CI required.
 
+## Batch 46: export preflight decodes original and processed previews
+
+- Make export readiness verify actual bounded decoding of both the original page preview and any explicitly selected processed preview, rather than treating a valid filename/header as proof of readable image content.
+- Native smoke creates a correctly named processed preview, truncates its compressed stream while preserving its PNG header, verifies `processedMissing` is reported, then restores the image and page record.
+- The preview is downscaled to at most 512 pixels per side for the preflight check; this is not a visual-quality assessment. Native Windows/Android CI required.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
