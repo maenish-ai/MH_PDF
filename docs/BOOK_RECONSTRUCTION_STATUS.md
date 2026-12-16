@@ -239,66 +239,6 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Replace rename of the validated staged PDF with a streaming QSaveFile publication, verifying SHA-256 before commit and destroying the validating QPdfDocument before publication. Never overwrite an existing version. Existing manifest remains authoritative until the new file is committed.
 - Add native assertions for mismatched digest, unsafe filename, successful verified publication and refusal to overwrite. The precise OS-level cause of rename failure is unconfirmed; native retest required.
 
-## Batch 38: original photo mapping and inventory verification
-
-- Reuse a stricter original-photo verifier for interrupted-import recovery and project audit. Check exact generated filenames, SHA-256, byte lengths, spread settings, contiguous source-page mapping, image dimensions and absence of unexpected directory entries.
-- Report original photo count and the number of source pages covered. Appended PDF-only pages remain valid and need not have photo originals.
-- Native smoke now checks the source-page mapping and rejects a modified original. Windows/Android CI required.
-
-## Batch 39: protect edited page records during explicit re-recognition
-
-- Validate an existing record before every recognition path, including an explicit page re-read. Refuse to overwrite a malformed record or a symlink and provide a protective error.
-- Extend the native smoke fixture to prove the malformed record remains byte-for-byte unchanged when explicit re-recognition is attempted, and that resume restores a missing original preview without changing the saved corrected JSON/text.
-- Native Windows and Android CI required; no runtime result claimed by this commit.
-
-## Batch 40: strict appended-photo archive integrity
-
-- Validate appended photo index spread mode, exact numeric page offsets/counts, and the complete directory inventory. Reject extra files, symlinks, malformed fractional page mappings and invalid spread metadata rather than silently ignoring them.
-- Add native smoke coverage that creates an unindexed file inside a published append batch, verifies project audit rejects it, removes it and verifies the batch becomes valid again.
-- Native Windows/Android CI required.
-
-## Batch 41: detect orphaned appended-photo batches
-
-- Compare every reserved `photos-XXXXXX` project directory against the batch IDs in the manifest. An unindexed directory is reported as invalid instead of being silently omitted from audit and backup.
-- Preserve the distinction between temporary hidden staging folders and published batch names. Native smoke creates and removes a synthetic orphan and verifies audit rejects and then accepts the project.
-- Native Windows/Android CI required.
-
-## Batch 42: append preflight protects retained photo evidence
-
-- Before merging a new PDF/photo batch, verify all previously indexed appended-photo batches and any retained original-photo collection. Reject corrupted hashes, invalid page mappings, orphaned directories and unexpected batch files before publishing a new source version.
-- Native smoke tampers with an existing append photo, attempts another append, and verifies the source manifest remains unchanged before restoring the fixture.
-- Native Windows/Android CI required.
-
-## Batch 43: verify every page in an appended PDF merge
-
-- Verify the merged candidate against both inputs before publishing the new source version: every original page and every appended page must retain its point dimensions and normalized selectable text in the exact output order. Bound aggregate extracted text to 64 MiB and reject any mismatch.
-- Extend the native append smoke to reopen the committed source and independently compare the original and appended page ranges.
-- This does not prove visual equivalence for scanned/image-only content, metadata, forms, signatures or attachments. Native Windows/Android CI required.
-
-## Batch 44: detect truncated preview image streams
-
-- Strengthen the native read-only project audit from header-only image checks to bounded preview decoding (maximum 512 pixels per side) for original and processed page previews. A valid PNG header with a truncated compressed stream is now invalid.
-- Extend the native fixture to truncate a real preview while retaining its header, assert the audit detects it, restore the exact bytes and assert the project passes again.
-- This checks decoder readability, not visual quality or OCR accuracy. Native Windows/Android CI required.
-
-## Batch 45: decode retained originals and verify recorded spread mapping
-
-- Verify each retained original photo by decoding it under the existing 64-megapixel cap, applying the same EXIF transform as import, and recomputing whether the selected spread mode produces one or two pages. Reject stale or altered page mappings even when the file size and SHA-256 index have been updated together.
-- Extend native fixtures to reject a changed spread mode and a truncated photo whose index has been recomputed, then restore and revalidate the exact originals.
-- Decoding is sequential and bounded to one source image at a time; peak memory depends on the accepted image dimensions. Native Windows/Android CI required.
-
-## Batch 46: export preflight decodes original and processed previews
-
-- Make export readiness verify actual bounded decoding of both the original page preview and any explicitly selected processed preview, rather than treating a valid filename/header as proof of readable image content.
-- Native smoke creates a correctly named processed preview, truncates its compressed stream while preserving its PNG header, verifies `processedMissing` is reported, then restores the image and page record.
-- The preview is downscaled to at most 512 pixels per side for the preflight check; this is not a visual-quality assessment. Native Windows/Android CI required.
-
-## Batch 47: report appended photo coverage in the integrity audit
-
-- Add a validated summary of appended photo batch count, retained original-photo count and source pages covered to the project audit result. Show the coverage in Arabic and English instead of a generic verified label.
-- Native smoke checks that one appended image reports one batch, one original and the exact page coverage; invalid batches do not produce trusted counts.
-- This is inventory coverage, not OCR quality or completeness of the whole book. Native Windows/Android CI required.
-
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.
@@ -690,3 +630,63 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Add bounded independent archive/XML checks of DOCX, ODT and EPUB, required parts, editable text and table cells; one synthetic unit test passed. This is not full format conformance or Office/reader interoperability certification.
 
 - Add combined limited local acceptance report integrating source/project checks, reference OCR coverage and accuracy, editable package checks, optional backup and 200-page benchmark evidence. All seven active new diagnostic unit tests passed locally; no final GOAL completion, Windows/Android runtime, real-book performance, or export text-equivalence claim.
+
+## Batch 59: original photo mapping and inventory verification
+
+- Reuse a stricter original-photo verifier for interrupted-import recovery and project audit. Check exact generated filenames, SHA-256, byte lengths, spread settings, contiguous source-page mapping, image dimensions and absence of unexpected directory entries.
+- Report original photo count and the number of source pages covered. Appended PDF-only pages remain valid and need not have photo originals.
+- Native smoke now checks the source-page mapping and rejects a modified original. Windows/Android CI required.
+
+## Batch 60: protect edited page records during explicit re-recognition
+
+- Validate an existing record before every recognition path, including an explicit page re-read. Refuse to overwrite a malformed record or a symlink and provide a protective error.
+- Extend the native smoke fixture to prove the malformed record remains byte-for-byte unchanged when explicit re-recognition is attempted, and that resume restores a missing original preview without changing the saved corrected JSON/text.
+- Native Windows and Android CI required; no runtime result claimed by this commit.
+
+## Batch 61: strict appended-photo archive integrity
+
+- Validate appended photo index spread mode, exact numeric page offsets/counts, and the complete directory inventory. Reject extra files, symlinks, malformed fractional page mappings and invalid spread metadata rather than silently ignoring them.
+- Add native smoke coverage that creates an unindexed file inside a published append batch, verifies project audit rejects it, removes it and verifies the batch becomes valid again.
+- Native Windows/Android CI required.
+
+## Batch 62: detect orphaned appended-photo batches
+
+- Compare every reserved `photos-XXXXXX` project directory against the batch IDs in the manifest. An unindexed directory is reported as invalid instead of being silently omitted from audit and backup.
+- Preserve the distinction between temporary hidden staging folders and published batch names. Native smoke creates and removes a synthetic orphan and verifies audit rejects and then accepts the project.
+- Native Windows/Android CI required.
+
+## Batch 63: append preflight protects retained photo evidence
+
+- Before merging a new PDF/photo batch, verify all previously indexed appended-photo batches and any retained original-photo collection. Reject corrupted hashes, invalid page mappings, orphaned directories and unexpected batch files before publishing a new source version.
+- Native smoke tampers with an existing append photo, attempts another append, and verifies the source manifest remains unchanged before restoring the fixture.
+- Native Windows/Android CI required.
+
+## Batch 64: verify every page in an appended PDF merge
+
+- Verify the merged candidate against both inputs before publishing the new source version: every original page and every appended page must retain its point dimensions and normalized selectable text in the exact output order. Bound aggregate extracted text to 64 MiB and reject any mismatch.
+- Extend the native append smoke to reopen the committed source and independently compare the original and appended page ranges.
+- This does not prove visual equivalence for scanned/image-only content, metadata, forms, signatures or attachments. Native Windows/Android CI required.
+
+## Batch 65: detect truncated preview image streams
+
+- Strengthen the native read-only project audit from header-only image checks to bounded preview decoding (maximum 512 pixels per side) for original and processed page previews. A valid PNG header with a truncated compressed stream is now invalid.
+- Extend the native fixture to truncate a real preview while retaining its header, assert the audit detects it, restore the exact bytes and assert the project passes again.
+- This checks decoder readability, not visual quality or OCR accuracy. Native Windows/Android CI required.
+
+## Batch 66: decode retained originals and verify recorded spread mapping
+
+- Verify each retained original photo by decoding it under the existing 64-megapixel cap, applying the same EXIF transform as import, and recomputing whether the selected spread mode produces one or two pages. Reject stale or altered page mappings even when the file size and SHA-256 index have been updated together.
+- Extend native fixtures to reject a changed spread mode and a truncated photo whose index has been recomputed, then restore and revalidate the exact originals.
+- Decoding is sequential and bounded to one source image at a time; peak memory depends on the accepted image dimensions. Native Windows/Android CI required.
+
+## Batch 67: export preflight decodes original and processed previews
+
+- Make export readiness verify actual bounded decoding of both the original page preview and any explicitly selected processed preview, rather than treating a valid filename/header as proof of readable image content.
+- Native smoke creates a correctly named processed preview, truncates its compressed stream while preserving its PNG header, verifies `processedMissing` is reported, then restores the image and page record.
+- The preview is downscaled to at most 512 pixels per side for the preflight check; this is not a visual-quality assessment. Native Windows/Android CI required.
+
+## Batch 68: report appended photo coverage in the integrity audit
+
+- Add a validated summary of appended photo batch count, retained original-photo count and source pages covered to the project audit result. Show the coverage in Arabic and English instead of a generic verified label.
+- Native smoke checks that one appended image reports one batch, one original and the exact page coverage; invalid batches do not produce trusted counts.
+- This is inventory coverage, not OCR quality or completeness of the whole book. Native Windows/Android CI required.
