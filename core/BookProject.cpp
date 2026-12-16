@@ -2222,7 +2222,13 @@ QVariantMap auditProject(const QString &folder) {
         if (!file.isFile() || file.isSymLink()) return false;
         QImageReader reader(path);
         const QSize size = reader.size();
-        return size.isValid() && qint64(size.width()) * size.height() <= 64000000 && reader.canRead();
+        if (!size.isValid() || qint64(size.width()) * size.height() > 64000000 || !reader.canRead())
+            return false;
+        // A valid header is not proof that the compressed image stream is
+        // complete. Decode a bounded preview to catch truncated/corrupt data.
+        reader.setScaledSize(size.scaled(512,512,Qt::KeepAspectRatio));
+        const QImage decoded=reader.read();
+        return !decoded.isNull() && !decoded.size().isEmpty();
     };
     for (int index = 0; index < count; ++index) {
         const QString recordPath = pagePath(folder,index,QStringLiteral("json"));

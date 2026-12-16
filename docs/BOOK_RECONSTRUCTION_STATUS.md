@@ -275,6 +275,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Extend the native append smoke to reopen the committed source and independently compare the original and appended page ranges.
 - This does not prove visual equivalence for scanned/image-only content, metadata, forms, signatures or attachments. Native Windows/Android CI required.
 
+## Batch 44: detect truncated preview image streams
+
+- Strengthen the native read-only project audit from header-only image checks to bounded preview decoding (maximum 512 pixels per side) for original and processed page previews. A valid PNG header with a truncated compressed stream is now invalid.
+- Extend the native fixture to truncate a real preview while retaining its header, assert the audit detects it, restore the exact bytes and assert the project passes again.
+- This checks decoder readability, not visual quality or OCR accuracy. Native Windows/Android CI required.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

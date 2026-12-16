@@ -1013,6 +1013,19 @@ int main(int argc, char *argv[])
             BookProject::auditProject(cropProject).value(QStringLiteral("invalid")).toInt()!=1 ||
             !BookProject::writeObject(auditRecordPath,savedAuditRecord)) return EXIT_FAILURE;
         if (!BookProject::auditProject(cropProject).value(QStringLiteral("outputOrderValid")).toBool()) return EXIT_FAILURE;
+        const QString auditPreviewPath=BookProject::pagePath(cropProject,1,QStringLiteral("png"));
+        QFile auditPreview(auditPreviewPath);
+        if (!auditPreview.open(QIODevice::ReadOnly)) return EXIT_FAILURE;
+        const QByteArray validPreviewBytes=auditPreview.readAll();
+        auditPreview.close();
+        if (validPreviewBytes.size()<40 || !auditPreview.open(QIODevice::WriteOnly|QIODevice::Truncate) ||
+            auditPreview.write(validPreviewBytes.left(24))!=24) return EXIT_FAILURE;
+        auditPreview.close();
+        if (BookProject::auditProject(cropProject).value(QStringLiteral("invalid")).toInt()!=1 ||
+            !auditPreview.open(QIODevice::WriteOnly|QIODevice::Truncate) ||
+            auditPreview.write(validPreviewBytes)!=validPreviewBytes.size()) return EXIT_FAILURE;
+        auditPreview.close();
+        if (BookProject::auditProject(cropProject).value(QStringLiteral("invalid")).toInt()!=0) return EXIT_FAILURE;
         if (!tools.saveBookPage(cropProject,1,QStringLiteral("Keep this corrected text"))) return EXIT_FAILURE;
         const QJsonObject correctedRecord=BookProject::readObject(auditRecordPath);
         const QString absentPreview=BookProject::pagePath(cropProject,1,QStringLiteral("png"));
