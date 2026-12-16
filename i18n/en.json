@@ -878,7 +878,7 @@
   "book.audit_note": "Read-only check of the source checksum, saved page records and preview image headers. It does not verify recognition accuracy or repair files.",
   "book.audit_source_ok": "Source checksum matches.",
   "book.audit_source_bad": "Source missing or checksum mismatch.",
-  "book.audit_originals_ok": "Retained original photo checksums match.",
+  "book.audit_originals_ok": "Verified original photos: %1, covering %2 source pages.",
   "book.audit_originals_bad": "Retained originals or their index are missing, invalid or changed.",
   "book.audit_counts": "Valid saved pages: %1 of %2. Not recognized: %3. Invalid: %4.",
   "book.audit_limit": "First 500 affected pages shown.",

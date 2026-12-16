@@ -2541,7 +2541,8 @@ ApplicationWindow {
             Label { text: tx(bookAuditDlg.auditResults.sourceValid ? "book.audit_source_ok" : "book.audit_source_bad"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Label {
                 visible: !!bookAuditDlg.auditResults.originalsExpected
-                text: tx(bookAuditDlg.auditResults.originalsValid ? "book.audit_originals_ok" : "book.audit_originals_bad")
+                text: tx(bookAuditDlg.auditResults.originalsValid ? "book.audit_originals_ok" : "book.audit_originals_bad",
+                    [bookAuditDlg.auditResults.originalPhotoCount || 0, bookAuditDlg.auditResults.mappedOriginalPages || 0])
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }

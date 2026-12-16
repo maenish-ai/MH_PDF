@@ -1386,10 +1386,61 @@ static bool verifyRetainedPhotos(const QString &folder, QStringList &retained, i
     if (pageCount) *pageCount = expectedPage;
     return !retained.isEmpty();
 }
+bool verifyOriginalPhotos(const QString &folder, QStringList &retained, int &mappedPages) {
+    retained.clear();
+    mappedPages = 0;
+    const QFileInfo directory(QDir(folder).filePath(QStringLiteral("originals")));
+    if (!directory.isDir() || directory.isSymLink()) return false;
+    const QDir originals(directory.absoluteFilePath());
+    const QJsonObject index = readObject(originals.filePath(QStringLiteral("index.json")));
+    const QJsonArray photos = index.value(QStringLiteral("photos")).toArray();
+    const QJsonValue order = index.value(QStringLiteral("spreadOrder"));
+    if (index.value(QStringLiteral("schema")).toInt() != 1 || photos.isEmpty() ||
+        photos.size() > 10000 || !order.isDouble() || order.toDouble() != order.toInt() ||
+        order.toInt() < 0 || order.toInt() > 4) return false;
+    qint64 total = 0;
+    int expectedPage = 0;
+    QStringList verified;
+    for (qsizetype i = 0; i < photos.size(); ++i) {
+        const QJsonObject photo = photos.at(i).toObject();
+        const QString name = photo.value(QStringLiteral("file")).toString();
+        const QString prefix = QStringLiteral("photo-%1.").arg(i + 1, 6, 10, QLatin1Char('0'));
+        const QString suffix = name.mid(prefix.size());
+        const QFileInfo file(originals.filePath(name));
+        const int pages = photo.value(QStringLiteral("pages")).toInt();
+        const QString digest = photo.value(QStringLiteral("sha256")).toString();
+        if (!name.startsWith(prefix) ||
+            !QRegularExpression(QStringLiteral("^[a-z0-9]{1,8}$")).match(suffix).hasMatch() ||
+            !file.isFile() || file.isSymLink() || file.size() <= 0 ||
+            file.size() > 256LL * 1024 * 1024 || file.size() > 4LL * 1024 * 1024 * 1024 - total ||
+            photo.value(QStringLiteral("bytes")).toDouble() != double(file.size()) ||
+            !photo.value(QStringLiteral("firstPage")).isDouble() ||
+            photo.value(QStringLiteral("firstPage")).toDouble() != expectedPage ||
+            !photo.value(QStringLiteral("pages")).isDouble() ||
+            photo.value(QStringLiteral("pages")).toDouble() != pages ||
+            (pages != 1 && pages != 2) || (order.toInt() == 0 && pages != 1) ||
+            !QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(digest).hasMatch() ||
+            sourceDigest(file.absoluteFilePath()) != digest) return false;
+        QImageReader reader(file.absoluteFilePath());
+        reader.setAutoTransform(true);
+        const QSize size = reader.size();
+        if (!reader.canRead() || !size.isValid() || qint64(size.width()) * size.height() > 64000000) return false;
+        total += file.size();
+        expectedPage += pages;
+        verified.append(file.absoluteFilePath());
+    }
+    const QStringList contents = originals.entryList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    if (contents.size() != verified.size() + 1 || !contents.contains(QStringLiteral("index.json"))) return false;
+    mappedPages = expectedPage;
+    retained = verified;
+    return !retained.isEmpty();
+}
 bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &settings) {
     retained.clear();
     settings = pendingPhotoImport(folder);
-    return !settings.isEmpty() && verifyRetainedPhotos(folder, retained);
+    if (settings.isEmpty()) return false;
+    int mappedPages = 0;
+    return verifyOriginalPhotos(folder, retained, mappedPages);
 }
 bool verifyAppendedPhotoBatches(const QString &folder, const QJsonObject &project) {
     if (!project.contains(QStringLiteral("appendedPhotoBatches"))) return true;
@@ -2139,7 +2190,9 @@ QVariantMap auditProject(const QString &folder) {
         project.contains(QStringLiteral("photoIndexSha256")) || originalDir.exists() || originalDir.isSymLink();
     const QString indexDigest = project.value(QStringLiteral("photoIndexSha256")).toString();
     QStringList verifiedPhotos;
-    const bool originalsValid = originalsExpected && verifyRetainedPhotos(folder, verifiedPhotos) &&
+    int mappedOriginalPages = 0;
+    const bool originalsValid = originalsExpected && verifyOriginalPhotos(folder, verifiedPhotos, mappedOriginalPages) &&
+        mappedOriginalPages <= count &&
         (!project.contains(QStringLiteral("photoIndexSha256")) ||
          (QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(indexDigest).hasMatch() &&
           sourceDigest(QDir(originalDir.absoluteFilePath()).filePath(QStringLiteral("index.json"))) == indexDigest));
@@ -2205,6 +2258,8 @@ QVariantMap auditProject(const QString &folder) {
     }
     return {{QStringLiteral("sourceValid"),sourceValid},{QStringLiteral("total"),count},
         {QStringLiteral("originalsExpected"),originalsExpected},{QStringLiteral("originalsValid"),originalsValid},
+        {QStringLiteral("originalPhotoCount"),originalsValid ? verifiedPhotos.size() : 0},
+        {QStringLiteral("mappedOriginalPages"),originalsValid ? mappedOriginalPages : 0},
         {QStringLiteral("appendedPhotosExpected"),project.contains(QStringLiteral("appendedPhotoBatches"))},
         {QStringLiteral("appendedPhotosValid"),verifyAppendedPhotoBatches(folder,project)},
         {QStringLiteral("outputOrderValid"),!exportPageOrder(project).isEmpty()},
