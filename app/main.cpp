@@ -1892,7 +1892,11 @@ int main(int argc, char *argv[])
             BookProject::manifest(folder) != beforePhotoAppend ||
             !tools.appendBookImages(folder,{BookProject::pagePath(folder,0,QStringLiteral("png"))})) return EXIT_FAILURE;
         const QJsonObject afterPhotoAppend = BookProject::manifest(folder);
-        if (afterPhotoAppend.value(QStringLiteral("pageCount")).toInt() != beforePhotoCount+1 ||
+        const QVariantMap photoAudit=BookProject::auditProject(folder);
+        if (photoAudit.value(QStringLiteral("appendedBatchCount")).toInt()!=1 ||
+            photoAudit.value(QStringLiteral("appendedPhotoCount")).toInt()!=1 ||
+            photoAudit.value(QStringLiteral("appendedPhotoPages")).toInt()!=1 ||
+            afterPhotoAppend.value(QStringLiteral("pageCount")).toInt() != beforePhotoCount+1 ||
             BookProject::page(folder,beforePhotoCount).isEmpty() ||
             BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json"))) != savedFirstPage ||
             BookProject::sourceDigest(BookProject::projectSource(folder,afterPhotoAppend)) != afterPhotoAppend.value(QStringLiteral("sha256")).toString() ||

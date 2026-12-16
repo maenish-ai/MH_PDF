@@ -2217,6 +2217,19 @@ QVariantMap auditProject(const QString &folder) {
         (!project.contains(QStringLiteral("photoIndexSha256")) ||
          (QRegularExpression(QStringLiteral("^[a-f0-9]{64}$")).match(indexDigest).hasMatch() &&
           sourceDigest(QDir(originalDir.absoluteFilePath()).filePath(QStringLiteral("index.json"))) == indexDigest));
+    const QJsonArray appendedBatches=project.value(QStringLiteral("appendedPhotoBatches")).toArray();
+    int appendedPhotoCount=0,appendedPhotoPages=0;
+    const bool appendedPhotosValid=verifyAppendedPhotoBatches(folder,project);
+    if (appendedPhotosValid) {
+        for (const QJsonValue &value:appendedBatches) {
+            const QJsonObject batch=value.toObject();
+            const QString name=batch.value(QStringLiteral("folder")).toString();
+            const QJsonArray photos=readObject(QDir(QDir(folder).filePath(name)).filePath(QStringLiteral("originals/index.json")))
+                .value(QStringLiteral("photos")).toArray();
+            appendedPhotoCount+=photos.size();
+            appendedPhotoPages+=batch.value(QStringLiteral("pageCount")).toInt();
+        }
+    }
     int missing = 0, invalid = 0, recognized = 0;
     QVariantList issues;
     auto addIssue = [&issues](int index, const QString &reason) {
@@ -2288,7 +2301,10 @@ QVariantMap auditProject(const QString &folder) {
         {QStringLiteral("originalPhotoCount"),originalsValid ? verifiedPhotos.size() : 0},
         {QStringLiteral("mappedOriginalPages"),originalsValid ? mappedOriginalPages : 0},
         {QStringLiteral("appendedPhotosExpected"),project.contains(QStringLiteral("appendedPhotoBatches"))},
-        {QStringLiteral("appendedPhotosValid"),verifyAppendedPhotoBatches(folder,project)},
+        {QStringLiteral("appendedPhotosValid"),appendedPhotosValid},
+        {QStringLiteral("appendedBatchCount"),appendedPhotosValid ? appendedBatches.size() : 0},
+        {QStringLiteral("appendedPhotoCount"),appendedPhotoCount},
+        {QStringLiteral("appendedPhotoPages"),appendedPhotoPages},
         {QStringLiteral("outputOrderValid"),!exportPageOrder(project).isEmpty()},
         {QStringLiteral("recognized"),recognized},{QStringLiteral("missing"),missing},
         {QStringLiteral("invalid"),invalid},{QStringLiteral("issues"),issues},

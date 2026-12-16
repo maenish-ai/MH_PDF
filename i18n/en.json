@@ -768,7 +768,7 @@
   "book.append_images": "Append photos",
   "book.append_images_note": "New photos use the existing project's OCR and cleanup settings. The original photo files are copied into the project and checked by its integrity audit.",
   "book.error.append_images": "Could not prepare the selected photos. The existing project is unchanged.",
-  "book.audit_appended_ok": "Appended original photo batches: verified",
+  "book.audit_appended_ok": "Appended photo batches verified: %1 batches, %2 original photos, covering %3 pages.",
   "book.audit_appended_bad": "Appended original photo batches: missing or invalid",
   "book.advanced_style": "Advanced paragraph formatting",
   "book.style_direction": "Writing direction",

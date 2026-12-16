@@ -293,6 +293,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Native smoke creates a correctly named processed preview, truncates its compressed stream while preserving its PNG header, verifies `processedMissing` is reported, then restores the image and page record.
 - The preview is downscaled to at most 512 pixels per side for the preflight check; this is not a visual-quality assessment. Native Windows/Android CI required.
 
+## Batch 47: report appended photo coverage in the integrity audit
+
+- Add a validated summary of appended photo batch count, retained original-photo count and source pages covered to the project audit result. Show the coverage in Arabic and English instead of a generic verified label.
+- Native smoke checks that one appended image reports one batch, one original and the exact page coverage; invalid batches do not produce trusted counts.
+- This is inventory coverage, not OCR quality or completeness of the whole book. Native Windows/Android CI required.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

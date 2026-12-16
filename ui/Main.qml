@@ -2548,7 +2548,10 @@ ApplicationWindow {
             }
             Label {
                 visible: !!bookAuditDlg.auditResults.appendedPhotosExpected
-                text: tx(bookAuditDlg.auditResults.appendedPhotosValid ? "book.audit_appended_ok" : "book.audit_appended_bad")
+                text: tx(bookAuditDlg.auditResults.appendedPhotosValid ? "book.audit_appended_ok" : "book.audit_appended_bad",
+                    [bookAuditDlg.auditResults.appendedBatchCount || 0,
+                     bookAuditDlg.auditResults.appendedPhotoCount || 0,
+                     bookAuditDlg.auditResults.appendedPhotoPages || 0])
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
