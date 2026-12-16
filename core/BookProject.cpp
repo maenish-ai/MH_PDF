@@ -1450,7 +1450,15 @@ bool recoverPhotos(const QString &folder, QStringList &retained, QVariantMap &se
     return verifyOriginalPhotos(folder, retained, mappedPages);
 }
 bool verifyAppendedPhotoBatches(const QString &folder, const QJsonObject &project) {
-    if (!project.contains(QStringLiteral("appendedPhotoBatches"))) return true;
+    const QDir root(folder);
+    const auto hasUnindexedBatch = [&root](const QSet<QString> &indexed) {
+        static const QRegularExpression pattern(QStringLiteral("^photos-[A-Za-z0-9]{6}$"));
+        const QStringList directories = root.entryList(QDir::Dirs | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+        for (const QString &name : directories)
+            if (pattern.match(name).hasMatch() && !indexed.contains(name.toCaseFolded())) return true;
+        return false;
+    };
+    if (!project.contains(QStringLiteral("appendedPhotoBatches"))) return !hasUnindexedBatch({});
     const QJsonValue raw = project.value(QStringLiteral("appendedPhotoBatches"));
     if (!raw.isArray() || raw.toArray().size() > 10000 || QFileInfo(folder).isSymLink()) return false;
     QSet<QString> names;
@@ -1478,7 +1486,7 @@ bool verifyAppendedPhotoBatches(const QString &folder, const QJsonObject &projec
         names.insert(name.toCaseFolded());
         previousEnd = first + pages;
     }
-    return true;
+    return !hasUnindexedBatch(names);
 }
 QString projectSource(const QString &folder, const QJsonObject &project) {
     if (project.contains(QStringLiteral("sourceVersion"))) {

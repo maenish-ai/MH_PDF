@@ -257,6 +257,12 @@ Multiple files, numeric filename order, EXIF orientation, one-image-at-a-time de
 - Add native smoke coverage that creates an unindexed file inside a published append batch, verifies project audit rejects it, removes it and verifies the batch becomes valid again.
 - Native Windows/Android CI required.
 
+## Batch 41: detect orphaned appended-photo batches
+
+- Compare every reserved `photos-XXXXXX` project directory against the batch IDs in the manifest. An unindexed directory is reported as invalid instead of being silently omitted from audit and backup.
+- Preserve the distinction between temporary hidden staging folders and published batch names. Native smoke creates and removes a synthetic orphan and verifies audit rejects and then accepts the project.
+- Native Windows/Android CI required.
+
 ## Not implemented yet
 
 Automatic batch geometry, curved-page dewarping and automatic gutter detection, camera/scanner imports, ZIP manual reorder and perceptual duplicates, advanced layout/illustration preservation, complex and borderless tables, advanced language models, full rich formatting, structural PDF editing, Android OCR packaging and remaining acceptance gates in GOAL.md.

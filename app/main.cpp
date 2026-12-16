@@ -1840,6 +1840,11 @@ int main(int argc, char *argv[])
             BookProject::auditProject(folder).value(QStringLiteral("appendedPhotosValid")).toBool() ||
             !QFile::remove(unexpectedBatchFile) ||
             !BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend)) return EXIT_FAILURE;
+        const QString orphanBatch=QDir(folder).filePath(QStringLiteral("photos-ZZZ999"));
+        if (QFileInfo::exists(orphanBatch) || !QDir(folder).mkdir(QStringLiteral("photos-ZZZ999")) ||
+            BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend) ||
+            !QDir().rmdir(orphanBatch) ||
+            !BookProject::verifyAppendedPhotoBatches(folder,afterPhotoAppend)) return EXIT_FAILURE;
         checkpoint(QStringLiteral("BOOK_SMOKE_APPEND_ZIP"));
         // The earlier raster export is a valid ZIP; append it to the existing project.
         const QJsonObject zipBefore=BookProject::manifest(folder);
