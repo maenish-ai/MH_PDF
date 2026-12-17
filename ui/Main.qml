@@ -81,7 +81,13 @@ ApplicationWindow {
     property string passwordPath: ""
     property var compareResults: []
     property string toolReport: ""
-    property string pendingImagePath: ""
+    property var pendingImagePaths: []
+    property string bookProgressText: ""
+    property real bookProgressFraction: 0
+    property string bookTimingText: ""
+    property var bookInputImages: []
+    property string bookInputArchive: ""
+    property string bookInputMode: "pdf"
     property var providersState: pdfTools.providers
     property bool showSidebar: true
     property var documentProperties: ({})
@@ -347,6 +353,10 @@ ApplicationWindow {
     }
 
     onClosing: function(close) {
+        if (bookLayoutDlg.visible || (bookEditorDlg.visible && !bookEditorDlg.savePage())) {
+            close.accepted = false
+            return
+        }
         if (pdfTools.busy) {
             close.accepted = false
             showToast("status.wait_operation", [])
@@ -395,6 +405,72 @@ ApplicationWindow {
         function onProvidersChanged() { providersState = pdfTools.providers }
         function onCompareReady(results) { compareResults = results; compareResultDlg.open() }
         function onReportReady(report) { toolReport = report; reportDlg.open() }
+        function onBookProgress(completed, total) { }
+        function onBookTiming(completed, total, elapsedMs, remainingMs) {
+            bookProgressText = tx("book.progress", [completed, total])
+            bookProgressFraction = total > 0 ? completed / total : 0
+            var elapsed = Math.ceil(elapsedMs / 1000)
+            bookTimingText = remainingMs < 0 ? tx("book.elapsed_only", [elapsed]) :
+                tx("book.elapsed_remaining", [elapsed, Math.ceil(remainingMs / 1000)])
+        }
+        function onBusyChanged() {
+            if ((pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup") && pdfTools.busy) {
+                bookProgressText = ""
+                bookProgressFraction = 0
+                bookTimingText = ""
+            }
+        }
+        function onBookRegionReady(folder, page, text) {
+            if (folder !== bookEditorDlg.folder || page !== bookEditorDlg.index) return
+            bookRegionResult.text = text
+            bookRegionResultDlg.open()
+        }
+        function onBookReplacementPreviewReady(results) {
+            bookReplaceDlg.preview = results
+        }
+        function onBookSearchReady(results) {
+            bookSearchDlg.searchResults = results
+            bookSearchDlg.open()
+        }
+        function onBookExportReadinessReady(results) {
+            bookExportCheckDlg.exportCheckResults=results
+            bookExportCheckDlg.open()
+        }
+        function onBookBackupProgress(completed,total) {
+            bookProgressText=tx("book.backup_progress",[completed,total])
+            bookProgressFraction=total>0?completed/total:0
+        }
+        function onBookBackupReady(results) {
+            bookBackupResultDlg.backupReport=results
+            bookBackupResultDlg.open()
+        }
+        function onBookAuditReady(results) {
+            bookAuditDlg.auditResults = results
+            bookAuditDlg.open()
+        }
+        function onBookPageOverviewReady(result) {
+            bookOverviewDlg.overviewResults = result
+        }
+        function onBookMarginCandidatesReady(result) { bookMarginsDlg.marginResults = result }
+        function onBookReviewReady(pages) {
+            bookReviewDlg.pages = pages
+            bookReviewDlg.open()
+        }
+        function onBookImagesReady(images) {
+            bookOrderDlg.selected = 0
+            bookOrderDlg.proceed = false
+            bookOrderDlg.images = images
+            bookOrderDlg.originalImages = images.slice()
+            bookOrderDlg.history = []
+            bookOrderDlg.open()
+        }
+        function onBookReady(folder, total) {
+            var previousIndex = bookEditorDlg.folder === folder ? bookEditorDlg.index : 0
+            bookEditorDlg.folder = folder
+            bookEditorDlg.total = total
+            bookEditorDlg.loadPage(Math.min(previousIndex, total - 1))
+            bookEditorDlg.open()
+        }
     }
 
     Connections {
@@ -418,7 +494,7 @@ ApplicationWindow {
         Rectangle {
             anchors.centerIn: parent
             width: 300
-            height: 110
+            height: (pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "ocr") ? 175 : pdfTools.currentOperation === "pageSelection" ? 145 : 110
             radius: 14
             color: panelColor
             border.color: borderColor
@@ -431,6 +507,11 @@ ApplicationWindow {
                     Label { text: tx("status.processing"); font.bold: true; color: textColor }
                     Label { text: pdfTools.currentOperation; color: mutedColor; Layout.maximumWidth: 210; elide: Text.ElideRight }
                     Label { text: tx("status.ui_responsive"); color: mutedColor; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.maximumWidth: 210 }
+                    Label { text: bookProgressText; visible: pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "ocr" }
+                    ProgressBar { from: 0; to: 1; value: bookProgressFraction; Layout.fillWidth: true; visible: pdfTools.currentOperation === "bookOcr" || pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "ocr" }
+                    Label { text: bookTimingText; visible: pdfTools.currentOperation === "bookOcr"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Button { text: tx("book.pause"); visible: pdfTools.currentOperation === "bookOcr"; onClicked: pdfTools.cancelBookOcr() }
+                    Button { text: tx("dialog.cancel"); visible: pdfTools.currentOperation === "bookBackup" || pdfTools.currentOperation === "pageSelection" || pdfTools.currentOperation === "ocr"; onClicked: pdfTools.cancelBookOcr() }
                 }
             }
         }
@@ -538,6 +619,10 @@ ApplicationWindow {
         nameFilters: [tx("file.pdf_filter")]
         defaultSuffix: "pdf"
         onAccepted: {
+            if (pdfDocument.modified) {
+                showToast("tools.saved_source_required",[])
+                return
+            }
             if (operation === "optimize")
                 pdfTools.startOptimizePdf(pdfDocument.filePath, selectedFile)
             else if (operation === "linearize")
@@ -547,7 +632,7 @@ ApplicationWindow {
             else if (operation === "safeFlatten")
                 pdfTools.startSafeFlattenPdf(pdfDocument.filePath, selectedFile, 150)
             else if (operation === "ocr")
-                pdfTools.startOcrToSearchablePdf(pdfDocument.filePath, selectedFile, ocrDlg.languages, ocrDpi.value)
+                pdfTools.startOcrToSearchablePdf(pdfDocument.filePath, selectedFile, ocrDlg.languages, ocrDpi.value, "", ocrPreserveText.checked)
             else if (operation === "decrypt")
                 pdfTools.startDecryptPdf(pdfDocument.filePath, selectedFile, decryptPassword.text)
         }
@@ -562,7 +647,10 @@ ApplicationWindow {
     FolderDialog {
         id: splitFolderDlg
         title: tx("file.choose_folder")
-        onAccepted: pdfTools.startSplitPdf(pdfDocument.filePath, selectedFolder, splitPages.value)
+        onAccepted: {
+            if (pdfDocument.modified) showToast("tools.saved_source_required",[])
+            else pdfTools.startSplitPdf(pdfDocument.filePath, selectedFolder, splitPages.value)
+        }
     }
 
     FileDialog {
@@ -593,9 +681,13 @@ ApplicationWindow {
     FileDialog {
         id: imageToPdfInputDlg
         title: tx("file.image_to_pdf")
+        fileMode: FileDialog.OpenFiles
         nameFilters: [tx("file.image_filter")]
         onAccepted: {
-            pendingImagePath = selectedFile
+            var paths = []
+            for (var i = 0; i < selectedFiles.length; ++i)
+                paths.push(selectedFiles[i].toString())
+            pendingImagePaths = paths
             imageToPdfOutputDlg.open()
         }
     }
@@ -606,7 +698,11 @@ ApplicationWindow {
         fileMode: FileDialog.SaveFile
         nameFilters: [tx("file.pdf_filter")]
         defaultSuffix: "pdf"
-        onAccepted: pdfTools.startImageToPdf(pendingImagePath, selectedFile)
+        onAccepted: {
+            pdfTools.startImagesToPdf(pendingImagePaths, selectedFile)
+            pendingImagePaths = []
+        }
+        onRejected: pendingImagePaths = []
     }
 
     FileDialog {
@@ -969,13 +1065,15 @@ ApplicationWindow {
                 Label { text: tx("dialog.dpi") }
                 SpinBox { id: ocrDpi; from: 100; to: 300; value: 150 }
             }
+            CheckBox { id:ocrPreserveText; text:tx("dialog.ocr_preserve_text"); checked:false; Layout.fillWidth:true }
+            Label { text:tx("dialog.ocr_preserve_note"); visible:ocrPreserveText.checked; wrapMode:Text.WordWrap; Layout.preferredWidth:460 }
         }
         footer: DialogButtonBox {
             Button { text: tx("dialog.cancel"); onClicked: ocrDlg.reject() }
             Button {
                 text: tx("dialog.create")
                 highlighted: true
-                enabled: providersState.qpdf && providersState.tesseract && ocrDlg.languages.length > 0
+                enabled: providersState.qpdf && (providersState.tesseract || ocrPreserveText.checked) && ocrDlg.languages.length > 0
                 onClicked: {
                     toolOutputDlg.operation = "ocr"
                     ocrDlg.accept()
@@ -1001,6 +1099,71 @@ ApplicationWindow {
         }
     }
 
+    Dialog {
+        id: pageSelectionDlg
+        title:tx("tools.page_plan")
+        modal:true
+        anchors.centerIn:parent
+        width:Math.min(win.width-40,560)
+        property string sourcePath:""
+        property int sourceCount:0
+        property var plan:pdfTools.previewPdfPagePlan(pageSelectionSpec.text,sourceCount)
+        function begin() {
+            if (pdfDocument.modified || pdfTools.busy || !pdfDocument.filePath) return
+            sourcePath=pdfDocument.filePath
+            sourceCount=pdfDocument.pageCount
+            pageSelectionSpec.text=sourceCount<=2000 ? (sourceCount===1?"1":"1-"+sourceCount) : ""
+            open()
+        }
+        ColumnLayout {
+            width:parent.width
+            Label { text:tx("tools.page_plan_note"); wrapMode:Text.WordWrap; Layout.fillWidth:true }
+            TextField {
+                id:pageSelectionSpec
+                Layout.fillWidth:true
+                maximumLength:16000
+                placeholderText:"3, 1-2, 7-5"
+            }
+            Label { text:tx("tools.page_plan_count",[pageSelectionDlg.plan.length,pageSelectionDlg.sourceCount]); Layout.fillWidth:true }
+            Label {
+                text:pageSelectionDlg.plan.length ? pageSelectionDlg.plan.slice(0,40).join(", ")+(pageSelectionDlg.plan.length>40?" …":"") : tx("tools.error.page_plan")
+                wrapMode:Text.WordWrap
+                textFormat:Text.PlainText
+                Layout.fillWidth:true
+            }
+            Label { text:tx("tools.page_plan_external_note"); visible:Qt.platform.os==="android"; wrapMode:Text.WordWrap; Layout.fillWidth:true }
+        }
+        footer:DialogButtonBox {
+            Button {text:tx("dialog.cancel");onClicked:pageSelectionDlg.close()}
+            Button {
+                text:tx("dialog.save")
+                highlighted:true
+                enabled:pageSelectionDlg.plan.length>0 && !pdfTools.busy
+                onClicked: {
+                    pageSelectionOutput.sourcePath=pageSelectionDlg.sourcePath
+                    pageSelectionOutput.spec=pageSelectionSpec.text
+                    pageSelectionDlg.close()
+                    pageSelectionOutput.open()
+                }
+            }
+        }
+    }
+    FileDialog {
+        id:pageSelectionOutput
+        property string sourcePath:""
+        property string spec:""
+        title:tx("file.choose_output")
+        fileMode:FileDialog.SaveFile
+        defaultSuffix:"pdf"
+        nameFilters:[tx("file.pdf_filter")]
+        onAccepted: {
+            if (pdfDocument.modified || pdfDocument.filePath!==sourcePath) {
+                showToast("tools.error.page_plan_changed",[])
+                return
+            }
+            pdfTools.startSelectPdfPages(sourcePath,selectedFile.toString(),spec)
+        }
+    }
     Dialog {
         id: splitDlg
         title: tx("dialog.split_title")
@@ -1088,6 +1251,2719 @@ ApplicationWindow {
             }
         }
         footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: compareResultDlg.close() } }
+    }
+
+    Dialog {
+        id: bookOptionsDlg
+        title: tx("book.options")
+        onOpened: bookLanguage.currentIndex=0
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        ColumnLayout {
+            ComboBox {
+                id: bookLanguage
+                Layout.fillWidth: true
+                model: (providersState && providersState.tesseract ? [
+                    {label: tx("book.lang_both"), code: "eng+ara"},
+                    {label: tx("book.lang_ar"), code: "ara"},
+                    {label: tx("book.lang_en"), code: "eng"},
+                    {label: tx("book.lang_auto"), code: "auto"}
+                ] : []).concat([{label:tx("book.lang_embedded"),code:"embedded"}])
+                textRole: "label"
+                valueRole: "code"
+            }
+            Label { text: tx("book.lang_auto_note"); visible: bookLanguage.currentValue === "auto"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.lang_embedded_note"); visible: bookLanguage.currentValue==="embedded"; wrapMode:Text.WordWrap; Layout.preferredWidth:380 }
+            Label { text: tx("book.dpi") }
+            SpinBox { id: bookDpi; from: 100; to: 300; stepSize: 50; value: 300; editable: true }
+            CheckBox { id: bookClean; text: tx("book.clean"); checked: true }
+            Label { text: tx("book.clean_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            CheckBox { id: bookOrientationAuto; text: tx("book.orientation_auto"); checked: false; enabled:bookLanguage.currentValue!=="embedded" }
+            Label { text: tx("book.orientation_note"); visible: bookOrientationAuto.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            CheckBox { id: bookAutoCrop; text: tx("book.auto_crop"); checked: false }
+            Button { text: tx("book.scan_profile"); onClicked: bookScanProfileDlg.open() }
+            Label { text: tx("book.auto_crop_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            ComboBox {
+                id: bookSpreadOrder
+                Layout.fillWidth: true
+                visible: bookInputMode !== "pdf"
+                model: [tx("book.spread_none"), tx("book.spread_ltr"), tx("book.spread_rtl"),
+                        tx("book.spread_auto_ltr"), tx("book.spread_auto_rtl")]
+            }
+            Label { text: tx("book.spread_note"); visible: bookInputMode !== "pdf"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+        }
+        onAccepted: {
+            if (Qt.platform.os==="android") {
+                var local=pdfTools.createLocalBookFolder()
+                if (!local) {pdfTools.discardBookZipReview();bookInputImages=[];return}
+                if (bookInputMode==="pdf")
+                    pdfTools.startBookOcr(pdfDocument.filePath,local,bookLanguage.currentValue,bookDpi.value,bookClean.checked,bookAutoCrop.checked,bookOrientationAuto.checked,bookScanProfileDlg.profile)
+                else {
+                    var started=bookInputMode==="archive"
+                        ? pdfTools.startBookFromReviewedZip(bookInputImages,local,bookClean.checked,bookSpreadOrder.currentIndex,bookLanguage.currentValue,bookDpi.value,bookAutoCrop.checked,bookOrientationAuto.checked,bookScanProfileDlg.profile)
+                        : pdfTools.startBookFromImages(bookInputImages,local,bookClean.checked,bookSpreadOrder.currentIndex,bookLanguage.currentValue,bookDpi.value,bookAutoCrop.checked,bookOrientationAuto.checked,bookScanProfileDlg.profile)
+                    if (!started) pdfTools.discardBookZipReview()
+                }
+                bookInputImages=[]
+                bookInputArchive=""
+            } else if (bookInputMode === "pdf")
+                bookCreateDlg.open()
+            else
+                bookImageDestinationDlg.open()
+        }
+        onRejected: {
+            pdfTools.discardBookZipReview()
+            bookInputImages = []
+        }
+    }
+    Dialog {
+        id: bookOrderDlg
+        property var images: []
+        property var originalImages: []
+        property var history: []
+        property var currentPhoto: images[selected] || ({})
+        property int selected: 0
+        property bool proceed: false
+        onClosed: {
+            if (!proceed) pdfTools.discardBookZipReview()
+            images = []
+            originalImages = []
+            history = []
+        }
+        title: tx("book.order")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 60, 850)
+        height: Math.min(win.height - 60, 630)
+        standardButtons: Dialog.NoButton
+        function remember() {
+            var stack=history.slice()
+            stack.push({rows:images.slice(),index:selected})
+            if (stack.length>10) stack.shift()
+            history=stack
+        }
+        function undo() {
+            if (!history.length) return
+            var stack=history.slice()
+            var snapshot=stack.pop()
+            images=snapshot.rows
+            selected=snapshot.index
+            history=stack
+            photoList.positionViewAtIndex(selected,ListView.Contain)
+        }
+        function resetOrder() {
+            remember()
+            images=originalImages.slice()
+            selected=0
+            photoList.positionViewAtIndex(0,ListView.Contain)
+        }
+        function reverseOrder() {
+            remember()
+            images=images.slice().reverse()
+            selected=images.length-1-selected
+            photoList.positionViewAtIndex(selected,ListView.Contain)
+        }
+        function move(delta) {
+            var next = selected + delta
+            if (next < 0 || next >= images.length || next===selected) return
+            remember()
+            var rows = images.slice()
+            var item = rows.splice(selected, 1)[0]
+            rows.splice(next, 0, item)
+            images = rows
+            selected = next
+            photoList.positionViewAtIndex(next, ListView.Contain)
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.order_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            RowLayout {
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                ListView {
+                    id: photoList
+                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    clip: true
+                    model: bookOrderDlg.images
+                    currentIndex: bookOrderDlg.selected
+                    delegate: ItemDelegate {
+                        required property var modelData
+                        required property int index
+                        width: photoList.width
+                        contentItem: Label {
+                            text: parent.text
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        text: (index + 1) + ". " + modelData.name +
+                              (modelData.duplicate ? " — " + tx("book.duplicate") :
+                               modelData.similar ? " — " + tx("book.similar_photo") : "") +
+                              (modelData.filenameGap > 0 ? " — " + tx("book.filename_gap", [modelData.filenameGap]) : "") +
+                              (modelData.numberCollision ? " — " + tx("book.number_collision") : "")
+                        highlighted: index === bookOrderDlg.selected
+                        onClicked: bookOrderDlg.selected = index
+                    }
+                }
+                Image {
+                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    source: bookOrderDlg.currentPhoto.preview || ""
+                    sourceSize.width: 700
+                    sourceSize.height: 700
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: bookOrderDlg.currentPhoto.width!==undefined
+                text: visible ? tx("book.photo_details",[bookOrderDlg.currentPhoto.width,bookOrderDlg.currentPhoto.height,
+                    (bookOrderDlg.currentPhoto.bytes/1048576).toFixed(2)]) : ""
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: bookOrderDlg.currentPhoto.filenameGap>0
+                text: visible ? tx("book.gap_range",[bookOrderDlg.currentPhoto.gapFirst,bookOrderDlg.currentPhoto.gapLast]) : ""
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: {
+                    var p=bookOrderDlg.currentPhoto
+                    var hints=[]
+                    if (p.lowContrast) hints.push(tx("book.photo_faint"))
+                    if (p.mostlyDark) hints.push(tx("book.photo_dark"))
+                    if (p.mostlyWhite) hints.push(tx("book.photo_white"))
+                    if (p.darkEdges) hints.push(tx("book.photo_edges"))
+                    if (p.unevenIllumination) hints.push(tx("book.photo_uneven"))
+                    return hints.join(" · ")
+                }
+                visible: text.length>0
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Button { text: tx("book.move_first"); enabled: bookOrderDlg.selected>0; onClicked: bookOrderDlg.move(-bookOrderDlg.selected) }
+                Button { text: tx("book.move_last"); enabled: bookOrderDlg.selected+1<bookOrderDlg.images.length; onClicked: bookOrderDlg.move(bookOrderDlg.images.length-1-bookOrderDlg.selected) }
+                Button { text: tx("book.reverse_order"); enabled: bookOrderDlg.images.length>1; onClicked: bookOrderDlg.reverseOrder() }
+                Button { text: tx("book.undo_order"); enabled: bookOrderDlg.history.length>0; onClicked: bookOrderDlg.undo() }
+                Button { text: tx("book.reset_order"); enabled: bookOrderDlg.history.length>0; onClicked: bookOrderDlg.resetOrder() }
+            }
+            RowLayout {
+                Button { text: tx("book.move_up"); enabled: bookOrderDlg.selected > 0; onClicked: bookOrderDlg.move(-1) }
+                Button { text: tx("book.move_down"); enabled: bookOrderDlg.selected + 1 < bookOrderDlg.images.length; onClicked: bookOrderDlg.move(1) }
+                Button {
+                    text: tx("book.remove_image")
+                    enabled: bookOrderDlg.images.length > 1
+                    onClicked: {
+                        bookOrderDlg.remember()
+                        var rows = bookOrderDlg.images.slice()
+                        rows.splice(bookOrderDlg.selected, 1)
+                        bookOrderDlg.selected = Math.min(bookOrderDlg.selected, rows.length - 1)
+                        bookOrderDlg.images = rows
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Label { text: tx("book.selection_count",[bookOrderDlg.images.length,bookOrderDlg.originalImages.length]) }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.continue")
+                enabled: bookOrderDlg.images.length > 0 && !pdfTools.busy
+                onClicked: {
+                    var ordered = []
+                    for (var i = 0; i < bookOrderDlg.images.length; ++i)
+                        ordered.push(bookOrderDlg.images[i].path)
+                    bookInputImages = ordered
+                    bookOrderDlg.proceed = true
+                    bookOrderDlg.close()
+                    if (bookInputMode === "append-images" || bookInputMode === "append-archive")
+                        bookAppendImagesOptions.open()
+                    else
+                        bookOptionsDlg.open()
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookOrderDlg.close() }
+        }
+    }
+    FileDialog {
+        id: bookImagesDlg
+        title: tx("book.from_images")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [tx("file.image_filter")]
+        onAccepted: {
+            var paths = []
+            for (var i = 0; i < selectedFiles.length; ++i)
+                paths.push(selectedFiles[i].toString())
+            bookInputMode = "images"
+            pdfTools.startInspectBookImages(paths)
+        }
+    }
+    FileDialog {
+        id: bookArchiveDlg
+        title: tx("book.from_archive")
+        nameFilters: [tx("book.archive_filter")]
+        onAccepted: {
+            bookInputArchive = selectedFile.toString()
+            bookInputMode = "archive"
+            pdfTools.startInspectBookZip(bookInputArchive)
+        }
+    }
+    FolderDialog {
+        id: bookImageSourceDlg
+        title: tx("book.from_folder")
+        onAccepted: {
+            bookInputMode = "images"
+            pdfTools.startInspectBookFolder(selectedFolder.toString())
+        }
+    }
+    FolderDialog {
+        id: bookImageDestinationDlg
+        title: tx("book.create_folder")
+        onAccepted: {
+            bookProgressText = ""
+            var started=bookInputMode === "archive"
+                ? pdfTools.startBookFromReviewedZip(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
+                : pdfTools.startBookFromImages(bookInputImages, selectedFolder.toString(), bookClean.checked, bookSpreadOrder.currentIndex, bookLanguage.currentValue, bookDpi.value, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
+            if (!started) pdfTools.discardBookZipReview()
+            bookInputImages = []
+            bookInputArchive = ""
+        }
+        onRejected: {
+            pdfTools.discardBookZipReview()
+            bookInputImages = []
+            bookInputArchive = ""
+        }
+    }
+    FolderDialog {
+        id: bookCreateDlg
+        title: tx("book.create_folder")
+        onAccepted: {
+            bookProgressText = ""
+            pdfTools.startBookOcr(pdfDocument.filePath, selectedFolder.toString(), bookLanguage.currentValue, bookDpi.value, bookClean.checked, bookAutoCrop.checked, bookOrientationAuto.checked, bookScanProfileDlg.profile)
+        }
+    }
+    FolderDialog {
+        id: bookBackupDestinationDlg
+        title: tx("book.backup_destination")
+        onAccepted: pdfTools.startBookBackup(bookEditorDlg.folder,selectedFolder.toString())
+    }
+    FolderDialog {
+        id: bookBackupVerifyDlg
+        title: tx("book.backup_verify")
+        onAccepted: pdfTools.startVerifyBookBackup(selectedFolder.toString())
+    }
+    Dialog {
+        id: bookBackupResultDlg
+        property var backupReport: ({})
+        title: tx("book.backup_verified")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width-40,620)
+        standardButtons: Dialog.NoButton
+        ColumnLayout {
+            width: parent.width
+            Label { text: tx("book.backup_verified_note"); wrapMode:Text.WordWrap; Layout.fillWidth:true }
+            TextArea {
+                text: bookBackupResultDlg.backupReport.folder || ""
+                readOnly:true
+                textFormat:TextEdit.PlainText
+                wrapMode:TextEdit.Wrap
+                Layout.fillWidth:true
+            }
+            Label {
+                text: tx("book.backup_counts",[bookBackupResultDlg.backupReport.files || 0,
+                    ((bookBackupResultDlg.backupReport.bytes || 0)/1048576).toFixed(2),
+                    bookBackupResultDlg.backupReport.recognized || 0,bookBackupResultDlg.backupReport.pages || 0])
+                wrapMode:Text.WordWrap
+                Layout.fillWidth:true
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.open")
+                enabled: !pdfTools.busy && !!bookBackupResultDlg.backupReport.folder
+                onClicked: {
+                    if (!bookEditorDlg.savePage()) return
+                    var path=bookBackupResultDlg.backupReport.folder
+                    var info=pdfTools.bookInfo(path)
+                    if (!info.pageCount) {showToast("book.error.folder",[]);return}
+                    bookEditorDlg.folder=path
+                    bookEditorDlg.total=info.pageCount
+                    bookEditorDlg.loadPage(0)
+                    bookBackupResultDlg.close()
+                    bookEditorDlg.open()
+                }
+            }
+            Button { text:tx("dialog.close"); onClicked:bookBackupResultDlg.close() }
+        }
+    }
+    Dialog {
+        id: localBookProjectsDlg
+        title:tx("book.open")
+        modal:true
+        anchors.centerIn:parent
+        width:Math.min(win.width-40,600)
+        height:Math.min(win.height-40,500)
+        property var projects:[]
+        onOpened:projects=pdfTools.localBookProjects()
+        ColumnLayout {
+            anchors.fill:parent
+            Label { text:tx("book.local_projects_note"); wrapMode:Text.WordWrap; Layout.fillWidth:true }
+            ListView {
+                Layout.fillWidth:true
+                Layout.fillHeight:true
+                clip:true
+                model:localBookProjectsDlg.projects
+                delegate:ItemDelegate {
+                    required property var modelData
+                    width:ListView.view.width
+                    text:modelData.title+" · "+modelData.pages
+                    onClicked: {
+                        var folder=modelData.folder
+                        localBookProjectsDlg.close()
+                        if (modelData.pending) {
+                            bookRecoverDlg.folder=folder
+                            bookRecoverDlg.open()
+                        } else {
+                            bookEditorDlg.folder=folder
+                            bookEditorDlg.total=modelData.pages
+                            bookEditorDlg.loadPage(0)
+                            bookEditorDlg.open()
+                        }
+                    }
+                }
+            }
+        }
+        footer:DialogButtonBox {
+            Button {text:tx("dialog.close");onClicked:localBookProjectsDlg.close()}
+        }
+    }
+    FolderDialog {
+        id: bookOpenDlg
+        title: tx("book.open")
+        onAccepted: {
+            var info = pdfTools.bookInfo(selectedFolder.toString())
+            if (info.pendingImport) {
+                bookRecoverDlg.folder = pdfTools.normalizePath(selectedFolder.toString())
+                bookRecoverDlg.open()
+                return
+            }
+            if (!info.pageCount) {
+                showToast("book.error.folder", [])
+                return
+            }
+            bookEditorDlg.folder = pdfTools.normalizePath(selectedFolder.toString())
+            bookEditorDlg.total = info.pageCount
+            bookEditorDlg.loadPage(0)
+            bookEditorDlg.open()
+        }
+    }
+    Dialog {
+        id: bookRecoverDlg
+        property string folder: ""
+        title: tx("book.recover_photos")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label { text: tx("book.recover_photos_note"); wrapMode: Text.WordWrap; width: 380 }
+        onAccepted: {
+            pdfTools.resumeBook(folder)
+        }
+    }
+    Dialog {
+        id: bookExportOptions
+        property int outputCount: 0
+        property string format: "docx"
+        property bool paged: format.endsWith("pdf") || format.endsWith("docx")
+        property bool word: format.endsWith("docx")
+        property bool webBook: format === "html" || format === "epub"
+        property var publication: ({})
+        title: tx("book.export_options")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.NoButton
+        function begin(kind) {
+            format = kind
+            publication = ({})
+            omitMargins.checked=false
+            requireReviewed.checked=false
+            outputCount = pdfTools.bookExportOrder(bookEditorDlg.folder).length
+            if (!outputCount) { bookOutputOrderDlg.begin(); return }
+            rangeStart.value = 1
+            rangeEnd.value = outputCount
+            open()
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.output_range_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            Label { text:tx("book.external_export_note"); visible:Qt.platform.os==="android"; wrapMode:Text.WordWrap; Layout.preferredWidth:350 }
+            Button { text: tx("book.output_order"); onClicked: { bookExportOptions.close(); bookOutputOrderDlg.begin() } }
+            RowLayout {
+                Label { text: tx("book.first_page") }
+                SpinBox { id: rangeStart; from: 1; to: Math.max(1, bookExportOptions.outputCount); editable: true }
+                Label { text: tx("book.last_page") }
+                SpinBox { id: rangeEnd; from: 1; to: Math.max(1, bookExportOptions.outputCount); editable: true }
+            }
+            Button {
+                text: tx("book.export_preflight")
+                visible: bookExportOptions.format!=="zip"
+                enabled: !pdfTools.busy && rangeStart.value<=rangeEnd.value
+                onClicked: pdfTools.startBookExportReadiness(bookEditorDlg.folder,rangeStart.value,rangeEnd.value)
+            }
+            CheckBox { id: requireReviewed; text: tx("book.require_reviewed"); visible: bookExportOptions.format!=="zip" }
+            Button { text: tx("book.metadata"); visible: bookExportOptions.format !== "zip"; onClicked: bookMetadataDlg.open() }
+            Button { text: tx("book.publication_options"); visible: bookExportOptions.word || bookExportOptions.webBook; onClicked: bookPublicationDlg.open() }
+            CheckBox { id: exportProcessedImages; text: tx("book.export_processed_images"); visible: bookExportOptions.format === "zip"; checked: false }
+            Label { text: tx("book.export_images_note"); visible: bookExportOptions.format === "zip"; wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            Label { text: tx("book.paper"); visible: bookExportOptions.paged }
+            ComboBox {
+                id: exportOrientation
+                visible: bookExportOptions.paged
+                model: [tx("book.portrait"),tx("book.landscape")]
+                Layout.fillWidth: true
+            }
+            ComboBox {
+                id: exportPaper
+                visible: bookExportOptions.paged
+                model: ["A4", "A5", "A3", tx("book.custom_paper")]
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                visible: bookExportOptions.paged && exportPaper.currentIndex === 3
+                Label { text: tx("book.paper_width") }
+                SpinBox { id: exportWidth; from: 100; to: 500; value: 210; editable: true }
+                Label { text: tx("book.paper_height") }
+                SpinBox { id: exportHeight; from: 100; to: 700; value: 297; editable: true }
+            }
+            RowLayout {
+                visible: bookExportOptions.paged
+                Label { text: tx("book.margin") }
+                SpinBox { id: exportMargin; from: 5; to: 40; value: 18; editable: true }
+            }
+            CheckBox { id: exportCleanEdition; text: tx("book.clean_edition"); visible: bookExportOptions.format !== "txt" && bookExportOptions.format !== "zip" }
+            Label { text: tx("book.clean_edition_note"); visible: exportCleanEdition.visible && exportCleanEdition.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            CheckBox { id: exportMono; text: tx("book.monochrome"); visible: bookExportOptions.format !== "txt" }
+            CheckBox { id: omitMargins; text: tx("book.omit_margins"); visible: bookExportOptions.format !== "zip"; checked: false }
+            Label { text: tx("book.omit_margins_note"); visible: omitMargins.visible && omitMargins.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            CheckBox { id: exportFlow; text: tx("book.continuous_flow"); visible: bookExportOptions.format !== "zip"; checked: false }
+            Label { text: tx("book.flow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350; visible: exportFlow.visible && exportFlow.checked }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.continue")
+                enabled: rangeStart.value <= rangeEnd.value
+                onClicked: {
+                    var papers = ["A4", "A5", "A3", "custom"]
+                    bookExportDlg.format = bookExportOptions.format
+                    bookExportDlg.bookExportSettings = {
+                        first: rangeStart.value, last: rangeEnd.value,
+                        paper: bookExportOptions.paged ? papers[exportPaper.currentIndex] : "A4",
+                        width: exportWidth.value, height: exportHeight.value,
+                        margin: bookExportOptions.paged ? exportMargin.value : 18,
+                        monochrome: exportMono.checked && bookExportOptions.format !== "txt",
+                        pageBreaks: !exportFlow.checked,
+                        orientation: bookExportOptions.paged && exportOrientation.currentIndex === 1 ? "landscape" : "portrait",
+                        cleanEdition: exportCleanEdition.visible && exportCleanEdition.checked,
+                        processedImages: exportProcessedImages.visible && exportProcessedImages.checked,
+                        omitMargins: omitMargins.visible && omitMargins.checked,
+                        requireReviewed: requireReviewed.visible && requireReviewed.checked
+                    }
+                    var combined = bookExportDlg.bookExportSettings
+                    var extra = bookExportOptions.publication
+                    for (var key in extra) combined[key] = extra[key]
+                    bookExportDlg.bookExportSettings = combined
+                    bookExportOptions.close()
+                    bookExportDlg.open()
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookExportOptions.close() }
+        }
+    }
+    Dialog {
+        id: bookExportCheckDlg
+        property var exportCheckResults: ({})
+        title: tx("book.export_preflight")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width-50,650)
+        height: Math.min(win.height-50,580)
+        standardButtons: Dialog.Close
+        function reasonLabel(code) {
+            var keys={missing:"book.not_processed",invalid:"book.overview_invalid",
+                unreviewed:"book.overview_unreviewed",blank:"book.review_empty",
+                low:"book.preflight_low",staleLayout:"book.preflight_layout",
+                flagged:"book.preflight_flagged",processedMissing:"book.preflight_processed"}
+            return tx(keys[code] || "book.overview_invalid")
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.preflight_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label {
+                visible: bookExportCheckDlg.exportCheckResults.count!==undefined
+                text: visible?tx("book.preflight_counts",[bookExportCheckDlg.exportCheckResults.count,
+                    bookExportCheckDlg.exportCheckResults.reviewed,bookExportCheckDlg.exportCheckResults.missing,
+                    bookExportCheckDlg.exportCheckResults.invalid,bookExportCheckDlg.exportCheckResults.blank,
+                    bookExportCheckDlg.exportCheckResults.low,bookExportCheckDlg.exportCheckResults.staleLayout,
+                    bookExportCheckDlg.exportCheckResults.flagged,bookExportCheckDlg.exportCheckResults.processedMissing,
+                    bookExportCheckDlg.exportCheckResults.figurePages]):""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            ListView {
+                id: exportIssueList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookExportCheckDlg.exportCheckResults.issues || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: exportIssueList.width
+                    contentItem: Label {
+                        text: tx("book.overview_page",[modelData.source,modelData.output])+" — "+
+                            modelData.reasons.map(function(code){return bookExportCheckDlg.reasonLabel(code)}).join(" · ")
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                    }
+                    onClicked: {
+                        if (pdfTools.busy || !bookEditorDlg.savePage()) return
+                        bookExportCheckDlg.close()
+                        bookExportOptions.close()
+                        bookEditorDlg.loadPage(modelData.source-1)
+                    }
+                }
+            }
+        }
+    }
+    Dialog {
+        id: bookScanProfileDlg
+        property var profile: ({})
+        title: tx("book.scan_profile")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            initialEnhancement.currentIndex = profile.defaultEnhancement || 0
+            initialSegmentation.currentIndex = Math.max(0, [3,6,11].indexOf(profile.defaultSegmentation || 3))
+            initialBow.checked = !!profile.autoBow
+            initialQuality.checked = !!profile.qualityReview
+        }
+        ColumnLayout {
+            Label { text: tx("book.scan_profile_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.enhancement") }
+            ComboBox {
+                id: initialEnhancement
+                Layout.fillWidth: true
+                model: [tx("book.enhance_none"),tx("book.enhance_denoise"),tx("book.enhance_sharp"),
+                    tx("book.enhance_binary"),tx("book.enhance_contrast"),tx("book.enhance_color_sharp"),tx("book.enhance_color_light"),tx("book.enhance_faint"),tx("book.enhance_edges"),tx("book.enhance_negative")]
+            }
+            Label { text: tx("book.enhance_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.ocr_mode") }
+            ComboBox {
+                id: initialSegmentation
+                Layout.fillWidth: true
+                model: [tx("book.profile_auto"),tx("book.profile_block"),tx("book.profile_sparse")]
+            }
+            CheckBox { id: initialBow; text: tx("book.bow_auto") }
+            CheckBox { id: initialQuality; text: tx("book.quality_check") }
+            Label { text: tx("book.quality_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+        }
+        onAccepted: profile = {defaultEnhancement:initialEnhancement.currentIndex,
+            defaultSegmentation:[3,6,11][initialSegmentation.currentIndex],autoBow:initialBow.checked,
+            qualityReview:initialQuality.checked}
+    }
+    Dialog {
+        id: bookPublicationDlg
+        title: tx("book.publication_options")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            var p = bookExportOptions.publication
+            runningHeader.checked = !!p.runningHeader
+            runningHeaderText.text = p.headerText || ""
+            runningHeaderAlign.currentIndex = Math.max(0, ["center","left","right"].indexOf(p.headerAlign || "center"))
+            runningFooter.checked = !!p.pageNumbers
+            runningFooterAlign.currentIndex = Math.max(0, ["center","left","right"].indexOf(p.footerAlign || "center"))
+            runningStart.value = p.pageStart || 1
+            runningFormat.currentIndex = Math.max(0, ["decimal","lowerRoman","upperRoman"].indexOf(p.numberFormat || "decimal"))
+            htmlContents.checked = !!p.contents
+            sourceLabels.checked = !!p.sourceLabels
+            readingDirection.currentIndex = Math.max(0, ["auto","rtl","ltr"].indexOf(p.readingDirection || "auto"))
+            publicationLanguage.currentIndex = Math.max(0, ["auto","ar","en","und"].indexOf(p.documentLanguage || "auto"))
+        }
+        ColumnLayout {
+            CheckBox { id: runningHeader; text: tx("book.running_header"); visible: bookExportOptions.word }
+            TextField { id: runningHeaderText; placeholderText: tx("book.running_header_text"); maximumLength: 160; visible: runningHeader.visible && runningHeader.checked; Layout.fillWidth: true }
+            ComboBox { id: runningHeaderAlign; visible: runningHeaderText.visible; model: [tx("book.pub_center"),tx("book.pub_left"),tx("book.pub_right")]; Layout.fillWidth: true }
+            CheckBox { id: runningFooter; text: tx("book.running_footer"); visible: bookExportOptions.word }
+            RowLayout {
+                visible: runningFooter.visible && runningFooter.checked
+                Label { text: tx("book.number_start") }
+                SpinBox { id: runningStart; from: 1; to: 9999; value: 1; editable: true }
+                ComboBox { id: runningFormat; model: ["1, 2, 3","i, ii, iii","I, II, III"] }
+            }
+            ComboBox { id: runningFooterAlign; visible: runningFooter.visible && runningFooter.checked; model: [tx("book.pub_center"),tx("book.pub_left"),tx("book.pub_right")]; Layout.fillWidth: true }
+            Label { text: tx("book.running_note"); visible: bookExportOptions.word; wrapMode: Text.WordWrap; Layout.preferredWidth: 360 }
+            CheckBox { id: htmlContents; text: tx("book.html_contents"); visible: bookExportOptions.format === "html" }
+            CheckBox { id: sourceLabels; text: tx("book.source_labels"); visible: bookExportOptions.webBook }
+            Label { text: tx("book.reading_direction"); visible: bookExportOptions.webBook }
+            ComboBox { id: readingDirection; visible: bookExportOptions.webBook; model: [tx("book.ocr_keep"),tx("book.pub_rtl"),tx("book.pub_ltr")]; Layout.fillWidth: true }
+            Label { text: tx("book.publication_language"); visible: bookExportOptions.webBook }
+            ComboBox { id: publicationLanguage; visible: bookExportOptions.webBook; model: [tx("book.project_language"),tx("book.lang_ar"),tx("book.lang_en"),tx("book.script_unknown")]; Layout.fillWidth: true }
+        }
+        onAccepted: {
+            bookExportOptions.publication = {
+                runningHeader: bookExportOptions.word && runningHeader.checked,
+                headerText: runningHeaderText.text,
+                headerAlign: ["center","left","right"][runningHeaderAlign.currentIndex],
+                pageNumbers: bookExportOptions.word && runningFooter.checked,
+                footerAlign: ["center","left","right"][runningFooterAlign.currentIndex],
+                pageStart: runningStart.value,
+                numberFormat: ["decimal","lowerRoman","upperRoman"][runningFormat.currentIndex],
+                contents: bookExportOptions.format === "html" && htmlContents.checked,
+                sourceLabels: bookExportOptions.webBook && sourceLabels.checked,
+                readingDirection: ["auto","rtl","ltr"][readingDirection.currentIndex],
+                documentLanguage: ["auto","ar","en","und"][publicationLanguage.currentIndex]
+            }
+        }
+    }
+    Dialog {
+        id: bookMetadataDlg
+        title: tx("book.metadata")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            var info=pdfTools.bookInfo(bookEditorDlg.folder)
+            var fields=info.bookMetadata || {}
+            bookTitleField.text=fields.title || ""
+            bookAuthorField.text=fields.author || ""
+            bookSubjectField.text=fields.subject || ""
+        }
+        ColumnLayout {
+            Label { text: tx("book.metadata_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 350 }
+            TextField { id: bookTitleField; placeholderText: tx("book.metadata_title"); maximumLength: 160; Layout.fillWidth: true }
+            TextField { id: bookAuthorField; placeholderText: tx("book.metadata_author"); maximumLength: 160; Layout.fillWidth: true }
+            TextField { id: bookSubjectField; placeholderText: tx("book.metadata_subject"); maximumLength: 512; Layout.fillWidth: true }
+        }
+        onAccepted: pdfTools.saveBookMetadata(bookEditorDlg.folder, {title:bookTitleField.text,author:bookAuthorField.text,subject:bookSubjectField.text})
+    }
+    Dialog {
+        id: bookOutputOrderDlg
+        title: tx("book.output_order")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 640)
+        height: Math.min(win.height - 50, 600)
+        standardButtons: Dialog.NoButton
+        property var rows: []
+        property int selected: 0
+        function begin() {
+            var order = pdfTools.bookExportOrder(bookEditorDlg.folder)
+            var items = [], included = Object.create(null)
+            for (var i = 0; i < order.length; ++i) { items.push({page: order[i], include: true}); included[order[i]] = true }
+            for (var j = 0; j < bookEditorDlg.total; ++j) if (!included[j]) items.push({page: j, include: false})
+            rows = items
+            selected = 0
+            open()
+        }
+        function resetOrder() {
+            var items = []
+            for (var i = 0; i < bookEditorDlg.total; ++i) items.push({page: i, include: true})
+            rows = items
+            selected = 0
+        }
+        function move(delta) {
+            var next = selected + delta
+            if (next < 0 || next >= rows.length) return
+            var items = rows.slice()
+            var item = items.splice(selected, 1)[0]
+            items.splice(next, 0, item)
+            rows = items
+            selected = next
+            outputOrderList.positionViewAtIndex(next, ListView.Contain)
+        }
+        function toggle() {
+            if (!rows.length) return
+            var items = rows.slice(), old = items[selected]
+            items[selected] = {page: old.page, include: !old.include}
+            rows = items
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.output_order_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ListView {
+                id: outputOrderList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookOutputOrderDlg.rows
+                currentIndex: bookOutputOrderDlg.selected
+                delegate: ItemDelegate {
+                    required property var modelData
+                    required property int index
+                    width: outputOrderList.width
+                    highlighted: index === bookOutputOrderDlg.selected
+                    text: (index + 1) + ". " + tx("book.output_source_page", [modelData.page + 1]) +
+                          (modelData.include ? "" : " — " + tx("book.output_excluded"))
+                    onClicked: bookOutputOrderDlg.selected = index
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Button { text: tx("book.move_up"); enabled: bookOutputOrderDlg.selected > 0; onClicked: bookOutputOrderDlg.move(-1) }
+                Button { text: tx("book.move_down"); enabled: bookOutputOrderDlg.selected + 1 < bookOutputOrderDlg.rows.length; onClicked: bookOutputOrderDlg.move(1) }
+                Button { text: tx("book.output_toggle"); enabled: bookOutputOrderDlg.rows.length > 0; onClicked: bookOutputOrderDlg.toggle() }
+                Button { text: tx("book.output_reset"); onClicked: bookOutputOrderDlg.resetOrder() }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.save")
+                enabled: !pdfTools.busy && bookOutputOrderDlg.rows.some(function(row) { return row.include })
+                onClicked: {
+                    var order = []
+                    for (var i = 0; i < bookOutputOrderDlg.rows.length; ++i)
+                        if (bookOutputOrderDlg.rows[i].include) order.push(bookOutputOrderDlg.rows[i].page)
+                    if (pdfTools.saveBookExportOrder(bookEditorDlg.folder, order)) bookOutputOrderDlg.close()
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookOutputOrderDlg.close() }
+        }
+    }
+    FileDialog {
+        id: bookAppendImagesDlg
+        title: tx("book.append_images")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [tx("file.image_filter")]
+        onAccepted: {
+            var paths = []
+            for (var i = 0; i < selectedFiles.length; ++i) paths.push(selectedFiles[i].toString())
+            bookInputMode = "append-images"
+            pdfTools.startInspectBookImages(paths)
+        }
+    }
+    FolderDialog {
+        id: bookAppendFolderDlg
+        title: tx("book.append_folder")
+        onAccepted: {
+            bookInputMode = "append-images"
+            pdfTools.startInspectBookFolder(selectedFolder.toString())
+        }
+    }
+    FileDialog {
+        id: bookAppendArchiveDlg
+        title: tx("book.append_archive")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [tx("book.archive_filter")]
+        onAccepted: {
+            bookInputMode = "append-archive"
+            pdfTools.startInspectBookZip(selectedFile.toString())
+        }
+    }
+    Dialog {
+        id: bookAppendImagesOptions
+        title: tx("book.append_images")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: appendSpread.currentIndex = 0
+        ColumnLayout {
+            Label { text: tx("book.append_images_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            ComboBox {
+                id: appendSpread
+                Layout.fillWidth: true
+                model: [tx("book.spread_none"), tx("book.spread_ltr"), tx("book.spread_rtl"),
+                        tx("book.spread_auto_ltr"), tx("book.spread_auto_rtl")]
+            }
+        }
+        onAccepted: {
+            var archived = bookInputMode === "append-archive"
+            var started = false
+            if (bookEditorDlg.savePage()) {
+                started = archived
+                    ? pdfTools.startAppendBookReviewedZip(bookEditorDlg.folder, bookInputImages, appendSpread.currentIndex)
+                    : pdfTools.startAppendBookImages(bookEditorDlg.folder, bookInputImages, appendSpread.currentIndex)
+            }
+            if (started) bookEditorDlg.close()
+            else pdfTools.discardBookZipReview()
+            bookInputImages = []
+        }
+        onRejected: {
+            pdfTools.discardBookZipReview()
+            bookInputImages = []
+        }
+    }
+    FileDialog {
+        id: bookAppendDlg
+        title: tx("book.append")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [tx("file.pdf_filter")]
+        onAccepted: {
+            if (pdfTools.startAppendBookPdf(bookEditorDlg.folder, selectedFile.toString()))
+                bookEditorDlg.close()
+        }
+    }
+    FileDialog {
+        id: bookExportDlg
+        property string format: "docx"
+        property var bookExportSettings: ({})
+        title: tx("book.export")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: format.indexOf("structured-") === 0 ? format.substring(11) : format
+        nameFilters: format.endsWith("docx") ? [tx("book.docx_filter")] :
+                     format.endsWith("pdf") ? [tx("file.pdf_filter")] :
+                     format === "html" ? [tx("book.html_filter")] :
+                     format === "epub" ? [tx("book.epub_filter")] :
+                     format === "odt" ? [tx("book.odt_filter")] :
+                     format === "zip" ? [tx("book.image_zip_filter")] : [tx("book.txt_filter")]
+        onAccepted: pdfTools.startBookExport(bookEditorDlg.folder, selectedFile.toString(), format, bookExportSettings)
+    }
+    Dialog {
+        id: bookFigureDlg
+        property var corners: []
+        property int selectedFigure: 0
+        property var proposals: []
+        property int proposalIndex: 0
+        property bool proposalChecked: false
+        property var savedFigures: bookEditorDlg.pageData.figures || []
+        function showProposal() {
+            if (proposals.length === 0) return
+            var r = proposals[proposalIndex]
+            corners = [r[0], r[1], r[0]+r[2], r[1]+r[3]]
+        }
+        function persist(items, selected) {
+            if (pdfTools.saveBookFigures(bookEditorDlg.folder, bookEditorDlg.index, items)) {
+                corners = []
+                bookEditorDlg.loadPage(bookEditorDlg.index)
+                selectedFigure = Math.max(0, Math.min(selected, items.length - 1))
+                figureOverlay.requestPaint()
+            }
+        }
+        function moveFigure(delta) {
+            var next = selectedFigure + delta
+            if (next < 0 || next >= savedFigures.length) return
+            var items = savedFigures.slice()
+            var item = items.splice(selectedFigure, 1)[0]
+            items.splice(next, 0, item)
+            persist(items,next)
+        }
+        function currentRect() {
+            var p = corners
+            return [Math.min(p[0],p[2]),Math.min(p[1],p[3]),Math.abs(p[0]-p[2]),Math.abs(p[1]-p[3])]
+        }
+        title: tx("book.figure_or_region")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 60, 780)
+        height: Math.min(win.height - 60, 680)
+        standardButtons: Dialog.NoButton
+        onOpened: { corners = []; selectedFigure = 0; proposals = []; proposalIndex = 0; proposalChecked = false }
+        onSelectedFigureChanged: figureOverlay.requestPaint()
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.figure_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.figure_count", [bookFigureDlg.savedFigures.length]) }
+            RowLayout {
+                Layout.fillWidth: true
+                Button {
+                    text: tx("book.figure_suggest")
+                    enabled: !pdfTools.busy && figureImage.status === Image.Ready && bookFigureDlg.savedFigures.length < 16
+                    onClicked: {
+                        bookFigureDlg.proposals = pdfTools.bookSuggestedFigures(bookEditorDlg.folder,bookEditorDlg.index)
+                        bookFigureDlg.proposalIndex = 0
+                        bookFigureDlg.proposalChecked = true
+                        bookFigureDlg.showProposal()
+                    }
+                }
+                Button {
+                    text: tx("book.figure_next_suggestion")
+                    enabled: bookFigureDlg.proposals.length > 1
+                    onClicked: {
+                        bookFigureDlg.proposalIndex = (bookFigureDlg.proposalIndex + 1) % bookFigureDlg.proposals.length
+                        bookFigureDlg.showProposal()
+                    }
+                }
+            }
+            Label { text: tx("book.figure_suggest_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.figure_no_suggestion"); visible: bookFigureDlg.proposalChecked && bookFigureDlg.proposals.length === 0; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: tx("book.figure_selected") }
+                SpinBox {
+                    from: 1
+                    to: Math.max(1, bookFigureDlg.savedFigures.length)
+                    value: bookFigureDlg.selectedFigure + 1
+                    enabled: bookFigureDlg.savedFigures.length > 0
+                    onValueModified: bookFigureDlg.selectedFigure = value - 1
+                }
+                Button { text: tx("book.move_up"); enabled: !pdfTools.busy && bookFigureDlg.selectedFigure > 0; onClicked: bookFigureDlg.moveFigure(-1) }
+                Button { text: tx("book.move_down"); enabled: !pdfTools.busy && bookFigureDlg.selectedFigure + 1 < bookFigureDlg.savedFigures.length; onClicked: bookFigureDlg.moveFigure(1) }
+            }
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Image {
+                    id: figureImage
+                    anchors.fill: parent
+                    source: bookFigureDlg.visible ? bookEditorDlg.pageData.preview || "" : ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                }
+                Canvas {
+                    id: figureOverlay
+                    anchors.fill: parent
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        var w = figureImage.paintedWidth, h = figureImage.paintedHeight
+                        var dx = (width-w)/2, dy = (height-h)/2
+                        ctx.lineWidth = 2
+                        ctx.strokeStyle = "#16803c"
+                        var saved = bookEditorDlg.pageData.figures || []
+                        for (var i = 0; i < saved.length; ++i) {
+                            var r = saved[i]
+                            ctx.strokeStyle = i === bookFigureDlg.selectedFigure ? "#d97706" : "#16803c"
+                            ctx.strokeRect(dx+r[0]*w, dy+r[1]*h, r[2]*w, r[3]*h)
+                        }
+                        var p = bookFigureDlg.corners
+                        ctx.strokeStyle = "#2563eb"
+                        if (p.length === 2) ctx.strokeRect(dx+p[0]*w-3,dy+p[1]*h-3,6,6)
+                        if (p.length === 4) ctx.strokeRect(dx+Math.min(p[0],p[2])*w,dy+Math.min(p[1],p[3])*h,
+                            Math.abs(p[0]-p[2])*w,Math.abs(p[1]-p[3])*h)
+                    }
+                    Connections {
+                        target: bookFigureDlg
+                        function onCornersChanged() { figureOverlay.requestPaint() }
+                    }
+                    Connections {
+                        target: bookEditorDlg
+                        function onPageDataChanged() { figureOverlay.requestPaint() }
+                    }
+                    Connections {
+                        target: figureImage
+                        function onPaintedWidthChanged() { figureOverlay.requestPaint() }
+                        function onPaintedHeightChanged() { figureOverlay.requestPaint() }
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: figureImage.status === Image.Ready
+                    onClicked: function(mouse) {
+                        var w = figureImage.paintedWidth, h = figureImage.paintedHeight
+                        if (w <= 0 || h <= 0) return
+                        var x = (mouse.x-(width-w)/2)/w, y = (mouse.y-(height-h)/2)/h
+                        if (x < 0 || y < 0 || x > 1 || y > 1) return
+                        bookFigureDlg.corners = bookFigureDlg.corners.length === 2 ?
+                            bookFigureDlg.corners.concat([x,y]) : [x,y]
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.figure_add")
+                enabled: bookFigureDlg.corners.length === 4 && !pdfTools.busy
+                onClicked: {
+                    var p = bookFigureDlg.corners
+                    var rect = [Math.min(p[0],p[2]),Math.min(p[1],p[3]),Math.abs(p[0]-p[2]),Math.abs(p[1]-p[3])]
+                    if (pdfTools.addBookFigure(bookEditorDlg.folder, bookEditorDlg.index, rect)) {
+                        bookFigureDlg.corners = []
+                        bookFigureDlg.proposals = []
+                        bookFigureDlg.proposalChecked = false
+                        bookEditorDlg.loadPage(bookEditorDlg.index)
+                    }
+                }
+            }
+            Button {
+                text: tx("book.region_ocr")
+                enabled: bookFigureDlg.corners.length === 4 && !pdfTools.busy
+                onClicked: {
+                    if (!requireProvider("tesseract") || !bookEditorDlg.savePage()) return
+                    var p = bookFigureDlg.corners
+                    var rect = [Math.min(p[0],p[2]),Math.min(p[1],p[3]),Math.abs(p[0]-p[2]),Math.abs(p[1]-p[3])]
+                    if (pdfTools.startBookRegionOcr(bookEditorDlg.folder,bookEditorDlg.index,rect)) bookFigureDlg.close()
+                }
+            }
+            Button {
+                text: tx("book.figure_replace_selected")
+                enabled: bookFigureDlg.corners.length === 4 && bookFigureDlg.savedFigures.length > 0 && !pdfTools.busy
+                onClicked: {
+                    var items = bookFigureDlg.savedFigures.slice()
+                    items[bookFigureDlg.selectedFigure] = bookFigureDlg.currentRect()
+                    bookFigureDlg.persist(items,bookFigureDlg.selectedFigure)
+                }
+            }
+            Button {
+                text: tx("book.figure_remove_selected")
+                enabled: bookFigureDlg.savedFigures.length > 0 && !pdfTools.busy
+                onClicked: {
+                    var items = bookFigureDlg.savedFigures.slice()
+                    items.splice(bookFigureDlg.selectedFigure,1)
+                    bookFigureDlg.persist(items,bookFigureDlg.selectedFigure)
+                }
+            }
+            Button { text: tx("dialog.close"); onClicked: bookFigureDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookRegionResultDlg
+        title: tx("book.region_ocr")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 650)
+        height: Math.min(win.height - 50, 440)
+        standardButtons: Dialog.NoButton
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.region_review_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                TextArea { id: bookRegionResult; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.region_insert")
+                enabled: bookRegionResult.text.length > 0 && !bookText.readOnly && !pdfTools.busy
+                onClicked: {
+                    var start = bookText.selectionStart
+                    var end = bookText.selectionEnd
+                    if (end > start) bookText.remove(start,end)
+                    bookText.insert(start,bookRegionResult.text)
+                    bookRegionResultDlg.close()
+                }
+            }
+            Button { text: tx("dialog.close"); onClicked: bookRegionResultDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookGeometryDlg
+        property var points: []
+        property bool noSuggestion: false
+        title: tx("book.geometry")
+        anchors.centerIn: parent
+        width: Math.min(win.width - 60, 850)
+        height: Math.min(win.height - 60, 720)
+        modal: true
+        standardButtons: Dialog.NoButton
+        function begin() {
+            points = []
+            noSuggestion = false
+            open()
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.geometry_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.geometry_count", [bookGeometryDlg.points.length / 2]); Layout.fillWidth: true }
+            Label { text: tx("book.no_geometry_suggestion"); visible: bookGeometryDlg.noSuggestion; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Item {
+                id: geometryArea
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Image {
+                    id: geometryImage
+                    anchors.fill: parent
+                    source: bookGeometryDlg.visible ? bookEditorDlg.pageData.preview : ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                }
+                Canvas {
+                    anchors.fill: parent
+                    id: geometryOverlay
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        var p = bookGeometryDlg.points
+                        var w = geometryImage.paintedWidth
+                        var h = geometryImage.paintedHeight
+                        var left = (width - w) / 2
+                        var top = (height - h) / 2
+                        ctx.strokeStyle = "#2563eb"
+                        ctx.fillStyle = "#2563eb"
+                        ctx.lineWidth = 3
+                        ctx.beginPath()
+                        for (var i = 0; i < p.length; i += 2) {
+                            var x = left + p[i] * w
+                            var y = top + p[i + 1] * h
+                            if (i === 0) ctx.moveTo(x, y)
+                            else ctx.lineTo(x, y)
+                        }
+                        if (p.length === 8) ctx.closePath()
+                        ctx.stroke()
+                        for (var j = 0; j < p.length; j += 2) {
+                            ctx.beginPath()
+                            ctx.arc(left + p[j] * w, top + p[j + 1] * h, 6, 0, Math.PI * 2)
+                            ctx.fill()
+                        }
+                    }
+                    Connections {
+                        target: bookGeometryDlg
+                        function onPointsChanged() { geometryOverlay.requestPaint() }
+                    }
+                    Connections {
+                        target: geometryImage
+                        function onPaintedWidthChanged() { geometryOverlay.requestPaint() }
+                        function onPaintedHeightChanged() { geometryOverlay.requestPaint() }
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: geometryImage.status === Image.Ready && bookGeometryDlg.points.length < 8
+                    onClicked: function(mouse) {
+                        var w = geometryImage.paintedWidth
+                        var h = geometryImage.paintedHeight
+                        if (w <= 0 || h <= 0) return
+                        var x = (mouse.x - (width - w) / 2) / w
+                        var y = (mouse.y - (height - h) / 2) / h
+                        if (x < 0 || x > 1 || y < 0 || y > 1) return
+                        bookGeometryDlg.points = bookGeometryDlg.points.concat([x, y])
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.suggest_geometry")
+                enabled: !pdfTools.busy
+                onClicked: {
+                    var proposed = pdfTools.bookSuggestedCorners(bookEditorDlg.folder, bookEditorDlg.index)
+                    bookGeometryDlg.noSuggestion = proposed.length !== 8
+                    if (proposed.length === 8) bookGeometryDlg.points = proposed
+                }
+            }
+            Button { text: tx("book.geometry_reset"); onClicked: { bookGeometryDlg.points = []; bookGeometryDlg.noSuggestion = false } }
+            Button {
+                text: tx("book.geometry_apply")
+                enabled: bookGeometryDlg.points.length === 8 && !pdfTools.busy
+                onClicked: {
+                    if (!bookEditorDlg.savePage() || (bookEditorDlg.pageData.textSource!=="embedded" && !requireProvider("tesseract"))) return
+                    if (pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, bookGeometryDlg.points, 0, -1, false, -1, 999, "")) {
+                        bookGeometryDlg.close()
+                        bookEditorDlg.close()
+                    }
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookGeometryDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookSearchDlg
+        property var searchResults: ({})
+        title: tx("book.search_all")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 720)
+        height: Math.min(win.height - 50, 580)
+        standardButtons: Dialog.NoButton
+        function search() {
+            if (pdfTools.busy || bookSearchNeedle.text.trim().length === 0) return
+            searchResults = ({})
+            pdfTools.startBookSearch(bookEditorDlg.folder, bookSearchNeedle.text, bookSearchCase.checked,bookSearchWhole.checked)
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            RowLayout {
+                Layout.fillWidth: true
+                TextField {
+                    id: bookSearchNeedle
+                    Layout.fillWidth: true
+                    maximumLength: 256
+                    placeholderText: tx("book.find")
+                    onAccepted: bookSearchDlg.search()
+                }
+                CheckBox { id: bookSearchCase; text: tx("book.search_case") }
+                CheckBox { id: bookSearchWhole; text: tx("book.whole_word") }
+                Button {
+                    text: tx("book.search_all")
+                    enabled: bookSearchNeedle.text.trim().length > 0 && !pdfTools.busy
+                    onClicked: bookSearchDlg.search()
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: bookSearchDlg.searchResults.total !== undefined
+                text: tx("book.search_coverage", [bookSearchDlg.searchResults.recognized || 0, bookSearchDlg.searchResults.total || 0])
+            }
+            Label { text: tx("book.search_limit"); visible: !!bookSearchDlg.searchResults.truncated; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ListView {
+                id: bookSearchList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookSearchDlg.searchResults.hits || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: bookSearchList.width
+                    contentItem: Label {
+                        text: (modelData.index + 1) + " — " + modelData.excerpt
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+                    onClicked: {
+                        bookEditorDlg.loadPage(modelData.index)
+                        if (bookEditorDlg.index === modelData.index) {
+                            bookSearchDlg.close()
+                            bookText.forceActiveFocus()
+                            bookText.select(modelData.offset, modelData.offset + modelData.length)
+                        }
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookSearchDlg.close() } }
+    }
+    Dialog {
+        id: bookAuditDlg
+        property var auditResults: ({})
+        title: tx("book.audit")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 650)
+        height: Math.min(win.height - 50, 550)
+        standardButtons: Dialog.NoButton
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.audit_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx(bookAuditDlg.auditResults.sourceValid ? "book.audit_source_ok" : "book.audit_source_bad"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label {
+                visible: !!bookAuditDlg.auditResults.originalsExpected
+                text: tx(bookAuditDlg.auditResults.originalsValid ? "book.audit_originals_ok" : "book.audit_originals_bad",
+                    [bookAuditDlg.auditResults.originalPhotoCount || 0, bookAuditDlg.auditResults.mappedOriginalPages || 0])
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookAuditDlg.auditResults.appendedPhotosExpected
+                text: tx(bookAuditDlg.auditResults.appendedPhotosValid ? "book.audit_appended_ok" : "book.audit_appended_bad",
+                    [bookAuditDlg.auditResults.appendedBatchCount || 0,
+                     bookAuditDlg.auditResults.appendedPhotoCount || 0,
+                     bookAuditDlg.auditResults.appendedPhotoPages || 0])
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: tx("book.audit_counts", [bookAuditDlg.auditResults.recognized || 0,
+                    bookAuditDlg.auditResults.total || 0, bookAuditDlg.auditResults.missing || 0,
+                    bookAuditDlg.auditResults.invalid || 0])
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label { text: tx(bookAuditDlg.auditResults.outputOrderValid ? "book.audit_order_ok" : "book.audit_order_bad"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.audit_limit"); visible: !!bookAuditDlg.auditResults.truncated }
+            ListView {
+                id: bookAuditList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookAuditDlg.auditResults.issues || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: bookAuditList.width
+                    text: (modelData.index + 1) + " — " + tx(modelData.reason)
+                    onClicked: {
+                        bookEditorDlg.loadPage(modelData.index)
+                        bookAuditDlg.close()
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookAuditDlg.close() } }
+    }
+    Dialog {
+        id: bookMarginsDlg
+        property var marginResults: ({})
+        title: tx("book.margin_candidates")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width-50,700)
+        height: Math.min(win.height-50,600)
+        standardButtons: Dialog.NoButton
+        function begin() {
+            marginFirst.value=Math.floor(bookEditorDlg.index/250)*250+1
+            marginLast.value=Math.min(bookEditorDlg.total,marginFirst.value+249)
+            marginResults=({})
+            open()
+        }
+        function roleLabel(role) {
+            return tx(role==="header"?"book.margin_header":role==="footer"?"book.margin_footer":"book.margin_number")
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.margin_candidates_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            RowLayout {
+                Label { text: tx("book.first_page") }
+                SpinBox { id: marginFirst; from: 1; to: Math.max(1,bookEditorDlg.total); editable: true }
+                Label { text: tx("book.last_page") }
+                SpinBox { id: marginLast; from: 1; to: Math.max(1,bookEditorDlg.total); editable: true }
+                Button {
+                    text: tx("book.margin_scan")
+                    enabled: !pdfTools.busy && marginLast.value>=marginFirst.value && marginLast.value-marginFirst.value<250
+                    onClicked: {
+                        bookMarginsDlg.marginResults=({})
+                        pdfTools.startBookMarginCandidates(bookEditorDlg.folder,marginFirst.value,marginLast.value)
+                    }
+                }
+            }
+            Label {
+                visible: bookMarginsDlg.marginResults.eligible!==undefined
+                text: visible ? tx("book.margin_counts",[bookMarginsDlg.marginResults.matches,bookMarginsDlg.marginResults.eligible]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label { text: tx("book.margin_limit"); visible: !!bookMarginsDlg.marginResults.truncated }
+            ListView {
+                id: marginList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookMarginsDlg.marginResults.rows || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: marginList.width
+                    contentItem: Label {
+                        text: tx("book.margin_candidate_row",[modelData.index+1,modelData.region+1,
+                            bookMarginsDlg.roleLabel(modelData.role),modelData.support,modelData.text])
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                    }
+                    onClicked: {
+                        if (pdfTools.busy || !bookEditorDlg.savePage()) return
+                        bookEditorDlg.loadPage(modelData.index)
+                        var page=bookEditorDlg.pageData
+                        var regions=page.layout || []
+                        if (bookEditorDlg.index!==modelData.index || modelData.region>=regions.length ||
+                            (regions[modelData.region].text || "").trim()!==modelData.text ||
+                            (!page.layoutEdited && (page.text!==page.originalText || !page.layoutMatchesText))) return
+                        bookMarginsDlg.close()
+                        bookLayoutDlg.begin(regions,modelData.region)
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookMarginsDlg.close() } }
+    }
+    Dialog {
+        id: bookMemoDlg
+        title: tx("book.page_memo")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.NoButton
+        property int pageIndex: -1
+        function begin(index) {
+            var value = pdfTools.bookPageMemo(bookEditorDlg.folder,index)
+            if (value.note === undefined) { showToast("book.error.save",[]); return }
+            pageIndex=index
+            memoBookmark.checked=value.bookmark
+            memoPriority.currentIndex=value.priority
+            memoNote.text=value.note
+            open()
+        }
+        ColumnLayout {
+            Label { text: tx("book.memo_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            CheckBox { id: memoBookmark; text: tx("book.bookmarked") }
+            Label { text: tx("book.memo_priority") }
+            ComboBox {
+                id: memoPriority
+                model: [tx("book.priority_normal"),tx("book.priority_medium"),tx("book.priority_high")]
+                Layout.fillWidth: true
+            }
+            ScrollView {
+                Layout.preferredWidth: 380
+                Layout.preferredHeight: 140
+                TextArea { id: memoNote; wrapMode: TextEdit.Wrap; placeholderText: tx("book.memo_placeholder") }
+            }
+            Label { text: memoNote.length + " / 1000" }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.save")
+                enabled: !pdfTools.busy && memoNote.length<=1000
+                onClicked: {
+                    if (pdfTools.saveBookPageMemo(bookEditorDlg.folder,bookMemoDlg.pageIndex,
+                        {note:memoNote.text,bookmark:memoBookmark.checked,priority:memoPriority.currentIndex})) {
+                        bookMemoDlg.close()
+                        if (bookOverviewDlg.visible) bookOverviewDlg.refresh()
+                    }
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookMemoDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookOverviewDlg
+        title: tx("book.page_overview")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width-50,760)
+        height: Math.min(win.height-50,650)
+        standardButtons: Dialog.NoButton
+        property var overviewResults: ({})
+        property int first: 1
+        property int batch: 250
+        function refresh() {
+            if (pdfTools.busy) return
+            overviewResults=({})
+            pdfTools.startBookPageOverview(bookEditorDlg.folder,first,Math.min(bookEditorDlg.total,first+batch-1),
+                ["all","review","reviewed","missing","invalid","bookmarked","noted","priority","excluded"][overviewFilter.currentIndex],
+                overviewPriority.checked)
+        }
+        function begin() {
+            first=Math.floor(bookEditorDlg.index/batch)*batch+1
+            overviewFilter.currentIndex=0
+            overviewPriority.checked=false
+            open()
+            refresh()
+        }
+        function reason(row) {
+            var list=[]
+            if (row.missing) list.push(tx("book.not_processed"))
+            else if (row.invalid) list.push(tx("book.overview_invalid"))
+            else if (row.reviewed) list.push(tx("book.overview_reviewed"))
+            else {
+                if (row.manualReview) list.push(tx("book.lang_embedded"))
+                if (row.low>0) list.push(tx("book.low",[row.low]))
+                if (row.empty) list.push(tx("book.review_empty"))
+                if (row.inferred) list.push(tx("book.review_inferred_table"))
+                if (row.quality) list.push(tx("book.quality_flag"))
+                if (row.geometry) list.push(tx("book.overview_geometry"))
+                if (!list.length) list.push(tx("book.overview_unreviewed"))
+            }
+            return list.join(" · ")
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            RowLayout {
+                Button { text: tx("book.previous"); enabled: !pdfTools.busy && bookOverviewDlg.first>1; onClicked: { bookOverviewDlg.first=Math.max(1,bookOverviewDlg.first-bookOverviewDlg.batch); bookOverviewDlg.refresh() } }
+                Label { text: tx("book.overview_range",[bookOverviewDlg.first,Math.min(bookEditorDlg.total,bookOverviewDlg.first+bookOverviewDlg.batch-1),bookEditorDlg.total]); Layout.fillWidth: true }
+                Button { text: tx("book.next"); enabled: !pdfTools.busy && bookOverviewDlg.first+bookOverviewDlg.batch<=bookEditorDlg.total; onClicked: { bookOverviewDlg.first+=bookOverviewDlg.batch; bookOverviewDlg.refresh() } }
+            }
+            RowLayout {
+                ComboBox {
+                    id: overviewFilter
+                    Layout.fillWidth: true
+                    model: [tx("book.overview_all"),tx("book.review_queue"),tx("book.overview_reviewed"),tx("book.not_processed"),
+                        tx("book.overview_invalid"),tx("book.bookmarked"),tx("book.overview_noted"),tx("book.memo_priority"),tx("book.overview_excluded")]
+                    enabled: !pdfTools.busy
+                    onActivated: bookOverviewDlg.refresh()
+                }
+                CheckBox { id: overviewPriority; text: tx("book.priority_first"); enabled: !pdfTools.busy; onToggled: bookOverviewDlg.refresh() }
+                Button { text: tx("dialog.refresh"); enabled: !pdfTools.busy; onClicked: bookOverviewDlg.refresh() }
+            }
+            Label {
+                visible: bookOverviewDlg.overviewResults.total!==undefined
+                text: visible?tx("book.overview_counts",[bookOverviewDlg.overviewResults.reviewed,bookOverviewDlg.overviewResults.review,
+                    bookOverviewDlg.overviewResults.missing,bookOverviewDlg.overviewResults.invalid,bookOverviewDlg.overviewResults.bookmarks,bookOverviewDlg.overviewResults.excluded]):""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            ListView {
+                id: overviewList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookOverviewDlg.overviewResults.rows || []
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: overviewList.width
+                    contentItem: RowLayout {
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Label {
+                                text: tx("book.overview_page",[modelData.index+1,modelData.output?String(modelData.output):tx("book.overview_excluded")])+
+                                    (modelData.bookmark?" ★":"")+(modelData.priority===2?" !":modelData.priority===1?" •":"")
+                                font.bold: true
+                                Layout.fillWidth: true
+                            }
+                            Label { text: bookOverviewDlg.reason(modelData); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            Label { text: modelData.note; visible: text.length>0; textFormat: Text.PlainText; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                        }
+                        Button { text: tx("book.page_memo"); enabled: !pdfTools.busy; onClicked: bookMemoDlg.begin(modelData.index) }
+                    }
+                    onClicked: {
+                        if (pdfTools.busy || !bookEditorDlg.savePage()) return
+                        bookEditorDlg.loadPage(modelData.index)
+                        bookOverviewDlg.close()
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookOverviewDlg.close() } }
+    }
+    Dialog {
+        id: bookReviewDlg
+        property var pages: []
+        title: tx("book.review_queue")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 50, 540)
+        height: Math.min(win.height - 50, 580)
+        standardButtons: Dialog.NoButton
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.review_queue_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.review_clear"); visible: bookReviewDlg.pages.length === 0 }
+            ListView {
+                id: bookReviewList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: bookReviewDlg.pages
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: bookReviewList.width
+                    text: (modelData.index + 1) + " — " + (!modelData.processed ? tx("book.not_processed") :
+                          modelData.orientationReview ? tx("book.orientation_review") :
+                          modelData.bowReview ? tx("book.bow_review") :
+                          modelData.qualityReview ? tx("book.quality_flag") :
+                          modelData.cropped ? tx("book.auto_crop_review") :
+                          modelData.empty ? tx("book.review_empty") :
+                          modelData.manualReview ? tx("book.lang_embedded") :
+                          modelData.inferredTable ? tx("book.review_inferred_table") : tx("book.low", [modelData.low]))
+                    onClicked: {
+                        bookEditorDlg.loadPage(modelData.index)
+                        bookReviewDlg.close()
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox { Button { text: tx("dialog.close"); onClicked: bookReviewDlg.close() } }
+    }
+    Dialog {
+        id: bookScanPreviewDlg
+        title: tx("book.filter_preview")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 36, 760)
+        height: Math.min(win.height - 36, 580)
+        property var comparison: ({})
+        property int mode: 0
+        function begin(selectedMode) {
+            mode=selectedMode
+            comparison=({})
+            open()
+        }
+        onOpened: comparison=pdfTools.previewBookScanFilter(bookEditorDlg.folder,bookEditorDlg.index,mode)
+        onClosed: comparison=({})
+        ColumnLayout {
+            anchors.fill: parent
+            Label {
+                text: tx("book.filter_preview_note")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !bookScanPreviewDlg.comparison.before || scanBefore.status===Image.Error || scanAfter.status===Image.Error
+                text: tx("book.filter_preview_failed")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookScanPreviewDlg.comparison.before && !bookScanPreviewDlg.comparison.changed
+                text: tx("book.filter_unchanged")
+                wrapMode:Text.WordWrap
+                Layout.fillWidth:true
+            }
+            RowLayout {
+                Layout.fillWidth:true
+                Layout.fillHeight:true
+                ColumnLayout {
+                    Layout.fillWidth:true
+                    Layout.fillHeight:true
+                    Label { text:tx("book.filter_before"); Layout.alignment:Qt.AlignHCenter }
+                    Image {
+                        id:scanBefore
+                        Layout.fillWidth:true
+                        Layout.fillHeight:true
+                        cache:false
+                        fillMode:Image.PreserveAspectFit
+                        source:bookScanPreviewDlg.comparison.before || ""
+                    }
+                    Label {
+                        property var quality:bookScanPreviewDlg.comparison.beforeQuality || ({})
+                        visible:quality.contrast!==undefined
+                        text:visible?tx("book.filter_metrics",[quality.contrast,quality.sparseContrast,quality.illuminationSpread]):""
+                        wrapMode:Text.WordWrap
+                        Layout.fillWidth:true
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth:true
+                    Layout.fillHeight:true
+                    Label { text:tx("book.filter_after"); Layout.alignment:Qt.AlignHCenter }
+                    Image {
+                        id:scanAfter
+                        Layout.fillWidth:true
+                        Layout.fillHeight:true
+                        cache:false
+                        fillMode:Image.PreserveAspectFit
+                        source:bookScanPreviewDlg.comparison.after || ""
+                    }
+                    Label {
+                        property var quality:bookScanPreviewDlg.comparison.afterQuality || ({})
+                        visible:quality.contrast!==undefined
+                        text:visible?tx("book.filter_metrics",[quality.contrast,quality.sparseContrast,quality.illuminationSpread]):""
+                        wrapMode:Text.WordWrap
+                        Layout.fillWidth:true
+                    }
+                }
+            }
+        }
+        footer:DialogButtonBox {
+            Button {text:tx("dialog.close");onClicked:bookScanPreviewDlg.close()}
+        }
+    }
+    Dialog {
+        id: bookRerunDlg
+        property bool embedded: bookEditorDlg.pageData.textSource==="embedded"
+        title: tx("book.rerun")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        ColumnLayout {
+            Label { text: tx(bookRerunDlg.embedded?"book.embedded_geometry_note":"book.rerun_warning"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.page_language"); visible:!bookRerunDlg.embedded }
+            ComboBox {
+                id: bookPageLanguage
+                visible:!bookRerunDlg.embedded
+                Layout.fillWidth: true
+                textRole: "label"
+                valueRole: "code"
+                model: [
+                    {label: tx("book.ocr_keep"), code: ""},
+                    {label: tx("book.project_language"), code: "project"},
+                    {label: tx("book.lang_both"), code: "eng+ara"},
+                    {label: tx("book.lang_ar"), code: "ara"},
+                    {label: tx("book.lang_en"), code: "eng"},
+                    {label: tx("book.lang_auto"), code: "auto"}
+                ]
+            }
+            Label { text: tx("book.lang_auto_note"); visible: bookPageLanguage.currentValue === "auto"; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Label { text: tx("book.ocr_mode"); visible:!bookRerunDlg.embedded }
+            ComboBox {
+                id: bookOcrMode
+                visible:!bookRerunDlg.embedded
+                Layout.fillWidth: true
+                model: [tx("book.ocr_keep"), tx("book.ocr_auto"), tx("book.ocr_block"), tx("book.ocr_sparse")]
+            }
+            Label { text: tx("book.rotation") }
+            ComboBox {
+                id: bookRotation
+                Layout.fillWidth: true
+                model: [tx("book.ocr_keep"), "0°", "90°", "180°", "270°"].concat(bookRerunDlg.embedded?[]:[tx("book.orientation_auto")])
+            }
+            Label { text: tx("book.enhancement") }
+            ComboBox {
+                id: bookEnhance
+                Layout.fillWidth: true
+                model: [tx("book.ocr_keep"), tx("book.enhance_none"), tx("book.enhance_denoise"), tx("book.enhance_sharp"), tx("book.enhance_binary"), tx("book.enhance_contrast"), tx("book.enhance_color_sharp"),tx("book.enhance_color_light"),tx("book.enhance_faint"),tx("book.enhance_edges"),tx("book.enhance_negative")]
+            }
+            Label { text: tx("book.enhance_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            Button {
+                text:tx("book.filter_preview")
+                enabled:!pdfTools.busy
+                onClicked:bookScanPreviewDlg.begin(bookEnhance.currentIndex===0 ?
+                    (bookEditorDlg.pageData.enhancement || 0) : bookEnhance.currentIndex-1)
+            }
+            Label { text: tx("book.bow_note"); wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            RowLayout {
+                CheckBox { id: keepBookBow; text: tx("book.ocr_keep"); checked: true; enabled: !autoBookBow.checked }
+                SpinBox { id: bookBow; from: -8; to: 8; value: 0; editable: true; enabled: !keepBookBow.checked && !autoBookBow.checked }
+            }
+            CheckBox { id: autoBookBow; text: tx("book.bow_auto"); checked: false }
+            Label { text: tx("book.bow_auto_note"); visible: autoBookBow.checked; wrapMode: Text.WordWrap; Layout.preferredWidth: 380 }
+            CheckBox { id: bookResetCrop; text: tx("book.reset_crop"); Layout.fillWidth: true }
+        }
+        onOpened: {
+            bookPageLanguage.currentIndex = 0
+            bookOcrMode.currentIndex = 0
+            bookRotation.currentIndex = 0
+            bookResetCrop.checked = false
+            bookEnhance.currentIndex = 0
+            keepBookBow.checked = true
+            autoBookBow.checked = false
+            bookBow.value = bookEditorDlg.pageData.bow || 0
+        }
+        onAccepted: {
+            var modes = [0, 3, 6, 11]
+            var rotations = [-1, 0, 90, 180, 270, -2]
+            if (bookEditorDlg.savePage() && (bookRerunDlg.embedded || requireProvider("tesseract")) &&
+                pdfTools.recognizeBookPageAgain(bookEditorDlg.folder, bookEditorDlg.index, [], modes[bookOcrMode.currentIndex], rotations[bookRotation.currentIndex], bookResetCrop.checked, bookEnhance.currentIndex - 1, autoBookBow.checked ? 998 : (keepBookBow.checked ? 999 : bookBow.value), bookRerunDlg.embedded?"project":bookPageLanguage.currentValue))
+                bookEditorDlg.close()
+        }
+    }
+    Dialog {
+        id: bookRestoreDlg
+        title: tx("book.restore")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label { text: tx("book.restore_warning"); wrapMode: Text.WordWrap; width: 380 }
+        onAccepted: {
+            if (bookEditorDlg.savePage() && pdfTools.restoreBookRevision(bookEditorDlg.folder, bookEditorDlg.index))
+                bookEditorDlg.loadPage(bookEditorDlg.index)
+        }
+    }
+    Dialog {
+        id: bookReplaceDlg
+        property var preview: ({})
+        property string requestSignature: ""
+        title: tx("book.replace_all")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.NoButton
+        function settings() {
+            return {first:replaceFirst.value,last:replaceLast.value,caseSensitive:replaceCase.checked,
+                wholeWord:replaceWhole.checked,skipReviewed:replaceReviewed.checked,keepLayout:replaceLayout.checked}
+        }
+        function signature() {
+            return JSON.stringify([bookEditorDlg.folder,bookFindAll.text,bookReplaceAllText.text,settings()])
+        }
+        onOpened: {
+            replaceFirst.value=1
+            replaceLast.value=Math.max(1,bookEditorDlg.total)
+            preview=({})
+            requestSignature=""
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.replace_warning"); wrapMode: Text.WordWrap; Layout.preferredWidth: 420 }
+            TextField { id: bookFindAll; placeholderText: tx("book.find"); maximumLength: 1000; Layout.fillWidth: true }
+            TextField { id: bookReplaceAllText; placeholderText: tx("book.replace_with"); maximumLength: 1000; Layout.fillWidth: true }
+            RowLayout {
+                Label { text: tx("book.first_page") }
+                SpinBox { id: replaceFirst; from: 1; to: Math.max(1,bookEditorDlg.total); editable: true }
+                Label { text: tx("book.last_page") }
+                SpinBox { id: replaceLast; from: 1; to: Math.max(1,bookEditorDlg.total); editable: true }
+            }
+            CheckBox { id: replaceCase; text: tx("book.search_case"); checked: true }
+            CheckBox { id: replaceWhole; text: tx("book.whole_word") }
+            CheckBox { id: replaceReviewed; text: tx("book.skip_reviewed"); checked: true }
+            CheckBox { id: replaceLayout; text: tx("book.keep_layout_replace"); checked: true }
+            Label {
+                visible: !!bookReplaceDlg.preview.token && bookReplaceDlg.requestSignature===bookReplaceDlg.signature()
+                text: visible ? tx("book.replace_preview_result",[bookReplaceDlg.preview.occurrences,bookReplaceDlg.preview.pages,
+                    bookReplaceDlg.preview.protectedPages,bookReplaceDlg.preview.layoutRisk,bookReplaceDlg.preview.unprocessed]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.replace_preview")
+                enabled: !pdfTools.busy && bookFindAll.text.length>0 && replaceFirst.value<=replaceLast.value
+                onClicked: {
+                    if (!bookEditorDlg.savePage()) return
+                    bookReplaceDlg.preview=({})
+                    bookReplaceDlg.requestSignature=bookReplaceDlg.signature()
+                    pdfTools.startBookReplacementPreview(bookEditorDlg.folder,bookFindAll.text,bookReplaceAllText.text,bookReplaceDlg.settings())
+                }
+            }
+            Button {
+                text: tx("book.replace_all")
+                enabled: !pdfTools.busy && !!bookReplaceDlg.preview.token && bookReplaceDlg.preview.occurrences>0 &&
+                    bookReplaceDlg.requestSignature===bookReplaceDlg.signature()
+                onClicked: {
+                    if (!bookEditorDlg.savePage()) return
+                    var opts=bookReplaceDlg.settings()
+                    opts.previewToken=bookReplaceDlg.preview.token
+                    if (pdfTools.startBookReplaceAll(bookEditorDlg.folder,bookFindAll.text,bookReplaceAllText.text,opts)) {
+                        bookReplaceDlg.close()
+                        bookEditorDlg.close()
+                    }
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookReplaceDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookLayoutDlg
+        property var advancedStyle: ({})
+        property var inlineRuns: []
+        property string inlineText: ""
+        property var tableOptions: ({})
+        property var regions: []
+        property int selectedRegion: -1
+        property bool changing: false
+        title: tx("book.layout_review")
+        anchors.centerIn: parent
+        width: Math.min(win.width - 60, 750)
+        height: Math.min(win.height - 60, 590)
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        standardButtons: Dialog.NoButton
+        function saveRegion() {
+            if (selectedRegion < 0 || selectedRegion >= regions.length) return
+            var region = regions[selectedRegion]
+            if (region.type !== "table") {
+                region.type = kindBox.currentValue
+                if (region.type === "heading") region.headingLevel = regionHeadingLevel.value
+                else delete region.headingLevel
+                region.text = regionText.text
+                if (inlineRuns.length) region.inlineRuns = JSON.parse(JSON.stringify(inlineRuns))
+                else delete region.inlineRuns
+                if (regionMarginRole.currentIndex===0) delete region.marginRole
+                else region.marginRole=["","header","footer","number","footnote"][regionMarginRole.currentIndex]
+                region.style = {
+                    family: regionFont.text.trim(),
+                    size: regionSize.value,
+                    color: regionColor.currentValue,
+                    alignment: regionAlign.currentValue,
+                    bold: regionBold.checked,
+                    italic: regionItalic.checked,
+                    underline: regionUnderline.checked,
+                    linePercent: regionLineSpacing.value,
+                    afterPt: regionAfterSpacing.value
+                }
+                var advancedKeys = ["direction","beforePt","leftPt","rightPt","firstPt","strike",
+                                    "highlight","keepLines","pageBreakBefore","letterSpacingPt"]
+                for (var k = 0; k < advancedKeys.length; ++k) {
+                    var key = advancedKeys[k]
+                    if (advancedStyle[key] !== undefined) region.style[key] = advancedStyle[key]
+                }
+            } else {
+                var rows = regionText.text.split("\n")
+                var cells = []
+                for (var r = 0; r < rows.length; ++r) cells.push(rows[r].split("\t"))
+                region.rows = cells
+                delete region.inlineRuns
+                region.tableStyle = JSON.parse(JSON.stringify(tableOptions))
+            }
+            regions[selectedRegion] = region
+        }
+        function loadRegion(index) {
+            saveRegion()
+            selectedRegion = index
+            if (index < 0 || index >= regions.length) return
+            changing = true
+            var region = regions[index]
+            inlineRuns = []
+            inlineFeedback.text=tx("book.inline_note")
+            if (region.type === "table") {
+                var lines = []
+                for (var r = 0; r < region.rows.length; ++r) lines.push(region.rows[r].join("\t"))
+                regionText.text = lines.join("\n")
+                kindBox.currentIndex = 3
+                tableOptions = JSON.parse(JSON.stringify(region.tableStyle || {}))
+            } else {
+                kindBox.currentIndex = region.type === "heading" ? 1 : region.type === "list" ? 2 : 0
+                regionText.text = region.text
+                inlineRuns = JSON.parse(JSON.stringify(region.inlineRuns || []))
+                regionMarginRole.currentIndex=Math.max(0,["","header","footer","number","footnote"].indexOf(region.marginRole || ""))
+                regionHeadingLevel.value = region.headingLevel || 2
+                var style = region.style || {}
+                advancedStyle = JSON.parse(JSON.stringify(style))
+                regionFont.text = style.family || ""
+                regionSize.value = style.size || (region.type === "heading" ? 15 : 11)
+                regionBold.checked = style.bold === undefined ? region.type === "heading" : style.bold
+                regionItalic.checked = !!style.italic
+                regionUnderline.checked = !!style.underline
+                regionLineSpacing.value = style.linePercent === undefined ? 100 : style.linePercent
+                regionAfterSpacing.value = style.afterPt === undefined ? 0 : style.afterPt
+                regionColor.currentIndex = Math.max(0, regionColor.indexOfValue(style.color || "#000000"))
+                regionAlign.currentIndex = Math.max(0, regionAlign.indexOfValue(style.alignment || "auto"))
+            }
+            inlineText=regionText.text
+            changing = false
+        }
+        function applyInline(key) {
+            var a=Math.min(regionText.selectionStart,regionText.selectionEnd)
+            var b=Math.max(regionText.selectionStart,regionText.selectionEnd)
+            if (a===b || regionText.text.substring(a,b).indexOf("\n")>=0) return
+            var rows=JSON.parse(JSON.stringify(inlineRuns))
+            for (var i=0;i<rows.length;++i) {
+                var end=rows[i].start+rows[i].length
+                if (a===rows[i].start && b===end) {
+                    if (rows[i][key]) delete rows[i][key]
+                    else rows[i][key]=true
+                    if (!rows[i].bold && !rows[i].italic && !rows[i].underline && !rows[i].strike) rows.splice(i,1)
+                    inlineRuns=rows
+                    inlineFeedback.text=""
+                    return
+                }
+                if (a<end && b>rows[i].start) { inlineFeedback.text=tx("book.inline_overlap"); return }
+            }
+            if (rows.length>=256) return
+            var run={start:a,length:b-a}
+            run[key]=true
+            rows.push(run)
+            rows.sort(function(x,y){return x.start-y.start})
+            inlineRuns=rows
+            inlineFeedback.text=""
+        }
+        function tableCells() {
+            var rows=regionText.text.split("\n").map(function(line) { return line.split("\t") })
+            if (!rows.length || !rows[0].length) return []
+            for (var r=0;r<rows.length;++r) if (rows[r].length!==rows[0].length) return []
+            return rows
+        }
+        function resizeTable(axis, delta) {
+            var cells=tableCells()
+            if (!cells.length) return
+            if (axis==="row") {
+                if (delta>0 && cells.length<40) cells.push(Array(cells[0].length).fill(""))
+                else if (delta<0 && cells.length>1 && cells[cells.length-1].every(function(s){return s===""})) cells.pop()
+                else return
+            } else {
+                if (delta>0 && cells[0].length<24) cells.forEach(function(r){r.push("")})
+                else if (delta<0 && cells[0].length>1 && cells.every(function(r){return r[r.length-1]===""})) cells.forEach(function(r){r.pop()})
+                else return
+            }
+            regionText.text=cells.map(function(r){return r.join("\t")}).join("\n")
+        }
+        function changeRegions(rows, index) {
+            selectedRegion = -1
+            regions = rows
+            regionPicker.currentIndex = index
+            if (index >= 0) loadRegion(index)
+            else regionText.text = ""
+        }
+        function proposeColumns(rightFirst) {
+            saveRegion()
+            var result=pdfTools.proposeBookColumns(regions,rightFirst)
+            if (!result.length) { columnFeedback.text=tx("book.columns_unavailable"); return }
+            columnFeedback.text=tx("book.columns_proposed")
+            changeRegions(result,0)
+        }
+        function moveRegion(delta) {
+            var next = selectedRegion + delta
+            if (selectedRegion < 0 || next < 0 || next >= regions.length) return
+            saveRegion()
+            var rows = regions.slice()
+            var item = rows.splice(selectedRegion, 1)[0]
+            rows.splice(next, 0, item)
+            changeRegions(rows, next)
+        }
+        function insertRegion(table) {
+            if (regions.length >= 20000) return
+            saveRegion()
+            var rows = regions.slice()
+            var next = selectedRegion < 0 ? rows.length : selectedRegion + 1
+            rows.splice(next, 0, table ? {type: "table", rows: [["", ""], ["", ""]]} :
+                {type: "paragraph", text: ""})
+            changeRegions(rows, next)
+        }
+        function removeRegion() {
+            if (selectedRegion < 0 || regions.length <= 1) return
+            saveRegion()
+            var rows = regions.slice()
+            rows.splice(selectedRegion, 1)
+            changeRegions(rows, Math.min(selectedRegion, rows.length - 1))
+        }
+        function begin(data,initialIndex) {
+            columnFeedback.text = ""
+            selectedRegion = -1
+            regions = JSON.parse(JSON.stringify(data))
+            regionPicker.currentIndex = regions.length ? Math.max(0,Math.min(regions.length-1,initialIndex || 0)) : -1
+            loadRegion(regionPicker.currentIndex)
+            open()
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.layout_warning"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ComboBox {
+                id: regionPicker
+                Layout.fillWidth: true
+                model: bookLayoutDlg.regions.length
+                delegate: ItemDelegate {
+                    required property int index
+                    width: regionPicker.width
+                    text: tx("book.region", [index + 1])
+                }
+                displayText: currentIndex >= 0 ? tx("book.region", [currentIndex + 1]) : ""
+                onActivated: function(index) { bookLayoutDlg.loadRegion(index) }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Button { text: tx("book.add_paragraph"); enabled: bookLayoutDlg.regions.length < 20000; onClicked: bookLayoutDlg.insertRegion(false) }
+                Button { text: tx("book.add_table"); enabled: bookLayoutDlg.regions.length < 20000; onClicked: bookLayoutDlg.insertRegion(true) }
+                Button { text: tx("book.move_up"); enabled: bookLayoutDlg.selectedRegion > 0; onClicked: bookLayoutDlg.moveRegion(-1) }
+                Button { text: tx("book.move_down"); enabled: bookLayoutDlg.selectedRegion >= 0 && bookLayoutDlg.selectedRegion + 1 < bookLayoutDlg.regions.length; onClicked: bookLayoutDlg.moveRegion(1) }
+                Button { text: tx("book.remove_region"); enabled: bookLayoutDlg.regions.length > 1 && bookLayoutDlg.selectedRegion >= 0; onClicked: bookLayoutDlg.removeRegion() }
+                Button { text: tx("book.columns_ltr"); enabled: bookLayoutDlg.regions.length>=4; onClicked: bookLayoutDlg.proposeColumns(false) }
+                Button { text: tx("book.columns_rtl"); enabled: bookLayoutDlg.regions.length>=4; onClicked: bookLayoutDlg.proposeColumns(true) }
+            }
+            Label { id: columnFeedback; text: ""; visible: text.length>0; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ComboBox {
+                id: kindBox
+                Layout.fillWidth: true
+                textRole: "label"
+                valueRole: "code"
+                model: [
+                    {label: tx("book.paragraph"), code: "paragraph"},
+                    {label: tx("book.heading"), code: "heading"},
+                    {label: tx("book.list"), code: "list"},
+                    {label: tx("book.table"), code: "table"}
+                ]
+                enabled: currentIndex !== 3 && bookLayoutDlg.selectedRegion >= 0
+                delegate: ItemDelegate {
+                    required property var modelData
+                    width: kindBox.width
+                    text: modelData.label
+                    enabled: modelData.code !== "table"
+                }
+            }
+            ComboBox {
+                id: regionMarginRole
+                visible: kindBox.currentIndex!==3
+                enabled: bookLayoutDlg.selectedRegion>=0
+                model: [tx("book.margin_body"),tx("book.margin_header"),tx("book.margin_footer"),tx("book.margin_number"),tx("book.margin_footnote")]
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                visible: kindBox.currentIndex === 1
+                Label { text: tx("book.heading_level") }
+                SpinBox { id: regionHeadingLevel; from: 1; to: 6; value: 2 }
+            }
+            RowLayout {
+                visible: kindBox.currentIndex !== 3
+                Layout.fillWidth: true
+                TextField {
+                    id: regionFont
+                    placeholderText: tx("book.style_font")
+                    maximumLength: 80
+                    Layout.fillWidth: true
+                }
+                SpinBox { id: regionSize; from: 8; to: 48; value: 11; editable: true }
+                CheckBox { id: regionBold; text: tx("book.style_bold") }
+                CheckBox { id: regionItalic; text: tx("book.style_italic") }
+                CheckBox { id: regionUnderline; text: tx("book.style_underline") }
+            }
+            RowLayout {
+                visible: kindBox.currentIndex !== 3
+                Layout.fillWidth: true
+                ComboBox {
+                    id: regionColor
+                    textRole: "label"
+                    valueRole: "code"
+                    model: [
+                        {label: tx("book.style_black"), code: "#000000"},
+                        {label: tx("book.style_blue"), code: "#174EA6"},
+                        {label: tx("book.style_red"), code: "#9C2626"},
+                        {label: tx("book.style_green"), code: "#176B3A"}
+                    ]
+                }
+                ComboBox {
+                    id: regionAlign
+                    textRole: "label"
+                    valueRole: "code"
+                    model: [
+                        {label: tx("book.style_auto"), code: "auto"},
+                        {label: tx("book.style_left"), code: "left"},
+                        {label: tx("book.style_center"), code: "center"},
+                        {label: tx("book.style_right"), code: "right"},
+                        {label: tx("book.style_justify"), code: "justify"}
+                    ]
+                }
+                Label { text: tx("book.style_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            }
+            RowLayout {
+                visible: kindBox.currentIndex !== 3
+                Label { text: tx("book.line_spacing") }
+                SpinBox { id: regionLineSpacing; from: 100; to: 200; stepSize: 10; value: 100; editable: true }
+                Label { text: tx("book.after_spacing") }
+                SpinBox { id: regionAfterSpacing; from: 0; to: 36; value: 0; editable: true }
+            }
+            Button {
+                text: tx("book.advanced_style")
+                visible: kindBox.currentIndex !== 3
+                enabled: bookLayoutDlg.selectedRegion >= 0
+                onClicked: bookAdvancedStyleDlg.open()
+            }
+            Label { text: tx("book.table_hint"); visible: kindBox.currentIndex === 3; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Flow {
+                Layout.fillWidth: true
+                visible: kindBox.currentIndex===3
+                spacing: 5
+                Button { text: tx("book.table_add_row"); onClicked: bookLayoutDlg.resizeTable("row",1) }
+                Button { text: tx("book.table_add_column"); onClicked: bookLayoutDlg.resizeTable("column",1) }
+                Button { text: tx("book.table_remove_row"); onClicked: bookLayoutDlg.resizeTable("row",-1) }
+                Button { text: tx("book.table_remove_column"); onClicked: bookLayoutDlg.resizeTable("column",-1) }
+                Button { text: tx("book.table_options"); onClicked: bookTableOptionsDlg.open() }
+            }
+            Label {
+                visible: kindBox.currentIndex===3
+                text: tx("book.table_resize_note")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Flow {
+                Layout.fillWidth: true
+                visible: kindBox.currentIndex!==3
+                spacing: 4
+                Button { text: tx("book.inline_bold"); enabled: regionText.selectionStart!==regionText.selectionEnd; onClicked: bookLayoutDlg.applyInline("bold") }
+                Button { text: tx("book.inline_italic"); enabled: regionText.selectionStart!==regionText.selectionEnd; onClicked: bookLayoutDlg.applyInline("italic") }
+                Button { text: tx("book.inline_underline"); enabled: regionText.selectionStart!==regionText.selectionEnd; onClicked: bookLayoutDlg.applyInline("underline") }
+                Button { text: tx("book.inline_strike"); enabled: regionText.selectionStart!==regionText.selectionEnd; onClicked: bookLayoutDlg.applyInline("strike") }
+                Button { text: tx("book.inline_clear"); enabled: bookLayoutDlg.inlineRuns.length>0; onClicked: { bookLayoutDlg.inlineRuns=[]; inlineFeedback.text="" } }
+                Label { text: tx("book.inline_count",[bookLayoutDlg.inlineRuns.length]) }
+            }
+            Label { id: inlineFeedback; visible: kindBox.currentIndex!==3; text: tx("book.inline_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                TextArea {
+                    id: regionText; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText
+                    onTextChanged: {
+                        if (!bookLayoutDlg.changing) {
+                            var oldCount=bookLayoutDlg.inlineRuns.length
+                            if (oldCount) {
+                                bookLayoutDlg.inlineRuns=pdfTools.remapBookInline(bookLayoutDlg.inlineText,text,bookLayoutDlg.inlineRuns)
+                                if (bookLayoutDlg.inlineRuns.length<oldCount) inlineFeedback.text=tx("book.inline_reset")
+                            }
+                            bookLayoutDlg.inlineText=text
+                        }
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.apply_layout")
+                enabled: bookLayoutDlg.regions.length > 0
+                onClicked: {
+                    bookLayoutDlg.saveRegion()
+                    if (pdfTools.saveBookLayout(bookEditorDlg.folder, bookEditorDlg.index, bookLayoutDlg.regions)) {
+                        bookEditorDlg.loadPage(bookEditorDlg.index)
+                        bookLayoutDlg.close()
+                    }
+                }
+            }
+            Button { text: tx("dialog.cancel"); onClicked: bookLayoutDlg.close() }
+        }
+    }
+    Dialog {
+        id: bookTableOptionsDlg
+        title: tx("book.table_options")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width-40,540)
+        height: Math.min(win.height-40,620)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            var s=bookLayoutDlg.tableOptions
+            tableHeader.checked=!!s.header
+            tableBorders.checked=s.borders===undefined || s.borders
+            tableDirection.currentIndex=s.direction==="rtl"?1:0
+            tableAlignment.currentIndex=s.alignment==="right"?2:s.alignment==="center"?1:0
+            tablePadding.value=s.padding===undefined?3:s.padding
+            tableWidthPct.value=s.widthPercent || 100
+            tableFontPt.value=s.fontSize || 11
+            tableBorderPt.value=s.borderEighthPt || 4
+            tableCellAlign.currentIndex=Math.max(0,["auto","left","center","right"].indexOf(s.cellAlignment || "auto"))
+            tableVertical.currentIndex=Math.max(0,["top","center","bottom"].indexOf(s.verticalAlignment || "top"))
+            tableHeaderFill.text=s.headerFill || ""
+            tableBodyFill.text=s.bodyFill || ""
+            tableAlternateFill.text=s.alternateFill || ""
+            tableTextColor.text=s.textColor || ""
+            tableBorderColor.text=s.borderColor || ""
+        }
+        onAccepted: {
+            var next={header:tableHeader.checked,borders:tableBorders.checked,
+                direction:tableDirection.currentIndex===1?"rtl":"ltr",
+                alignment:["left","center","right"][tableAlignment.currentIndex],
+                padding:tablePadding.value,widthPercent:tableWidthPct.value,fontSize:tableFontPt.value,
+                borderEighthPt:tableBorderPt.value,cellAlignment:["auto","left","center","right"][tableCellAlign.currentIndex],
+                verticalAlignment:["top","center","bottom"][tableVertical.currentIndex]}
+            var colors={headerFill:tableHeaderFill.text.trim(),bodyFill:tableBodyFill.text.trim(),
+                alternateFill:tableAlternateFill.text.trim(),textColor:tableTextColor.text.trim(),borderColor:tableBorderColor.text.trim()}
+            for (var key in colors) {
+                if (colors[key] && !/^#[0-9a-fA-F]{6}$/.test(colors[key])) {
+                    showToast("book.table_color_invalid",[])
+                    return
+                }
+                if (colors[key]) next[key]=colors[key]
+            }
+            bookLayoutDlg.tableOptions=next
+        }
+        ScrollView {
+            anchors.fill: parent
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: parent.width
+            CheckBox { id:tableHeader; text:tx("book.table_header") }
+            CheckBox { id:tableBorders; text:tx("book.table_borders") }
+            Label { text:tx("book.style_direction") }
+            ComboBox { id:tableDirection; model:[tx("book.style_ltr"),tx("book.style_rtl")]; Layout.fillWidth:true }
+            Label { text:tx("book.table_alignment") }
+            ComboBox { id:tableAlignment; model:[tx("book.style_left"),tx("book.style_center"),tx("book.style_right")]; Layout.fillWidth:true }
+            RowLayout {
+                Label { text:tx("book.table_padding") }
+                SpinBox { id:tablePadding; from:0; to:12; editable:true }
+            }
+            GridLayout {
+                columns: 2
+                Layout.fillWidth: true
+                Label { text:tx("book.table_width_percent") }
+                SpinBox { id:tableWidthPct; from:25; to:100; editable:true }
+                Label { text:tx("book.table_font_pt") }
+                SpinBox { id:tableFontPt; from:8; to:24; editable:true }
+                Label { text:tx("book.table_border_eighth") }
+                SpinBox { id:tableBorderPt; from:2; to:16; editable:true }
+                Label { text:tx("book.table_cell_align") }
+                ComboBox { id:tableCellAlign; model:[tx("book.style_auto"),tx("book.style_left"),tx("book.style_center"),tx("book.style_right")]; Layout.fillWidth:true }
+                Label { text:tx("book.table_vertical") }
+                ComboBox { id:tableVertical; model:[tx("book.table_top"),tx("book.style_center"),tx("book.table_bottom")]; Layout.fillWidth:true }
+                Label { text:tx("book.table_header_fill") }
+                TextField { id:tableHeaderFill; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
+                Label { text:tx("book.table_body_fill") }
+                TextField { id:tableBodyFill; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
+                Label { text:tx("book.table_alternate_fill") }
+                TextField { id:tableAlternateFill; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
+                Label { text:tx("book.table_text_color") }
+                TextField { id:tableTextColor; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
+                Label { text:tx("book.table_border_color") }
+                TextField { id:tableBorderColor; placeholderText:tx("book.table_hex_hint"); maximumLength:7; Layout.fillWidth:true }
+            }
+            Label { text:tx("book.table_color_note"); wrapMode:Text.WordWrap; Layout.fillWidth:true }
+            }
+        }
+    }
+    Dialog {
+        id: bookAdvancedStyleDlg
+        title: tx("book.advanced_style")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(win.width - 40, 540)
+        height: Math.min(win.height - 40, 560)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: {
+            var s = bookLayoutDlg.advancedStyle
+            advancedDirection.currentIndex = Math.max(0,advancedDirection.indexOfValue(s.direction || "auto"))
+            advancedBefore.value = s.beforePt || 0
+            advancedLeft.value = s.leftPt || 0
+            advancedRight.value = s.rightPt || 0
+            advancedFirst.value = s.firstPt || 0
+            advancedLetter.value = s.letterSpacingPt || 0
+            advancedStrike.checked = !!s.strike
+            advancedHighlight.currentIndex = Math.max(0,advancedHighlight.indexOfValue(s.highlight || "none"))
+            advancedKeep.checked = !!s.keepLines
+            advancedBreak.checked = !!s.pageBreakBefore
+        }
+        onAccepted: bookLayoutDlg.advancedStyle = {
+            direction: advancedDirection.currentValue, beforePt: advancedBefore.value,
+            leftPt: advancedLeft.value, rightPt: advancedRight.value, firstPt: advancedFirst.value,
+            strike: advancedStrike.checked, highlight: advancedHighlight.currentValue,
+            keepLines: advancedKeep.checked, pageBreakBefore: advancedBreak.checked,
+            letterSpacingPt: advancedLetter.value
+        }
+        ScrollView {
+            anchors.fill: parent
+            contentWidth: availableWidth
+            ColumnLayout {
+                width: parent.width
+                Label { text: tx("book.style_direction") }
+                ComboBox {
+                    id: advancedDirection
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "code"
+                    model: [{label:tx("book.style_auto"),code:"auto"},
+                            {label:tx("book.style_rtl"),code:"rtl"},
+                            {label:tx("book.style_ltr"),code:"ltr"}]
+                }
+                GridLayout {
+                    columns: 2
+                    Layout.fillWidth: true
+                    Label { text: tx("book.style_before") }
+                    SpinBox { id: advancedBefore; from: 0; to: 36; editable: true }
+                    Label { text: tx("book.style_left_indent") }
+                    SpinBox { id: advancedLeft; from: 0; to: 72; editable: true }
+                    Label { text: tx("book.style_right_indent") }
+                    SpinBox { id: advancedRight; from: 0; to: 72; editable: true }
+                    Label { text: tx("book.style_first_indent") }
+                    SpinBox { id: advancedFirst; from: -36; to: 72; editable: true }
+                    Label { text: tx("book.style_letter_spacing") }
+                    SpinBox { id: advancedLetter; from: 0; to: 5; editable: true }
+                }
+                CheckBox { id: advancedStrike; text: tx("book.style_strike") }
+                Label { text: tx("book.style_highlight") }
+                ComboBox {
+                    id: advancedHighlight
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "code"
+                    model: [{label:tx("book.style_no_highlight"),code:"none"},
+                            {label:tx("book.style_yellow_highlight"),code:"#FFF59D"},
+                            {label:tx("book.style_blue_highlight"),code:"#BBDEFB"},
+                            {label:tx("book.style_green_highlight"),code:"#C8E6C9"}]
+                }
+                CheckBox { id: advancedKeep; text: tx("book.style_keep_lines") }
+                CheckBox { id: advancedBreak; text: tx("book.style_break_before") }
+                Label { text: tx("book.style_advanced_note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            }
+        }
+    }
+    Dialog {
+        id: bookEditorDlg
+        property string folder: ""
+        property int total: 0
+        property int index: 0
+        property var pageData: ({})
+        property bool loading: false
+        property bool dirty: false
+        property var suggestions: []
+        title: tx("book.editor")
+        anchors.centerIn: parent
+        width: Math.min(win.width - 40, 1180)
+        height: Math.min(win.height - 40, 780)
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        standardButtons: Dialog.NoButton
+        Timer { id: bookAutosave; interval: 2200; repeat: false; onTriggered: { if (!pdfTools.busy) bookEditorDlg.savePage() } }
+        function savePage() {
+            if (!dirty) return true
+            if (!pdfTools.saveBookPage(folder, index, bookText.text)) return false
+            pageData=pdfTools.bookPage(folder,index)
+            dirty = false
+            return true
+        }
+        function loadPage(page) {
+            if (!savePage()) return
+            loading = true
+            index = page
+            pageData = pdfTools.bookPage(folder, page)
+            bookText.text = pageData.text !== undefined ? pageData.text : ""
+            dirty = false
+            suggestions = []
+            loading = false
+        }
+        function exportAs(format) {
+            if (!savePage()) return
+            bookExportOptions.begin(format)
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            Label { text: tx("book.note"); wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text:tx("book.lang_embedded_note"); visible:bookEditorDlg.pageData.textSource==="embedded"; wrapMode:Text.WordWrap; Layout.fillWidth:true }
+            Label { text: tx("book.auto_crop_review"); visible: !!bookEditorDlg.pageData.autoCropApplied && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.orientation_review"); visible: !!bookEditorDlg.pageData.orientationReview && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label { text: tx("book.bow_review"); visible: !!bookEditorDlg.pageData.bowReview && !bookEditorDlg.pageData.reviewed; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Label {
+                visible: !!bookEditorDlg.pageData.qualityReview && !bookEditorDlg.pageData.reviewed
+                text: tx("book.quality_flag")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookEditorDlg.pageData.scanQuality && bookEditorDlg.pageData.scanQuality.contrast !== undefined
+                text: visible ? tx("book.quality_metrics",[bookEditorDlg.pageData.scanQuality.contrast,
+                    bookEditorDlg.pageData.scanQuality.darkPercent,bookEditorDlg.pageData.scanQuality.whitePercent,
+                    bookEditorDlg.pageData.scanQuality.edgeDarkPercent]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookEditorDlg.pageData.scanQuality && bookEditorDlg.pageData.scanQuality.illuminationSpread !== undefined
+                text: visible ? tx("book.illumination_metric",[bookEditorDlg.pageData.scanQuality.illuminationSpread]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookEditorDlg.pageData.processedQuality && bookEditorDlg.pageData.processedQuality.contrast !== undefined
+                text: visible ? tx("book.processed_metrics",[bookEditorDlg.pageData.processedQuality.contrast,
+                    bookEditorDlg.pageData.processedQuality.darkPercent,bookEditorDlg.pageData.processedQuality.whitePercent,
+                    bookEditorDlg.pageData.processedQuality.edgeDarkPercent,bookEditorDlg.pageData.processedQuality.illuminationSpread]) : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                property var quality:bookEditorDlg.pageData.scanQuality || ({})
+                visible:quality.sparseContrast!==undefined && quality.edgeStrength!==undefined
+                text:visible?tx("book.scan_detail_metrics",[quality.sparseContrast,quality.edgeStrength/100]):""
+                wrapMode:Text.WordWrap
+                Layout.fillWidth:true
+            }
+            Label {
+                visible: bookEditorDlg.pageData.meanConfidence !== undefined
+                text: tx("book.ocr_stats", [Math.round(bookEditorDlg.pageData.meanConfidence || 0),
+                    bookEditorDlg.pageData.ocrWordCount || 0, bookEditorDlg.pageData.arabicWordCount || 0,
+                    bookEditorDlg.pageData.latinWordCount || 0])
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: !!bookEditorDlg.pageData.autoLanguage
+                text: tx(bookEditorDlg.pageData.ocrLanguage === "ara+eng" ? "book.lang_priority_ar" : "book.lang_priority_en")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: bookEditorDlg.pageData.scriptEvidence !== undefined
+                text: tx("book.script_detected", [tx(bookEditorDlg.pageData.scriptEvidence === "arabic" ? "book.script_arabic" :
+                    bookEditorDlg.pageData.scriptEvidence === "latin" ? "book.script_latin" :
+                    bookEditorDlg.pageData.scriptEvidence === "mixed" ? "book.script_mixed" : "book.script_unknown")])
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: tx("book.review_inferred_table")
+                visible: !bookEditorDlg.pageData.reviewed && (bookEditorDlg.pageData.layout || []).some(function(r) { return r.inferred === true })
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            RowLayout {
+                Button { text: tx("book.previous"); enabled: bookEditorDlg.index > 0; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index - 1) }
+                SpinBox {
+                    from: 1
+                    to: Math.max(1, bookEditorDlg.total)
+                    value: bookEditorDlg.index + 1
+                    editable: true
+                    onValueModified: bookEditorDlg.loadPage(value - 1)
+                }
+                Label { text: tx("book.progress", [bookEditorDlg.index + 1, bookEditorDlg.total]) }
+                Button { text: tx("book.next"); enabled: bookEditorDlg.index + 1 < bookEditorDlg.total; onClicked: bookEditorDlg.loadPage(bookEditorDlg.index + 1) }
+                Label { text: tx("book.low", [bookEditorDlg.pageData.lowConfidence || 0]) }
+                Button {
+                    text: tx("book.audit")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) pdfTools.startBookAudit(bookEditorDlg.folder) }
+                }
+                Button {
+                    text: tx("book.backup")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) bookBackupDestinationDlg.open() }
+                }
+                Button {
+                    text: tx("book.review_queue")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) pdfTools.startBookReviewQueue(bookEditorDlg.folder) }
+                }
+                Button {
+                    text: tx("book.page_overview")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) bookOverviewDlg.begin() }
+                }
+                Button {
+                    text: tx("book.margin_candidates")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) bookMarginsDlg.begin() }
+                }
+                Button {
+                    text: tx("book.page_memo")
+                    enabled: !pdfTools.busy
+                    onClicked: { if (bookEditorDlg.savePage()) bookMemoDlg.begin(bookEditorDlg.index) }
+                }
+                Button {
+                    text: bookEditorDlg.pageData.reviewed ? tx("book.review_reopen") : tx("book.review_mark")
+                    enabled: !pdfTools.busy && bookEditorDlg.pageData.text !== undefined
+                    onClicked: {
+                        if (!bookEditorDlg.savePage()) return
+                        if (pdfTools.markBookReviewed(bookEditorDlg.folder, bookEditorDlg.index, !bookEditorDlg.pageData.reviewed))
+                            bookEditorDlg.loadPage(bookEditorDlg.index)
+                    }
+                }
+                CheckBox { id: showCleanBook; text: tx("book.cleaned_preview"); visible: !!bookEditorDlg.pageData.cleanPreview; checked: false }
+                CheckBox {
+                    id: showOcrBoxes
+                    text: tx("book.ocr_boxes")
+                    enabled: !!bookEditorDlg.pageData.ocrWidth && (!bookEditorDlg.pageData.cleanPreview || showCleanBook.checked)
+                    checked: false
+                }
+                Item { Layout.fillWidth: true }
+                Button { text: tx("book.save"); enabled: bookEditorDlg.dirty; onClicked: bookEditorDlg.savePage() }
+                Button { text: tx("book.layout_review"); enabled: !bookEditorDlg.dirty && bookEditorDlg.pageData.text !== undefined; onClicked: {
+                    var page = bookEditorDlg.pageData
+                    var regions = page.layout || []
+                    if (!page.layoutEdited && (page.text !== page.originalText || !page.layoutMatchesText))
+                        regions = [{type: "paragraph", text: page.text}]
+                    if (!regions.length) regions = [{type: "paragraph", text: page.text || ""}]
+                    bookLayoutDlg.begin(regions)
+                } }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: tx("book.review_word") }
+                ComboBox {
+                    id: uncertainWords
+                    Layout.fillWidth: true
+                    model: bookEditorDlg.pageData.uncertain || []
+                    textRole: "word"
+                    enabled: count > 0
+                    onActivated: function(index) {
+                        var word = model[index].word
+                        bookEditorDlg.suggestions = pdfTools.bookSuggestions(bookEditorDlg.folder, bookEditorDlg.index, word)
+                        var position = bookText.text.indexOf(word, bookText.cursorPosition)
+                        if (position < 0) position = bookText.text.indexOf(word)
+                        if (position >= 0) {
+                            bookText.forceActiveFocus()
+                            bookText.select(position, position + word.length)
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                ComboBox { id: suggestionBox; model: bookEditorDlg.suggestions; Layout.fillWidth: true; enabled: count > 0 }
+                Button {
+                    text: tx("book.apply_suggestion")
+                    enabled: suggestionBox.count > 0 && uncertainWords.count > 0 && bookText.selectedText === uncertainWords.model[uncertainWords.currentIndex].word
+                    onClicked: {
+                        var start = bookText.selectionStart
+                        var end = bookText.selectionEnd
+                        bookText.remove(start, end)
+                        bookText.insert(start, suggestionBox.currentText)
+                    }
+                }
+                Button {
+                    text: tx("book.dictionary_add")
+                    enabled: bookText.selectedText.length > 0 && bookText.selectedText.length <= 64
+                    onClicked: pdfTools.addBookDictionaryWord(bookEditorDlg.folder, bookText.selectedText)
+                }
+                Button {
+                    text: tx("book.search_all")
+                    enabled: !pdfTools.busy
+                    onClicked: {
+                        if (bookEditorDlg.savePage()) {
+                            bookSearchDlg.searchResults = ({})
+                            bookSearchDlg.open()
+                        }
+                    }
+                }
+                Button { text: tx("book.replace_all"); enabled: !pdfTools.busy; onClicked: bookReplaceDlg.open() }
+                Button { text: tx("book.rerun"); enabled: !pdfTools.busy; onClicked: bookRerunDlg.open() }
+                Button { text: tx("book.geometry"); enabled: !pdfTools.busy && !!bookEditorDlg.pageData.preview; onClicked: bookGeometryDlg.begin() }
+                Button {
+                    text: tx("book.figure_or_region")
+                    enabled: !pdfTools.busy && !!bookEditorDlg.pageData.preview
+                    onClicked: { if (bookEditorDlg.savePage()) bookFigureDlg.open() }
+                }
+                Button { text: tx("book.restore"); enabled: !pdfTools.busy && (!!bookEditorDlg.pageData.history && bookEditorDlg.pageData.history.length > 0 || bookEditorDlg.dirty); onClicked: bookRestoreDlg.open() }
+                Button {
+                    text: tx("book.redo")
+                    enabled: !pdfTools.busy && !bookEditorDlg.dirty && !!bookEditorDlg.pageData.redo && bookEditorDlg.pageData.redo.length > 0
+                    onClicked: {
+                        if (pdfTools.redoBookRevision(bookEditorDlg.folder, bookEditorDlg.index))
+                            bookEditorDlg.loadPage(bookEditorDlg.index)
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                Image {
+                    id: bookScanImage
+                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    source: showCleanBook.checked && bookEditorDlg.pageData.cleanPreview ? bookEditorDlg.pageData.cleanPreview : bookEditorDlg.pageData.preview || ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                    Canvas {
+                        id: bookWordOverlay
+                        anchors.fill: parent
+                        visible: showOcrBoxes.checked && showOcrBoxes.enabled && bookScanImage.status===Image.Ready
+                        property var pageRecord: bookEditorDlg.pageData
+                        property real imageW: bookScanImage.paintedWidth
+                        property real imageH: bookScanImage.paintedHeight
+                        onPageRecordChanged: requestPaint()
+                        onImageWChanged: requestPaint()
+                        onImageHChanged: requestPaint()
+                        onVisibleChanged: requestPaint()
+                        onPaint: {
+                            var ctx=getContext("2d")
+                            ctx.clearRect(0,0,width,height)
+                            if (!visible || !pageRecord.ocrWidth || !pageRecord.ocrHeight) return
+                            var sx=imageW/pageRecord.ocrWidth, sy=imageH/pageRecord.ocrHeight
+                            var dx=(width-imageW)/2, dy=(height-imageH)/2
+                            var words=pageRecord.words || []
+                            ctx.strokeStyle="#d97706"
+                            ctx.lineWidth=1.5
+                            var drawn=0
+                            for (var i=0;i<words.length && drawn<2000;++i) {
+                                var w=words[i]
+                                if (w.confidence>=70 || w.width<=0 || w.height<=0 ||
+                                    w.x<0 || w.y<0 || w.x+w.width>pageRecord.ocrWidth ||
+                                    w.y+w.height>pageRecord.ocrHeight) continue
+                                ctx.strokeRect(dx+w.x*sx,dy+w.y*sy,w.width*sx,w.height*sy)
+                                ++drawn
+                            }
+                        }
+                    }
+                }
+                ScrollView {
+                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    TextArea {
+                        id: bookText
+                        readOnly: bookEditorDlg.pageData.text === undefined
+                        wrapMode: TextEdit.Wrap
+                        textFormat: TextEdit.PlainText
+                        placeholderText: tx("book.not_processed")
+                        onTextChanged: {
+                            if (!bookEditorDlg.loading && !readOnly) {
+                                bookEditorDlg.dirty = true
+                                bookAutosave.restart()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: tx("book.resume")
+                onClicked: {
+                    if (!bookEditorDlg.savePage()) return
+                    if (pdfTools.resumeBook(bookEditorDlg.folder)) bookEditorDlg.close()
+                }
+            }
+            Button {
+                text: tx("book.append")
+                enabled: !pdfTools.busy
+                onClicked: {
+                    if (bookEditorDlg.savePage() && requireProvider("qpdf") && (pdfTools.bookInfo(bookEditorDlg.folder).languages==="embedded" || requireProvider("tesseract")))
+                        bookAppendDlg.open()
+                }
+            }
+            Button {
+                text: tx("book.append_images")
+                enabled: !pdfTools.busy
+                onClicked: {
+                    if (bookEditorDlg.savePage() && requireProvider("qpdf") && (pdfTools.bookInfo(bookEditorDlg.folder).languages==="embedded" || requireProvider("tesseract")))
+                        bookAppendPhotoMenu.open()
+                }
+                Menu {
+                    id: bookAppendPhotoMenu
+                    MenuItem { text: tx("book.append_images"); onTriggered: bookAppendImagesDlg.open() }
+                    MenuItem { text: tx("book.append_folder"); onTriggered: bookAppendFolderDlg.open() }
+                    MenuItem { text: tx("book.append_archive"); onTriggered: bookAppendArchiveDlg.open() }
+                }
+            }
+            Button { text: tx("book.export_docx"); onClicked: bookEditorDlg.exportAs("docx") }
+            Button { text: tx("book.export_pdf"); onClicked: bookEditorDlg.exportAs("pdf") }
+            Button {
+                text: tx("book.more_exports")
+                onClicked: bookExtraExportMenu.open()
+                Menu {
+                    id: bookExtraExportMenu
+                    MenuItem { text: tx("book.export_txt"); onTriggered: bookEditorDlg.exportAs("txt") }
+                    MenuItem { text: tx("book.export_html"); onTriggered: bookEditorDlg.exportAs("html") }
+                    MenuItem { text: tx("book.export_epub"); onTriggered: bookEditorDlg.exportAs("epub") }
+                    MenuItem { text: tx("book.export_odt"); onTriggered: bookEditorDlg.exportAs("odt") }
+                    MenuItem { text: tx("book.export_images"); onTriggered: bookEditorDlg.exportAs("zip") }
+                }
+            }
+            Button { text: tx("book.structured_docx"); onClicked: bookEditorDlg.exportAs("structured-docx") }
+            Button { text: tx("book.structured_pdf"); onClicked: bookEditorDlg.exportAs("structured-pdf") }
+            Button { text: tx("dialog.close"); onClicked: { if (bookEditorDlg.savePage()) bookEditorDlg.close() } }
+        }
     }
 
     Dialog {
@@ -1267,6 +4143,16 @@ ApplicationWindow {
         printOrientation.currentIndex = 0
         actualPrintSize.checked = true
         printScale.value = 100
+        printBooklet.checked=false
+        printBinding.currentIndex=0
+        printSignature.currentIndex=0
+        printSide.currentIndex=0
+        printSubset.currentIndex=0
+        printDuplex.currentIndex=0
+        printReverse.checked=false
+        printMono.checked=false
+        printFit.checked=false
+        printGutter.value=4
         printOptions.open()
     }
 
@@ -1277,25 +4163,41 @@ ApplicationWindow {
         title: tx("action.print")
         modal: true
         anchors.centerIn: parent
-        width: Math.min(520, win.width - 32)
+        width: Math.min(560, win.width - 32)
+        height: Math.min(680,win.height-40)
 
-        function submit(preview) {
-            var settings = {
+        function jobSettings() {
+            return {
                 printer: printerChoice.currentValue || "",
                 paper: printPaper.currentValue || "",
                 from: printFrom.value,
                 to: printTo.value,
                 copies: printCopies.value,
                 landscape: printOrientation.currentIndex === 1,
-                scale: actualPrintSize.checked ? 100 : printScale.value
+                scale: actualPrintSize.checked ? 100 : printScale.value,
+                fit:printFit.checked,monochrome:printMono.checked,
+                booklet:printBooklet.checked,rightBinding:printBooklet.checked && printBinding.currentIndex===1,
+                signature:printBooklet.checked?[0,4,8,16,32][printSignature.currentIndex]:0,
+                side:printBooklet.checked?["all","front","back"][printSide.currentIndex]:"all",
+                subset:printBooklet.checked?"all":["all","odd","even"][printSubset.currentIndex],
+                reverse:!printBooklet.checked && printReverse.checked,
+                gutterMm:printBooklet.checked?printGutter.value:0,
+                duplex:printDuplex.enabled && printDuplex.currentIndex>=0?printDuplex.currentValue:"none"
             }
+        }
+        property var planInfo: document ? printService.printPlanInfo(document.pageCount,jobSettings()) : ({})
+        function submit(preview) {
+            var settings=jobSettings()
             if (preview)
                 printService.printPreview(document, settings)
             else if (printService.printDocument(document, settings))
                 close()
         }
 
-        GridLayout {
+        ScrollView {
+            anchors.fill: parent
+            contentWidth: availableWidth
+            GridLayout {
             width: parent.width
             columns: 2
             columnSpacing: 16
@@ -1325,6 +4227,7 @@ ApplicationWindow {
                 id: printOrientation
                 Layout.fillWidth: true
                 model: [tx("print.portrait"), tx("print.landscape")]
+                enabled: !printBooklet.checked
                 Accessible.name: tx("print.orientation")
             }
             Label { text: tx("print.pages") }
@@ -1356,11 +4259,11 @@ ApplicationWindow {
             }
             Label { text: tx("print.scale_title"); Layout.alignment: Qt.AlignTop }
             ColumnLayout {
-                RadioButton { id: actualPrintSize; text: tx("print.actual_size"); checked: true }
-                RadioButton { id: customPrintSize; text: tx("print.custom_scale") }
+                RadioButton { id: actualPrintSize; text: tx("print.actual_size"); checked: true; enabled: !printBooklet.checked && !printFit.checked }
+                RadioButton { id: customPrintSize; text: tx("print.custom_scale"); enabled: !printBooklet.checked && !printFit.checked }
                 SpinBox {
                     id: printScale
-                    enabled: customPrintSize.checked
+                    enabled: customPrintSize.checked && !printFit.checked && !printBooklet.checked
                     from: 10
                     to: 400
                     value: 100
@@ -1368,24 +4271,72 @@ ApplicationWindow {
                     Accessible.name: tx("print.custom_scale")
                 }
             }
+            CheckBox { id:printFit; text:tx("print.fit"); Layout.columnSpan:2; enabled:!printBooklet.checked }
+            CheckBox { id:printMono; text:tx("print.grayscale"); Layout.columnSpan:2 }
+            CheckBox {
+                id:printBooklet
+                text:tx("print.booklet")
+                Layout.columnSpan:2
+                onToggled: { printDuplex.currentIndex=0; printSide.currentIndex=0 }
+            }
+            Label { text:tx("print.binding"); visible:printBooklet.checked }
+            ComboBox { id:printBinding; model:[tx("print.bind_left"),tx("print.bind_right")]; visible:printBooklet.checked; Layout.fillWidth:true }
+            Label { text:tx("print.signature"); visible:printBooklet.checked }
+            ComboBox { id:printSignature; model:[tx("print.signature_all"),"4","8","16","32"]; visible:printBooklet.checked; Layout.fillWidth:true }
+            Label { text:tx("print.sides"); visible:printBooklet.checked }
+            ComboBox {
+                id:printSide
+                model:[tx("print.all"),tx("print.front"),tx("print.back")]
+                visible:printBooklet.checked
+                Layout.fillWidth:true
+                onActivated: printDuplex.currentIndex=0
+            }
+            Label { text:tx("print.gutter"); visible:printBooklet.checked }
+            SpinBox { id:printGutter; from:0; to:20; value:4; editable:true; visible:printBooklet.checked }
+            Label { text:tx("print.subset"); visible:!printBooklet.checked }
+            ComboBox { id:printSubset; model:[tx("print.all"),tx("print.odd"),tx("print.even")]; visible:!printBooklet.checked; Layout.fillWidth:true }
+            CheckBox { id:printReverse; text:tx("print.reverse"); visible:!printBooklet.checked; Layout.columnSpan:2 }
+            Label { text:tx("print.duplex") }
+            ComboBox {
+                id:printDuplex
+                Layout.fillWidth:true
+                enabled: !printBooklet.checked || printSide.currentIndex===0
+                textRole:"label"
+                valueRole:"code"
+                model: {
+                    var modes=printService.duplexModes(printerChoice.currentValue || "")
+                    var rows=[{label:tx("print.one_side"),code:"none"}]
+                    if (!printBooklet.checked && modes.indexOf("long")>=0) rows.push({label:tx("print.duplex_long"),code:"long"})
+                    if (modes.indexOf("short")>=0) rows.push({label:tx("print.duplex_short"),code:"short"})
+                    return rows
+                }
+                onModelChanged: currentIndex=0
+            }
+            Label {
+                Layout.columnSpan:2
+                Layout.fillWidth:true
+                text:printOptions.planInfo.sides!==undefined?tx("print.plan_counts",[printOptions.planInfo.sides,printOptions.planInfo.blankSlots]):tx("print.error.invalid_plan")
+                wrapMode:Text.WordWrap
+            }
             Label {
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
-                text: tx("print.scale_hint")
+                text: printBooklet.checked?tx("print.booklet_hint"):printFit.checked?tx("print.fit_hint"):tx("print.scale_hint")
                 wrapMode: Text.WordWrap
+            }
             }
         }
         footer: DialogButtonBox {
             Button {
                 text: tx("action.print")
                 highlighted: !printOptions.previewFirst
-                enabled: printerChoice.currentIndex >= 0 && printFrom.value <= printTo.value
+                enabled: printerChoice.currentIndex >= 0 && printOptions.planInfo.sides>0
                 onClicked: printOptions.submit(false)
             }
             Button {
                 text: tx("action.print_preview")
                 highlighted: printOptions.previewFirst
-                enabled: printFrom.value <= printTo.value
+                enabled: printOptions.planInfo.sides>0
                 onClicked: printOptions.submit(true)
             }
             Button { text: tx("dialog.cancel"); onClicked: printOptions.reject() }
@@ -1486,7 +4437,7 @@ ApplicationWindow {
             Button { text: tx("action.print"); Layout.fillWidth: true; enabled: printService.available; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); openPrintOptions(false, false) } }
             Button { text: tx("action.find"); Layout.fillWidth: true; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); searchDlg.open() } }
             Button { text: tx("action.compare"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); compareDlg.open() } }
-            Button { text: tx("action.ocr"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }
+            Button { text: tx("action.ocr"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); if (requireProvider("qpdf")) ocrDlg.open() } }
             Button { text: tx("action.optimize"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); if (requireProvider("qpdf")) { toolOutputDlg.operation = "optimize"; toolOutputDlg.open() } } }
             Button { text: tx("action.safe_flatten"); Layout.fillWidth: true; enabled: pdfDocument.filePath !== ""; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); toolOutputDlg.operation = "safeFlatten"; toolOutputDlg.open() } }
             Button { text: tx("action.preferences"); Layout.fillWidth: true; visible: commandSearch.text === "" || text.toLowerCase().indexOf(commandSearch.text.toLowerCase()) >= 0; onClicked: { commandDlg.close(); preferencesDlg.open() } }
@@ -1623,7 +4574,7 @@ ApplicationWindow {
             title: tx("menu.document")
             Action { text: tx("action.combine"); enabled: !pdfDocument.locked; onTriggered: appendDlg.open() }
             Action { text: tx("action.compare"); enabled: pdfDocument.filePath !== ""; onTriggered: compareDlg.open() }
-            Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }
+            Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) ocrDlg.open() } }
             MenuSeparator {}
             Action { text: tx("action.optimize"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) { toolOutputDlg.operation = "optimize"; toolOutputDlg.open() } } }
             Action { text: tx("action.linearize"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) { toolOutputDlg.operation = "linearize"; toolOutputDlg.open() } } }
@@ -1646,6 +4597,7 @@ ApplicationWindow {
             Action { text: tx("action.crop"); enabled: !pdfDocument.locked; onTriggered: chooseTool("crop") }
             Action { text: tx("action.extract"); onTriggered: extractDlg.open() }
             Action { text: tx("action.split"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) splitDlg.open() } }
+            Action { text:tx("tools.page_plan"); enabled:pdfDocument.filePath!=="" && !pdfDocument.modified && !pdfTools.busy; onTriggered:{if(requireProvider("qpdf")) pageSelectionDlg.begin()} }
             MenuSeparator {}
             Action { text: tx("action.add_page_numbers"); enabled: !pdfDocument.locked; onTriggered: pdfDocument.addPageNumbers() }
             Action { text: tx("action.bates"); enabled: !pdfDocument.locked; onTriggered: batesDlg.open() }
@@ -1692,8 +4644,14 @@ ApplicationWindow {
             title: tx("menu.convert")
             Action { text: tx("action.export_images"); enabled: pdfDocument.filePath !== ""; onTriggered: exportImagesDlg.open() }
             Action { text: tx("action.image_to_pdf"); onTriggered: imageToPdfInputDlg.open() }
+            Action { text: tx("book.create"); enabled: pdfDocument.filePath !== "" && !pdfTools.busy; onTriggered: { bookInputMode = "pdf"; bookOptionsDlg.open() } }
+            Action { text: tx("book.from_images"); enabled: !pdfTools.busy; onTriggered: bookImagesDlg.open() }
+            Action { text: tx("book.from_folder"); enabled: !pdfTools.busy; onTriggered: bookImageSourceDlg.open() }
+            Action { text: tx("book.from_archive"); enabled: !pdfTools.busy; onTriggered: bookArchiveDlg.open() }
+            Action { text: tx("book.open"); enabled: !pdfTools.busy; onTriggered: { if (Qt.platform.os==="android") localBookProjectsDlg.open(); else bookOpenDlg.open() } }
+            Action { text: tx("book.backup_verify"); enabled: !pdfTools.busy; onTriggered: bookBackupVerifyDlg.open() }
             Action { text: tx("action.office_to_pdf"); onTriggered: { if (requireProvider("libreOffice")) officeInputDlg.open() } }
-            Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf") && requireProvider("tesseract")) ocrDlg.open() } }
+            Action { text: tx("action.ocr"); enabled: pdfDocument.filePath !== ""; onTriggered: { if (requireProvider("qpdf")) ocrDlg.open() } }
         }
 
         Menu {

@@ -5,13 +5,19 @@ on:
     branches: [ main, develop ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_book_acceptance:
+        description: 'Run 500 and 1000 page OCR recovery benchmarks in addition to 200 pages'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: maenpdf-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve useful native verification; newer queued revisions may supersede pending runs.
+  cancel-in-progress: false
 
 env:
   QT_VERSION: '6.11.2'
@@ -41,6 +47,14 @@ jobs:
           python tests/shortcuts_audit.py
           python tests/ui_wiring_audit.py
           python tests/open_source_audit.py
+          python tests/test_score_book_ocr.py
+          python tests/test_score_book_ocr_extended.py
+          python tests/test_compare_book_ocr.py
+          python tests/test_audit_book_project.py
+          python tests/test_book_acceptance_report.py
+          python tests/test_audit_book_export.py
+          python tests/test_compare_book_benchmarks.py
+          python tests/test_validate_book_benchmark.py
           python -m compileall -q tests
 
   windows-modern:
@@ -190,6 +204,17 @@ jobs:
         shell: pwsh
         run: ./scripts/smoke_windows_ocr.ps1 -InstalledExe "dist/MaenPDF.exe"
 
+      - name: Benchmark 200-page editable OCR and checkpoint recovery
+        shell: pwsh
+        run: ./scripts/benchmark_book_windows.ps1 -InstalledExe "dist/MaenPDF.exe" -Pages 200 -Report "windows-diagnostics/book-benchmark.json"
+
+      - name: Final 500 and 1000 page editable OCR acceptance
+        if: github.ref == 'refs/heads/main' || inputs.full_book_acceptance == true
+        shell: pwsh
+        run: |
+          ./scripts/benchmark_book_windows.ps1 -InstalledExe "dist/MaenPDF.exe" -Pages 500 -Report "windows-diagnostics/book-benchmark-500.json"
+          ./scripts/benchmark_book_windows.ps1 -InstalledExe "dist/MaenPDF.exe" -Pages 1000 -Report "windows-diagnostics/book-benchmark-1000.json"
+
       - name: Build Windows installer
         shell: pwsh
         run: |
@@ -319,6 +344,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Cache Gradle public dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ runner.os }}-maenpdf-gradle-${{ env.QT_VERSION }}-${{ hashFiles('android/**', 'CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-maenpdf-gradle-${{ env.QT_VERSION }}-
       - uses: android-actions/setup-android@v4.0.4
         with:
           packages: platform-tools
@@ -383,7 +417,22 @@ jobs:
           QT_ANDROID_KEYSTORE_ALIAS: maenpdf-ci-test
           QT_ANDROID_KEYSTORE_STORE_PASS: maenpdf-ci-test
           QT_ANDROID_KEYSTORE_KEY_PASS: maenpdf-ci-test
-        run: cmake --build build-android --target apk --parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/android-build-$attempt.log"
+            if cmake --build build-android --target apk --parallel 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            # Retry only a recognized temporary dependency-download limit.
+            # Compile, signing and other failures must still fail CI immediately.
+            if [ "$attempt" -eq 3 ] || ! grep -q 'Received status code 429' "$log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
+          exit 1
 
       - name: Verify and preserve installable CI APK
         shell: bash
