@@ -1924,7 +1924,14 @@ int main(int argc, char *argv[])
         const QJsonObject beforePhotoAppend = BookProject::manifest(folder);
         const QJsonObject savedFirstPage = BookProject::readObject(BookProject::pagePath(folder,0,QStringLiteral("json")));
         const int beforePhotoCount = beforePhotoAppend.value(QStringLiteral("pageCount")).toInt();
-        if (tools.appendBookImages(folder,{QDir(folder).filePath(QStringLiteral("missing-photo.png"))}) ||
+        // A pre-existing orphan must block append, but the append's own temporary
+        // photos-XXXXXX staging directory must not be mistaken for an orphan.
+        const QString orphanBeforeAppend=QDir(folder).filePath(QStringLiteral("photos-ZZZ999"));
+        if (!QDir(folder).mkdir(QStringLiteral("photos-ZZZ999")) ||
+            tools.appendBookImages(folder,{BookProject::pagePath(folder,0,QStringLiteral("png"))}) ||
+            BookProject::manifest(folder)!=beforePhotoAppend ||
+            !QDir().rmdir(orphanBeforeAppend) ||
+            tools.appendBookImages(folder,{QDir(folder).filePath(QStringLiteral("missing-photo.png"))}) ||
             BookProject::manifest(folder) != beforePhotoAppend ||
             !tools.appendBookImages(folder,{BookProject::pagePath(folder,0,QStringLiteral("png"))})) return EXIT_FAILURE;
         const QJsonObject afterPhotoAppend = BookProject::manifest(folder);
