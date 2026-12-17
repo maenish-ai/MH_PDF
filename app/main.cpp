@@ -256,6 +256,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     QTemporaryDir dir;
     if (!dir.isValid()) return false;
     trace.stage = QStringLiteral("page plan validation");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     const QList<int> expectedOrder{3,2,1,5};
     if (PdfPagePlan::parse(QStringLiteral("3-1,5"),5)!=expectedOrder ||
         PdfPagePlan::parse(QStringLiteral("٣-١،٥"),5)!=expectedOrder ||
@@ -269,6 +270,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         !PdfPagePlan::parse(QStringLiteral("1-2001"),2001).isEmpty() ||
         !PdfPagePlan::providerRange(QList<int>{1,1}).isEmpty()) return false;
     trace.stage = QStringLiteral("bounded archive copy");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     {
         // Exercise staging without platform-specific content providers.
         QByteArray bytes("bounded test");
@@ -296,6 +298,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         if (!stream.seek(0) || !target.seek(0) || BookArchive::copyExact(stream,target,bytes.size()+1)) return false;
     }
     trace.stage = QStringLiteral("generate 1000 raster fixtures");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     QStringList images;
     // Reverse input order intentionally; numeric sorting must restore page 1..1000.
     for (int i = 1000; i >= 1; --i) {
@@ -306,16 +309,21 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         images << path;
     }
     trace.stage = QStringLiteral("200/500/1000-page image PDF generation");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     for (int count : {200, 500, 1000}) {
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_GENERATE_PAGES=%1").arg(count));
         const QString path = dir.filePath(QStringLiteral("book-%1.pdf").arg(count));
         if (!tools.imagesToPdf(images.mid(images.size() - count), path)) return false;
         QPdfDocument pdf;
         if (pdf.load(path) != QPdfDocument::Error::None || pdf.pageCount() != count) return false;
-        for (int i = 0; i < count; ++i)
+        for (int i = 0; i < count; ++i) {
+            if (i % 100 == 0) AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_VERIFY_PAGE=%1/%2").arg(i).arg(count));
             if (qAbs(pdf.pagePointSize(i).width() - (51 + i)) > 1.0) return false;
+        }
         pdf.close();
     }
     trace.stage = QStringLiteral("PDF provider operations and page selection");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     // Provider-independent real PDF text extraction and image-only manual transcription.
     const QString digitalSource=dir.filePath(QStringLiteral("embedded-input.pdf"));
     {
@@ -426,6 +434,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         }
     }
     trace.stage = QStringLiteral("embedded text and manual transcription");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     QTemporaryDir embeddedProject,manualProject;
     const QString manualSource=dir.filePath(QStringLiteral("manual-input.pdf"));
     if (!embeddedProject.isValid() || !manualProject.isValid() ||
@@ -468,6 +477,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             !BookProject::page(manualProject.path(),1).value(QStringLiteral("text")).toString().contains(QStringLiteral("Embedded native text 123"))) return false;
     }
     trace.stage = QStringLiteral("layout text inventory validation");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     if (!BookLayout::sameTextInventory(QStringLiteral("one two\nthree"),QStringLiteral("three one two")) ||
         BookLayout::sameTextInventory(QStringLiteral("one two two"),QStringLiteral("one one two")) ||
         BookLayout::sameTextInventory(QStringLiteral("one two"),QStringLiteral("one"))) return false;
@@ -481,6 +491,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     layoutSample.fill(Qt::white);
     if (BookLayout::toText(BookLayout::analyze(QJsonArray{validWord,malformedWord,fractionalWord},layoutSample))!=QStringLiteral("safe")) return false;
     trace.stage = QStringLiteral("retained original photo integrity");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     QTemporaryDir retainedProject;
     QStringList retainedPhotos;
     if (!retainedProject.isValid() ||
@@ -551,6 +562,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     if (!BookProject::writeObject(indexPath,originalPhotoIndex) ||
         !BookProject::verifyOriginalPhotos(retainedProject.path(),checkedOriginals,mappedPages)) return false;
     trace.stage = QStringLiteral("corrupt retained photo recovery");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     const QString output = dir.filePath(QStringLiteral("book-200.pdf"));
     const QString manual = dir.filePath(QStringLiteral("manual.pdf"));
     if (!tools.imagesToPdf({images.first(), images.last()}, manual, 0, true)) return false;
@@ -560,6 +572,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         qAbs(reordered.pagePointSize(1).width() - 51.0) > 1.0) return false;
     reordered.close();
     trace.stage = QStringLiteral("duplicate and similar image inspection");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     const QString duplicate = dir.filePath(QStringLiteral("page-1002.png"));
     if (!QFile::copy(images.last(), duplicate)) return false;
     const QVariantList inspected = tools.inspectBookImages({images.first(), duplicate, images.last()});
@@ -586,6 +599,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
         candidatePhotos.at(1).toMap().value(QStringLiteral("duplicate")).toBool() ||
         candidatePhotos.at(1).toMap().value(QStringLiteral("filenameGap")).toInt() != 1) return false;
     trace.stage = QStringLiteral("Arabic filename numbering and collision detection");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     const QString numberedA=dir.filePath(QStringLiteral("numbered-a.png"));
     const QString numberedB=dir.filePath(QStringLiteral("numbered-b.png"));
     const QString numberedC=dir.filePath(QStringLiteral("numbered-c.png"));
@@ -610,6 +624,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
             numberedPhotos.at(2).toMap().value(QStringLiteral("duplicateGroup")).toInt()) ||
         !tools.inspectBookImages({numberedA,numberedA}).isEmpty()) return false;
     trace.stage = QStringLiteral("corrupt input rejection and output preservation");
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     QFile original(output);
     if (!original.open(QIODevice::ReadOnly)) return false;
     const QByteArray bytes = original.readAll();
