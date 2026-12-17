@@ -494,12 +494,14 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     QTemporaryDir retainedProject;
     QStringList retainedPhotos;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("PHOTO_INTEGRITY_PROBE=before-retain"));
     if (!retainedProject.isValid() ||
         !BookProject::retainPhotos({images.first(), images.last()}, retainedProject.path(), 2, retainedPhotos,
             {{QStringLiteral("languages"), QStringLiteral("eng+ara")}, {QStringLiteral("dpi"), 150}, {QStringLiteral("clean"), false}}) ||
         retainedPhotos.size() != 2 ||
         BookProject::sourceDigest(retainedPhotos.first()) != BookProject::sourceDigest(images.first()) ||
         BookProject::sourceDigest(retainedPhotos.last()) != BookProject::sourceDigest(images.last())) return false;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("PHOTO_INTEGRITY_PROBE=retain-passed"));
     const QString indexPath = QDir(retainedProject.path()).filePath(QStringLiteral("originals/index.json"));
     const QJsonObject originalPhotoIndex=BookProject::readObject(indexPath);
     const QJsonArray photoIndex = originalPhotoIndex.value(QStringLiteral("photos")).toArray();
@@ -510,18 +512,22 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     QStringList verifiedPhotos;
     QJsonObject wrongSpread=originalPhotoIndex;
     wrongSpread.insert(QStringLiteral("spreadOrder"),0);
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("PHOTO_INTEGRITY_PROBE=before-recovery"));
     if (!BookProject::writeObject(indexPath,wrongSpread) ||
         BookProject::recoverPhotos(retainedProject.path(),verifiedPhotos,recoveredSettings) ||
         !BookProject::writeObject(indexPath,originalPhotoIndex) ||
         !BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings) ||
         verifiedPhotos.size() != 2 || recoveredSettings.value(QStringLiteral("spreadOrder")).toInt() != 2 ||
         recoveredSettings.value(QStringLiteral("dpi")).toInt() != 150) return false;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("PHOTO_INTEGRITY_PROBE=recovery-passed"));
     int mappedPages = 0;
     QStringList checkedOriginals;
     if (!BookProject::verifyOriginalPhotos(retainedProject.path(), checkedOriginals, mappedPages) ||
         checkedOriginals != verifiedPhotos ||
         mappedPages != 2 + photoIndex.at(1).toObject().value(QStringLiteral("pages")).toInt()) return false;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("PHOTO_INTEGRITY_PROBE=initial-verify-passed"));
     QFile tampered(verifiedPhotos.last());
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("PHOTO_INTEGRITY_PROBE=audit-passed"));
     if (!tampered.open(QIODevice::Append) || tampered.write("x") != 1) return false;
     tampered.close();
     if (BookProject::recoverPhotos(retainedProject.path(), verifiedPhotos, recoveredSettings) ||
@@ -532,6 +538,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     if (indexDigest.isEmpty() || !BookProject::writeObject(QDir(retainedProject.path()).filePath(QStringLiteral("book.json")),
         {{QStringLiteral("schema"),1},{QStringLiteral("pageCount"),3},
          {QStringLiteral("retainedPhotos"),true},{QStringLiteral("photoIndexSha256"),indexDigest}})) return false;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("PHOTO_INTEGRITY_PROBE=manifest-created"));
     const QVariantMap intactOriginals = BookProject::auditProject(retainedProject.path());
     if (!intactOriginals.value(QStringLiteral("originalsExpected")).toBool() ||
         !intactOriginals.value(QStringLiteral("originalsValid")).toBool()) return false;
@@ -540,6 +547,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     if (BookProject::auditProject(retainedProject.path()).value(QStringLiteral("originalsValid")).toBool()) return false;
     if (!tampered.open(QIODevice::ReadWrite) || !tampered.resize(tampered.size()-1)) return false;
     tampered.close();
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("PHOTO_INTEGRITY_PROBE=tamper-audit-passed"));
     QFile damagedPhoto(verifiedPhotos.first());
     if (!damagedPhoto.open(QIODevice::ReadOnly)) return false;
     const QByteArray photoBytes=damagedPhoto.readAll();
@@ -561,6 +569,7 @@ bool runBatchImagesSmoke(PdfToolsService &tools)
     damagedPhoto.close();
     if (!BookProject::writeObject(indexPath,originalPhotoIndex) ||
         !BookProject::verifyOriginalPhotos(retainedProject.path(),checkedOriginals,mappedPages)) return false;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("PHOTO_INTEGRITY_PROBE=truncated-image-rejected-and-restored"));
     trace.stage = QStringLiteral("corrupt retained photo recovery");
     AppLogger::write(QStringLiteral("INFO"), QStringLiteral("BATCH_IMAGES_STAGE=%1").arg(trace.stage));
     const QString output = dir.filePath(QStringLiteral("book-200.pdf"));
