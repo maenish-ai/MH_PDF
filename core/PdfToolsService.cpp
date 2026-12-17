@@ -1754,7 +1754,11 @@ bool PdfToolsService::appendBookPdfInternal(const QString &folderPath, const QSt
         project.contains(QStringLiteral("photoIndexSha256")) || originalDir.exists() || originalDir.isSymLink();
     QStringList verifiedOriginals;
     int mappedOriginalPages = 0;
-    if (!BookProject::verifyAppendedPhotoBatches(folder,project) ||
+    // A photo append owns one temporary photos-XXXXXX directory. Validate all
+    // previously published batches before creating it (appendBookImages), then
+    // let the candidate-manifest verification below validate this pending batch.
+    // Treating our own staging directory as an orphan would reject every append.
+    if ((!photoStage && !BookProject::verifyAppendedPhotoBatches(folder,project)) ||
         (originalsExpected &&
          (!BookProject::verifyOriginalPhotos(folder,verifiedOriginals,mappedOriginalPages) ||
           mappedOriginalPages > project.value(QStringLiteral("pageCount")).toInt()))) {
@@ -1912,6 +1916,12 @@ bool PdfToolsService::appendBookImages(const QString &folderPath, const QStringL
     }
     if (project.value(QStringLiteral("languages")).toString()!=QStringLiteral("embedded") && m_tesseract.isEmpty()) {
         fail(QStringLiteral("tools.error.tesseract_missing"));return false;
+    }
+    // Check published inventory before creating our own photos-XXXXXX staging
+    // directory, otherwise the strict orphan detector correctly flags that
+    // temporary directory as an unindexed batch.
+    if (!BookProject::verifyAppendedPhotoBatches(folder,project)) {
+        fail(QStringLiteral("book.error.append_images")); return false;
     }
     // A separate immutable photo batch is published by the same manifest
     // commit as the new source PDF. Failure before publication cleans it up.
