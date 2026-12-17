@@ -690,3 +690,11 @@ Native smoke covers every invalid field and an all-options record; independent D
 - Add a validated summary of appended photo batch count, retained original-photo count and source pages covered to the project audit result. Show the coverage in Arabic and English instead of a generic verified label.
 - Native smoke checks that one appended image reports one batch, one original and the exact page coverage; invalid batches do not produce trusted counts.
 - This is inventory coverage, not OCR quality or completeness of the whole book. Native Windows/Android CI required.
+
+
+## Batch 69: allow only the active photo-append staging directory
+
+- Diagnose the Windows append failure: `appendBookImages` created its `photos-XXXXXX` temporary directory inside the project before `appendBookPdfInternal` ran the strict orphan-batch audit. The audit correctly treated that not-yet-indexed directory as an orphan, so every valid photo append was rejected before PDF publication.
+- Validate all previously published batches before creating the staging directory. During the shared PDF append path, skip the duplicate orphan scan only when a photo-stage object is supplied; the candidate manifest then validates the exact staged batch, index digest, page mapping and full directory inventory before publication. Ordinary PDF append still performs the full orphan scan.
+- Extend Windows native book smoke to prove a pre-existing orphan blocks append without changing the manifest, then prove a valid image append succeeds after removing the orphan. Existing missing-image and tamper/inventory checks remain enabled.
+- Windows/Android native CI must verify this fix. No real-book OCR accuracy, physical Android OCR, general dewarping or structural PDF text-editing claim is implied.
